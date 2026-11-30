@@ -33,7 +33,7 @@ import tarfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PINS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "macos_app.json")
-NAME = "DemonsSoulsRecomp"                    # the technical name (package.py's NAME)
+NAME = "DemonsSoulsRecomp"                    # the downloads' name up to 0.2.1 (docs/130), kept for the bundle id
 BUNDLE_ID = f"org.{NAME.lower()}.game"         # fixed: a rename of the project must not make it another app
 MIN_MACOS = "11.0"
 INFO = "setup/release-info.txt"

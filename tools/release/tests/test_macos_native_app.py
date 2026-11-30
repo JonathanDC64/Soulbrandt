@@ -22,7 +22,7 @@ ARM64 = struct.pack("<II", n.MACHO_64, n.CPU_ARM64) + b"\0" * 24
 X86 = struct.pack("<II", n.MACHO_64, 0x01000007) + b"\0" * 24
 FAT = struct.pack(">II", n.FAT, 2) + struct.pack(">5I", 0x01000007, 3, 4096, 32, 12) + \
     struct.pack(">5I", n.CPU_ARM64, 0, 8192, 32, 14)
-TOP = "DemonsSoulsRecomp-0.2.1-dev+gabc"
+TOP = "Soulbrandt-0.2.1-dev+gabc"
 
 
 def can_link():

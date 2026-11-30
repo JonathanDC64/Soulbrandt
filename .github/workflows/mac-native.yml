@@ -477,7 +477,7 @@ jobs:
         run: |
           app=$(ls -d dist/*.app)
           version=$(grep '^version=' "$app/Contents/Resources/setup/release-info.txt" | cut -d= -f2 | tr -d '\r')
-          ditto -c -k --sequesterRsrc --keepParent "$app" "dist/DemonsSoulsRecomp-$version-macos.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "dist/Soulbrandt-$version-macos.zip"
           ls -l dist
           shasum -a 256 dist/*.zip
 

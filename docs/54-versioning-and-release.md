@@ -527,7 +527,7 @@ Nothing is published. You read the draft and publish it. Only this workflow has 
 
 ### 8.2 The zip
 
-- **Name.** `DemonsSoulsRecomp-<version>-source.zip`, next to `SHA256SUMS`.
+- **Name.** `Soulbrandt-<version>-source.zip`, next to `SHA256SUMS` (`DemonsSoulsRecomp-...` up to 0.2.1, docs/130).
 - **Holds:**
   - the port at the tag (`git archive`), without `.github/`, `.claude/`, `.trail/` and `docs/`;
   - ps3recomp at the pinned commit, in `ps3recomp/`, without `.github/`, `.trail/`, `docs/`, `scratch/`, `packaging/` and the SPU test outputs;
@@ -552,7 +552,9 @@ Nothing is published. You read the draft and publish it. Only this workflow has 
 
 ### 8.2a The player's zip (10-23)
 
-- **Name.** `DemonsSoulsRecomp-<version>-windows.zip`, beside the source zip, and listed in the same `SHA256SUMS`.
+- **Name.** `Soulbrandt-<version>-windows.zip`, beside the source zip, and listed in the same `SHA256SUMS`. The same
+  file is there again as `DemonsSoulsRecomp-<version>-windows.zip` (and the Linux one as `-linux.tar.xz`), also in
+  `SHA256SUMS`: the updates of 0.1.x look for that name alone (docs/105).
 - **Holds what the program needs and no more** (since 11-04; section 8.5).
 - **The exe** is host.yml's, built from the tag. release.yml calls host.yml as its first job (`workflow_call`), with all of host.yml's checks: no Visual C++ runtime DLL among the imports, not a developer build, and the game-file check with the host's allow list. The draft job downloads that artifact.
 - **`package.py build --host <exe>`** writes it. The map beside the exe goes in `-symbols.zip` (section 8.5). The zip is as deterministic as the source zip, apart from the exe's own bytes.
@@ -565,7 +567,7 @@ Nothing is published. You read the draft and publish it. Only this workflow has 
 
 ### 8.2b The Mac app (11-28, from 0.2.1)
 
-- **Name.** `DemonsSoulsRecomp-<version>-macos.zip`: the native app for Apple silicon (docs/178 route B), zipped with `ditto`. It is listed in the same `SHA256SUMS` and covered by the same attestation.
+- **Name.** `Soulbrandt-<version>-macos.zip`: the native app for Apple silicon (docs/178 route B), zipped with `ditto`. It is listed in the same `SHA256SUMS` and covered by the same attestation.
 - **Built from the tag by mac-native.yml.** release.yml calls it (`workflow_call`) beside host.yml, with all of its checks: the app's program starts on the app's own Vulkan loader and MoltenVK and opens setup's window on GitHub's Mac. Called from a tag, it packages the tag (`package.py build --rev <tag>`), so the app and its zip carry the release's version. The draft job then checks the name, adds the zip to `SHA256SUMS` and runs the game-file check on the unzipped app with `.github/mac-app-files-allow.txt`. The program's entry, `Contents/MacOS/<PRODUCT_NAME>`, is written at run time, because only PRODUCT_NAME may write the name people see.
 - **Signed ad hoc.** There is no Apple account, so macOS asks the player to allow the app once (Privacy & Security, Open Anyway).
 - **No machine.** GitHub's macOS arm64 machines are sometimes short. A Mac job that gets none fails with "not acquired by Runner", and the release run fails with it: re-run its failed jobs (`gh run rerun <run> --failed`).
@@ -627,7 +629,7 @@ In `setup/`:
 
 The program looks for setup's engine and for the pipeline list (`port/data/pso_index/`) in `setup/` first.
 
-**The linker maps** are in `DemonsSoulsRecomp-<version>-symbols.zip`, a file of the release of its own. They are 20 MB
+**The linker maps** are in `Soulbrandt-<version>-symbols.zip`, a file of the release of its own. They are 20 MB
 each, unpacked, and only a developer reading a player's crash report needs them.
 
 **How the list was made (measured on the draft of 11-04).** A whole setup from the old zip, with every file opened by

@@ -27,10 +27,11 @@
 
 ## Setup
 
-1. Download the zip for Windows (`DemonsSoulsRecomp-X.Y.Z-windows.zip`) or the tarball for Linux
-   (`DemonsSoulsRecomp-X.Y.Z-linux.tar.xz`) from the
+1. Download the zip for Windows (`Soulbrandt-X.Y.Z-windows.zip`) or the tarball for Linux
+   (`Soulbrandt-X.Y.Z-linux.tar.xz`) from the
    [Releases](https://github.com/JonathanDC64/Soulbrandt/releases) page, and unpack it into a folder of its own. On
-   a Mac, unzip `DemonsSoulsRecomp-X.Y.Z-macos.zip`: it holds the app.
+   a Mac, unzip `Soulbrandt-X.Y.Z-macos.zip`: it holds the app. (Up to 0.2.1 the files are named
+   `DemonsSoulsRecomp-X.Y.Z-...`.)
 2. Start `Soulbrandt.exe` (on Linux `Soulbrandt`, on a Mac `Soulbrandt.app`). Setup opens.
 3. Pick how setup gets your game's files:
     - **Import from RPCS3**: setup finds the game in RPCS3's list and has RPCS3 unlock its files. It can bring your

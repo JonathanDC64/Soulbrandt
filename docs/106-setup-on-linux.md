@@ -8,7 +8,7 @@ is left.
 
 ## Short answer
 
-- A Linux player downloads `DemonsSoulsRecomp-X.Y.Z-linux.tar.xz`, unpacks it anywhere and starts `des_host`.
+- A Linux player downloads `Soulbrandt-X.Y.Z-linux.tar.xz`, unpacks it anywhere and starts `des_host`.
   Setup's screens are the same as on Windows (docs/88, docs/89).
 - As on Windows, setup downloads a pinned Python and a pinned compiler (clang 22.1.8), lifts the game and builds
   the game part, `des_game.so`, on the player's PC. Nothing is installed: everything stays in the data folder.

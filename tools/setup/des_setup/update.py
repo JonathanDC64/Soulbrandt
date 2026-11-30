@@ -46,10 +46,11 @@ from pathlib import Path
 
 from . import fetch, journal, pipeline, protocol, signing
 
-NAME = "DemonsSoulsRecomp"
-# The downloads under another name (docs/130): a later release may name them <name>-<version>-windows.zip (Linux:
-# -linux.tar.xz), with <name>-<version>/ inside, and keep the NAME ones beside them for a while, for the versions
-# before this one, which look for NAME's alone. <name>: one word of letters, digits, '.' and '_'.
+NAME = "Soulbrandt"
+# The downloads under another name (docs/130): the releases up to 0.2.1 named them DemonsSoulsRecomp-<version>-...,
+# and a later release may rename them again: <name>-<version>-windows.zip (Linux: -linux.tar.xz) with
+# <name>-<version>/ inside, keeping the NAME ones beside them for a while for the versions before it, which look for
+# NAME's alone. <name>: one word of letters, digits, '.' and '_'.
 OTHER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._]*")
 REPO = "JonathanDC64/Soulbrandt"
 FEED = f"https://api.github.com/repos/{REPO}/releases?per_page=20"
@@ -602,7 +603,7 @@ def signed_sums(assets, allow_http, version) -> dict:
 
 
 def _staged_root(unpacked: Path, version) -> Path:
-    """The release's folder in the unpacked zip (DemonsSoulsRecomp-<version>/, or the one folder there is: a download
+    """The release's folder in the unpacked zip (NAME-<version>/, or the one folder there is: a download
     under another name, OTHER_NAME), checked."""
     root = unpacked / f"{NAME}-{version}"
     if not root.is_dir():

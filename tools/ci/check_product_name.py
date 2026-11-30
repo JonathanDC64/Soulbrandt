@@ -12,9 +12,9 @@ read it from there, so a rename is that one line. This fails, with each place na
     name. Those three are written by hand, so this is what catches a rename that missed them.
 recomplauncher.json (RecompLauncher's file, docs/166) has the name and the program's file name written out too;
 tools/release/recomplauncher.py checks both against PRODUCT_NAME, so it is left out here.
-The technical name DemonsSoulsRecomp (the downloads, the folders, the signature) is a different thing and is not
-looked for, and neither is the repository's address (JonathanDC64/<repository>, in links and the update feed),
-which has its own name.
+The technical name DemonsSoulsRecomp (the folders, the signature) and the downloads' name (package.py's NAME) are
+different things and are not looked for, and neither is the repository's address (JonathanDC64/<repository>, in links
+and the update feed), which has its own name.
 
     python tools/ci/check_product_name.py
 """

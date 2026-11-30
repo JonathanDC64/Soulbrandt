@@ -12,8 +12,8 @@
 #   Game dump: the SHA-256 of DES_DUMP_ELF (work/game/EBOOT.ELF, the decrypted executable the lift is made from),
 #   hashed at configure time; changing the file configures again.
 #   The name people see: PRODUCT_NAME next to VERSION, one line (docs/130). It becomes DES_PRODUCT_NAME and the exe's
-#   FileDescription and ProductName; a rename is that file. The technical name DemonsSoulsRecomp (the downloads, the
-#   folders, the update feed) is not this and never changes.
+#   FileDescription and ProductName; a rename is that file. The technical name DemonsSoulsRecomp (the folders) is
+#   not this and never changes; the downloads have their own name, package.py's NAME.
 #
 # Included from port/CMakeLists.txt (and from port/ui/CMakeLists.txt when the UI is built alone): sets
 # DES_VERSION_DIR (the generated files' folder) and DES_VERSION_RC, and adds the target des_version that rewrites them.

@@ -99,7 +99,7 @@ jobs:
       # cover. It must be this tag's version (mac-native.yml packages the tag when a tag calls it).
       - name: The Mac app
         run: |
-          want="DemonsSoulsRecomp-${GITHUB_REF_NAME#v}-macos.zip"
+          want="Soulbrandt-${GITHUB_REF_NAME#v}-macos.zip"
           got=$(cd mac && ls)
           if [ "$got" != "$want" ]; then
             echo "::error::mac-native.yml's artifact holds \"$got\", not $want"
@@ -147,8 +147,9 @@ jobs:
         run: |
           pre=""
           case "$TAG" in *-*) pre="--prerelease" ;; esac
-          # (the title has the name people see, PRODUCT_NAME, docs/130; the files keep the technical name)
+          # (the title and the files have the name people see, PRODUCT_NAME, docs/130; the players' Windows and
+          # Linux downloads are there again under the earlier name, DemonsSoulsRecomp-*, for the 0.1 versions' updates)
           gh release create "$TAG" --draft --verify-tag $pre --title "$(tr -d '\r\n' < PRODUCT_NAME) ${TAG#v}" \
-            --notes-file dist/notes.md dist/DemonsSoulsRecomp-*-source.zip dist/DemonsSoulsRecomp-*-windows.zip \
-            dist/DemonsSoulsRecomp-*-linux.tar.xz dist/DemonsSoulsRecomp-*-macos.zip \
-            dist/DemonsSoulsRecomp-*-symbols.zip dist/SHA256SUMS
+            --notes-file dist/notes.md dist/Soulbrandt-*-source.zip dist/Soulbrandt-*-windows.zip \
+            dist/Soulbrandt-*-linux.tar.xz dist/Soulbrandt-*-macos.zip dist/Soulbrandt-*-symbols.zip \
+            dist/DemonsSoulsRecomp-*-windows.zip dist/DemonsSoulsRecomp-*-linux.tar.xz dist/SHA256SUMS
