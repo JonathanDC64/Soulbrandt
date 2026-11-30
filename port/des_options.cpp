@@ -3415,9 +3415,11 @@ extern "C" void des_cut_cam(ppu_context* ctx, uint32_t addr)
  * - DES_CAM_FOLLOW=0: the camera does not follow the character round. The
  *   update rebuilds yaw every frame from where the eye is, and the eye chases
  *   the character with a lag, so running sideways swings the view round
- *   behind the character. Off, the entry keeps the yaw the last update ended
- *   with, the stick test sees a move (as for a mouse turn) and the turn hook
- *   puts the kept yaw back before the stick and the mouse add theirs. Only in
+ *   behind the character. Off, the entry keeps the yaw and the pitch the last
+ *   update ended with, the stick test sees a move (as for a mouse turn) and
+ *   the turn hook puts both back before the stick and the mouse add theirs.
+ *   (The pitch too: the rebuild eases it level while the character moves,
+ *   which the original's follow does not, issue #785.) Only in
  *   the free camera: not locked on (+0x240), not in a set-angle (+0x12C) or
  *   the reset below (+0x242, +0x243), whose turns stay the game's.
  * - DES_CAM_RESET=0: lock on with nothing to lock on to (R3) does not turn the
@@ -3468,9 +3470,9 @@ constexpr unsigned kFlickIdle        = 4;       /* updates without a count to th
 /* The turn the entry kept for this update of camera s_turn_cam (0: none), in
  * radians, and its counts (|dx| + |dy|) for the log. */
 uint32_t s_turn_cam = 0;
-/* DES_CAM_FOLLOW=0: the camera whose yaw this update keeps (0: none), and that yaw. */
+/* DES_CAM_FOLLOW=0: the camera whose angles this update keeps (0: none), and those angles. */
 uint32_t s_keep_cam = 0;
-float s_keep_yaw = 0.0f;
+float s_keep_yaw = 0.0f, s_keep_pitch = 0.0f;
 float s_turn_yaw = 0.0f, s_turn_pitch = 0.0f;
 int s_turn_counts = 0;
 
@@ -3564,6 +3566,7 @@ void camera_options(uint32_t cam)
     if (!follow && free) {
         s_keep_cam = cam;
         s_keep_yaw = vm_readf(cam + kCamYaw);
+        s_keep_pitch = vm_readf(cam + kCamPitch);
     }
     static unsigned n = 0;
     if (log && ++n % 15 == 0)
@@ -3622,8 +3625,9 @@ extern "C" void des_mouse_look(ppu_context* ctx, uint32_t addr)
     }
     if (addr == kMouseAtTurn) {
         const uint32_t c = (uint32_t)ctx->gpr[31];
-        if (s_keep_cam && c == s_keep_cam) {   /* DES_CAM_FOLLOW=0: last update's yaw, before any turn */
+        if (s_keep_cam && c == s_keep_cam) {   /* DES_CAM_FOLLOW=0: last update's angles, before any turn */
             vm_writef(c + kCamYaw, s_keep_yaw);
+            vm_writef(c + kCamPitch, s_keep_pitch);
             s_keep_cam = 0;
         }
         if (s_turn_cam && c == s_turn_cam) mouse_turn(s_turn_cam);
