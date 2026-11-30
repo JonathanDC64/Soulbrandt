@@ -58,7 +58,7 @@ Everything is in one list, so Up and Down reach it all with a pad.
   | No game files | None of the game's folders, and its files can't be put in place (the card names the file) | Lay its files out as its notes say, as below `PS3_GAME\USRDIR` |
   | Two versions | The game's folders in two places: usually two versions or options in one download | Keep one; move the other into a folder of its own, where it becomes a mod of its own |
   | Changes the program | An `EBOOT.BIN`. This version runs its own program, built from the game's, so a changed one has nothing to change | Nothing; a version of the mod without it may work |
-  | Locked files | Files locked as on the PS3 (an `NPD` `.sdat` or `.edat`). Setup unlocks the game's own files, not a mod's | A copy of the mod with the files unlocked, if there is one |
+  | Locked files | Files locked as on the PS3 (an `NPD` `.sdat` or `.edat`). Setup unlocks the game's own files, not a mod's. An unchanged copy of one of the game's files in that folder is fine: the runtime reads the game's file in its place | A copy of the mod with the files unlocked, if there is one |
   | Empty | Its folders hold no files | |
   | Too many files | More than 200,000 | Check it is one mod |
   | Rename its folder | A `\|` in its name (Linux only; Windows names can't have one) | Rename it |

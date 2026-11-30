@@ -58,7 +58,7 @@ should have the same mods.
 | No game files | None of the game's folders, and its files can't be put in place | Lay its files out as its notes say, as below `PS3_GAME\USRDIR` |
 | Two versions | The game's folders in two places: usually two versions or options in one download | Keep one; move the other into a folder of its own |
 | Changes the program | An `EBOOT.BIN`. This version runs its own program, built from the game's | Nothing; a version of the mod without it may work |
-| Locked files | Files locked as on the PS3 (an `NPD` `.sdat` or `.edat`) | A copy of the mod with the files unlocked, if there is one |
+| Locked files | Files locked as on the PS3 (an `NPD` `.sdat` or `.edat`), other than unchanged copies of the game's | A copy of the mod with the files unlocked, if there is one |
 | Empty | Its folders hold no files | |
 | Too many files | More than 200,000 | Check it is one mod |
 
