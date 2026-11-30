@@ -46,7 +46,7 @@ from pathlib import Path
 
 from . import fetch, journal, pipeline, protocol, signing
 
-NAME = "Soulbrandt"
+NAME = "Soulbrandt"   # package.py's NAME (the downloads' fixed name)
 # The downloads under another name (docs/130): the releases up to 0.2.1 named them DemonsSoulsRecomp-<version>-...,
 # and a later release may rename them again: <name>-<version>-windows.zip (Linux: -linux.tar.xz) with
 # <name>-<version>/ inside, keeping the NAME ones beside them for a while for the versions before it, which look for

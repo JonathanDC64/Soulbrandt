@@ -149,12 +149,12 @@ class Messages(unittest.TestCase):
     def test_earlier_name_copies_left_out(self):
         # package.py's copies of the players' downloads under the earlier name: shown only when alone.
         assets = [{"name": n, "size": 1000, "browser_download_url": f"https://example.com/{n}"}
-                  for n in ("Soulbrandt-1.2.3-windows.zip", "DemonsSoulsRecomp-1.2.3-windows.zip",
-                            "Soulbrandt-1.2.3-linux.tar.xz", "DemonsSoulsRecomp-1.2.3-linux.tar.xz",
+                  for n in ("Game-1.2.3-windows.zip", "DemonsSoulsRecomp-1.2.3-windows.zip",
+                            "Game-1.2.3-linux.tar.xz", "DemonsSoulsRecomp-1.2.3-linux.tar.xz",
                             "DemonsSoulsRecomp-1.2.3-source.zip")]
         value = d.messages(release(assets=assets), REPO)[0]["embeds"][-1]["fields"][0]["value"]
         self.assertEqual([f.split("[")[1].split("]")[0] for f in value.split("\n")],
-                         ["Soulbrandt-1.2.3-windows.zip", "Soulbrandt-1.2.3-linux.tar.xz",
+                         ["Game-1.2.3-windows.zip", "Game-1.2.3-linux.tar.xz",
                           "DemonsSoulsRecomp-1.2.3-source.zip"])
 
     def test_long_release_capped(self):

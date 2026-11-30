@@ -7,17 +7,19 @@
   package.py build --rev REV [--ps3recomp DIR] [--host EXE] [--linux-host DIR] [--macos-host DIR] [--out DIR]
                    [--dry-run]
   package.py check-keys [--rev REV] [--ps3recomp DIR] [--range BASE..HEAD] [--file FILE ...]
-      Writes <out>/Soulbrandt-<version>-source.zip and <out>/SHA256SUMS, and leaves the zipped files in
+  package.py name
+      Prints the downloads' name, <name> below (NAME), for the workflows.
+      Writes <out>/<name>-<version>-source.zip and <out>/SHA256SUMS, and leaves the zipped files in
       <out>/stage for the game-file check. REV is the release tag, or any commit for a dry run. --host: also
-      <out>/Soulbrandt-<version>-windows.zip, the player's download (the next paragraph but one), and
-      <out>/Soulbrandt-<version>-symbols.zip, the hosts' linker maps, which symbolize crash addresses in a
+      <out>/<name>-<version>-windows.zip, the player's download (the next paragraph but one), and
+      <out>/<name>-<version>-symbols.zip, the hosts' linker maps, which symbolize crash addresses in a
       player's report.
 
 The player's downloads also go out under the earlier name, DemonsSoulsRecomp-<version>-windows.zip and
 -linux.tar.xz: the same bytes, in SHA256SUMS too. The 0.1 versions' updates look for that name alone; each version's
 update takes the one folder in the download, whatever its name (docs/130).
 
-The zip, under Soulbrandt-<version>/: the port's tracked files at REV (without .github/, .claude/, .trail/ and
+The zip, under <name>-<version>/: the port's tracked files at REV (without .github/, .claude/, .trail/ and
 docs/); in ps3recomp/, the fork's tracked files at the pinned commit (without .github/, .trail/, docs/, scratch/,
 packaging/ and the runtime's lifted SPU test programs, none of which a build of the port uses; the docs are read on
 GitHub) with a copy of the pin; and release-info.txt (the
@@ -31,12 +33,12 @@ in the tree's layout, where the program finds setup's engine; its release-info.t
 and release-files.txt, the list of the download's files, which tells the update which files are the program's
 (tools/setup/des_setup/update.py, docs/105).
 
---linux-host DIR also writes <out>/Soulbrandt-<version>-linux.tar.xz, the Linux player's download: the same,
+--linux-host DIR also writes <out>/<name>-<version>-linux.tar.xz, the Linux player's download: the same,
 with DIR's files at the top (host.yml's host-linux folder: des_host, renamed, the vkd3d and FFmpeg libraries it
 finds beside it, and their licences in licenses/). A tar, which keeps the execute bits that a zip unpacked by Python
 loses, with the same fixed dates, owner and modes.
 
---macos-host DIR writes <out>/Soulbrandt-<version>-macos.tar.xz the same way from a folder with the native Mac
+--macos-host DIR writes <out>/<name>-<version>-macos.tar.xz the same way from a folder with the native Mac
 des_host (mac-native.yml's): the program folder tools/release/macos_native_app.py makes the Mac app from (docs/178,
 step M9). Not a player's download yet.
 
@@ -62,7 +64,7 @@ import time
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-NAME = "Soulbrandt"                 # the downloads and their top folder (docs/130)
+NAME = "Soulbrandt"   # the downloads and their top folder, docs/130 (the downloads' fixed name)
 EARLIER_NAME = "DemonsSoulsRecomp"   # the player's downloads again under it, for the 0.1 versions' updates
 TAG_RE = re.compile(r"^v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)$")
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$")
@@ -565,7 +567,11 @@ def main(argv=None):
     k.add_argument("--ps3recomp", help="a checkout of the fork that has the pinned commit (default: fetch it)")
     k.add_argument("--range", help="also every file version these commits add (BASE..HEAD)")
     k.add_argument("--file", action="append", default=[], help="also this file, such as the built program")
+    sub.add_parser("name", help="print the downloads' name")
     args = ap.parse_args(argv)
+    if args.cmd == "name":
+        print(NAME)
+        return 0
     try:
         return {"check-tag": cmd_check_tag, "check-keys": cmd_check_keys, "build": cmd_build}[args.cmd](args)
     except Error as e:

@@ -89,15 +89,15 @@ class FeedTest(unittest.TestCase):
         self.assertIsNone(update.newer([named("v0.2.1", "NewName-0.2.1-source.zip")], "0.2.0"))
 
     def test_each_systems_download(self):
-        for system, name in (("windows", "Soulbrandt-0.2.1-windows.zip"),
-                             ("linux", "Soulbrandt-0.2.1-linux.tar.xz"),
-                             ("macos", "Soulbrandt-0.2.1-macos.zip")):
+        for system, name in (("windows", f"{update.NAME}-0.2.1-windows.zip"),
+                             ("linux", f"{update.NAME}-0.2.1-linux.tar.xz"),
+                             ("macos", f"{update.NAME}-0.2.1-macos.zip")):
             with mock.patch.object(update, "system", return_value=system):
                 self.assertEqual(update.player_asset("0.2.1"), name)
                 # (a Mac takes its own download, never the Linux one)
-                self.assertIsNone(update.player_asset_in({"Soulbrandt-0.2.1-source.zip"}, "0.2.1"))
+                self.assertIsNone(update.player_asset_in({f"{update.NAME}-0.2.1-source.zip"}, "0.2.1"))
                 # The earlier name's copy beside it is left to the versions before 0.2.2; alone, it is taken.
-                earlier = name.replace("Soulbrandt", "DemonsSoulsRecomp")
+                earlier = "DemonsSoulsRecomp" + name[len(update.NAME):]
                 self.assertEqual(update.player_asset_in({earlier, name}, "0.2.1"), name)
                 self.assertEqual(update.player_asset_in({earlier}, "0.2.1"), earlier)
         self.assertEqual(update.system(), PLAYER)

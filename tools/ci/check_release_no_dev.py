@@ -6,7 +6,7 @@ tab. Both carry DES_DEV_MARKER, and the cheats read the knobs named below.
 Release files must contain none of them. No workflow runs this yet: run it by
 hand on the folder or archive you are about to share.
 
-    python tools/ci/check_release_no_dev.py dist/Soulbrandt-0.2.2-windows.zip
+    python tools/ci/check_release_no_dev.py dist/<name>-<version>-windows.zip
     python tools/ci/check_release_no_dev.py port/build/des_boot.exe
     python tools/ci/check_release_no_dev.py --expect-dev port/build_dev/des_boot.exe   # the self-test
 
