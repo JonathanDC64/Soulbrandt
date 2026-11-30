@@ -15,7 +15,9 @@ Put only the files you change. A file the game never opens changes nothing, so a
 the mod does no harm, but it does make the download bigger.
 
 Ship plain files, not files locked again for the PS3 (`NPD` `.sdat` or `.edat`): the game can't read those. Scripts
-(`.luabnd.dcx.sdat` and the talk scripts) work as plain files under their usual names.
+(`.luabnd.dcx.sdat` and the talk scripts) work as plain files under their usual names. One exception: a locked file
+that is an unchanged copy of one of the game's, at its own place or under a new name in the same folder, is fine. The
+game reads the game's own file in its place.
 
 ## Look or gameplay
 

@@ -267,12 +267,29 @@ int main() {
         write(t / "D" / "script" / "m01.luabnd.dcx.sdat", npd);
         write(t / "D" / "script" / "m01.luabnd.dcx", std::string("DCX\0ab", 6));
         const Mod a = read(t / "A"), b = read(t / "B"), c = read(t / "C"), d = read(t / "D");
+        // E: the game's own locked file, byte for byte (the runtime leaves it to the game, which reads it); F: one
+        // byte off, still locked; G: a copy of it under a new name in that folder (the game's file serves it); H: in
+        // another folder, still locked (the runtime looks in that folder only).
+        write(t / "game" / "PS3_GAME" / "USRDIR" / "script" / "m02.luabnd.dcx.sdat", npd);
+        ps3_setenv("PS3_VFS_ROOT", utf8(t / "game").c_str());
+        write(t / "E" / "script" / "m02.luabnd.dcx.sdat", npd);
+        std::string off = npd;
+        off[0x40] = 1;
+        write(t / "F" / "script" / "m02.luabnd.dcx.sdat", off);
+        write(t / "G" / "script" / "m07.luabnd.dcx.sdat", npd);
+        write(t / "H" / "chr" / "m07.luabnd.dcx.sdat", npd);
+        const Mod e = read(t / "E"), f = read(t / "F"), g = read(t / "G"), h = read(t / "H");
+        ps3_setenv("PS3_VFS_ROOT", "");
         return all({expect(a.why == Problem::Locked && a.problem.find("locked") != std::string::npos,
                         "A: " + a.problem),
             expect(a.locked == std::vector<std::string>{"script/m01.luabnd.dcx.sdat"}, "A locked " + join(a.locked, ",")),
             expect(b.usable() && b.locked.empty(), "B: " + b.problem),
             expect(c.usable() && c.locked.empty(), "C: " + c.problem),
-            expect(d.why == Problem::Locked, "D: " + d.problem)});
+            expect(d.why == Problem::Locked, "D: " + d.problem),
+            expect(e.usable() && e.locked.empty(), "E: " + e.problem),
+            expect(f.why == Problem::Locked, "F: " + f.problem),
+            expect(g.usable() && g.locked.empty(), "G: " + g.problem),
+            expect(h.why == Problem::Locked, "H: " + h.problem)});
     });
 
     run("problem_words", [](const fs::path&) {

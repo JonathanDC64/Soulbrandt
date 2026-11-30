@@ -236,11 +236,14 @@ bool npd_file(const fs::path& p) {
     return f.read(magic, 4) && std::memcmp(magic, "NPD", 4) == 0;
 }
 
+bool same_as_game(const fs::path& p, const std::string& low);
+
 // A file locked as on the PS3 (an NPD container, as the game's .sdat files are), with no plain copy beside it. This
 // version reads unlocked files only: setup unlocks the game's own, never a mod's. A mod's plain copy, "<name>" beside
 // "<name>.sdat", counts when it is the size the locked file's header gives (the plaintext's, big-endian at 0x88) and
 // isn't locked itself: the runtime then gives the game that copy (ps3recomp edat_mod_plain_copy, in its mods
-// overlay), as the disc's own plain twins are its locked files' contents.
+// overlay), as the disc's own plain twins are its locked files' contents. So does a locked file that is one of the
+// game's own, byte for byte (same_as_game).
 bool locked_file(const fs::path& p, const std::string& low) {
     if (!ends_with(low, ".sdat") && !ends_with(low, ".edat")) return false;
     std::ifstream f(p, std::ios::binary);
@@ -253,7 +256,7 @@ bool locked_file(const fs::path& p, const std::string& low) {
     plain.replace_extension();
     std::error_code ec;
     const bool copy = fs::is_regular_file(plain, ec) && fs::file_size(plain, ec) == size && !ec && !npd_file(plain);
-    return !copy;
+    return !copy && !same_as_game(p, low);
 }
 
 // The room a file takes in the game's file loader, which holds a whole file at once (docs/59 1.5): a DCX's unpacked
@@ -281,6 +284,7 @@ std::string last_ending(const std::string& lowName) {
 
 // The game's own files (PS3_VFS_ROOT's USRDIR). Read once per game folder, under sGameLock.
 struct GameFiles {
+    fs::path usr;                    // the game's USRDIR
     std::map<std::string, std::vector<std::string>> byName;   // name (lowercase) -> its paths below USRDIR (the
                                                               // game's case, '/'): where a mod's loose file goes
     std::set<std::string> paths;     // every path below USRDIR, lowercase
@@ -300,6 +304,7 @@ const GameFiles& game_files() {
     const fs::path r = from_utf8(key);
     for (const fs::path& usr : {r / "PS3_GAME" / "USRDIR", r / "USRDIR"}) {
         if (!is_dir(usr)) continue;
+        sFiles.usr = usr;
         std::error_code ec;
         for (fs::recursive_directory_iterator it(usr, fs::directory_options::skip_permission_denied, ec), end;
              !ec && it != end; it.increment(ec)) {
@@ -319,6 +324,45 @@ const GameFiles& game_files() {
         break;
     }
     return sFiles;
+}
+
+// Whether a mod's file (p, at low below the mod's folder) is one of the game's files in that folder, byte for byte:
+// the one at that place or another. Mods often carry a few of the game's locked files unchanged, or copy one under a
+// new name for a new level; the runtime then gives the game the game's file, whose decrypted copy serves it (ps3recomp
+// edat_mod_game_twin, in its mods overlay). False when the game's files aren't known.
+bool same_as_game(const fs::path& p, const std::string& low) {
+    std::error_code ec;
+    const std::uintmax_t size = fs::file_size(p, ec);
+    if (ec) return false;
+    const std::size_t slash = low.rfind('/');
+    const std::string folder = slash == std::string::npos ? std::string() : low.substr(0, slash + 1);
+    std::vector<fs::path> same;   // (the game's files in that folder of that size)
+    {
+        std::lock_guard<std::mutex> lock(sGameLock);
+        const GameFiles& files = game_files();
+        for (auto it = files.paths.lower_bound(folder); it != files.paths.end() && starts_with(*it, folder.c_str());
+             ++it) {
+            if (it->find('/', folder.size()) != std::string::npos) continue;   // (in a folder below)
+            const auto named = files.byName.find(it->substr(folder.size()));
+            if (named == files.byName.end()) continue;
+            for (const std::string& rel : named->second) {
+                const fs::path game = files.usr / from_utf8(rel);
+                if (lower(rel) == *it && fs::file_size(game, ec) == size && !ec) same.push_back(game);
+            }
+        }
+    }
+    std::vector<char> x(1 << 16), y(1 << 16);
+    for (const fs::path& game : same) {
+        std::ifstream a(p, std::ios::binary), b(game, std::ios::binary);
+        bool equal = a && b;
+        while (equal && a && b) {
+            a.read(x.data(), x.size());
+            b.read(y.data(), y.size());
+            equal = a.gcount() == b.gcount() && std::memcmp(x.data(), y.data(), std::size_t(a.gcount())) == 0;
+        }
+        if (equal && !a.bad() && !b.bad()) return true;
+    }
+    return false;
 }
 
 // Of the game's paths for a file's name, the one whose folders match most of the folders the mod's file is in, from
