@@ -66,14 +66,17 @@ screen does not offer it straight back.
   and its ETag are kept in `<data>/setup/update/feed.json`. An unchanged list then answers 304, which does not count
   against GitHub's limit of 60 requests an hour without a token (read: GitHub's REST docs).
 - **What counts:** published releases only (not drafts or pre-releases), with a `vX.Y.Z` tag, a player's download for
-  this system (`DemonsSoulsRecomp-X.Y.Z-windows.zip`, or on Linux `DemonsSoulsRecomp-X.Y.Z-linux.tar.xz`),
+  this system (`Soulbrandt-X.Y.Z-windows.zip`, or on Linux `Soulbrandt-X.Y.Z-linux.tar.xz`; up to 0.2.1
+  `DemonsSoulsRecomp-X.Y.Z-...`),
   `SHA256SUMS` and `SHA256SUMS.sig`. So `llvm-22.1.8-1`, setup's compiler release,
   never counts, though GitHub marks it Latest today.
 - **Another name** (from 0.2.0, for a later rename of the downloads, docs/130): with no download under the name above,
   the one named `<name>-X.Y.Z-windows.zip` (Linux `-linux.tar.xz`) counts, `<name>` one word of letters, digits,
   `.` and `_`, and its one folder is the release's. Two such names and none counts. The versions before 0.2.0 look for
   `DemonsSoulsRecomp-` alone, so a renamed release keeps that copy beside the new one while players may still
-  update from them.
+  update from them. From 0.2.2 the downloads are `Soulbrandt-...` and each release has the Windows and Linux ones
+  again as `DemonsSoulsRecomp-...`, the same bytes (package.py); the updates of 0.2.2 on look for `Soulbrandt-`
+  first.
 - **Signed:** for the newest newer release the check downloads `SHA256SUMS` and `SHA256SUMS.sig` (a few hundred
   bytes) and checks the signature (section 7). One that fails is passed over with a `note version X is not offered:
   <why>` line, and the next newer one is tried, at most 3.
@@ -97,7 +100,7 @@ screen does not offer it straight back.
    SHA-256 checked before it is used. A zip that does not match is deleted. Free space first: three times the zip, plus
    the game build's size, on both the install's drive and the data folder's.
 4. **Unpack** into `DIR/.update/NEW`, with fetch.py's checks (no absolute paths, no `..`, no links). The zip's
-   `DemonsSoulsRecomp-NEW/` must hold the exe that its `setup/release-info.txt` names and
+   `Soulbrandt-NEW/` (or the one folder there is) must hold the exe that its `setup/release-info.txt` names and
    `setup/tools/setup/run_setup.py`.
 5. **The game build is copied** into `<data>/previous/OLD`: `game/` (the module, about 280 MB) and `setup/ready.txt`.
    A copy, not a move: the rebuild starts from the module there, and a version whose game code did not change keeps
@@ -242,7 +245,7 @@ An update starts the new version's program with what the old one passes, so thes
 version:
 
 - `DES_UI_OPEN=setup-run` opens setup's progress screen and runs setup at once, with the last run's folders.
-- The player's zip is `DemonsSoulsRecomp-X.Y.Z-windows.zip` with `DemonsSoulsRecomp-X.Y.Z/` inside, beside
+- The player's zip is `Soulbrandt-X.Y.Z-windows.zip` with `Soulbrandt-X.Y.Z/` inside, beside
   `SHA256SUMS` in the same release. Its `setup/release-info.txt` names the program in `exe=`, at the top of that folder,
   and its `setup/release-files.txt` lists its files (docs/54 section 8.5). The program's name may change from one
   release to the next: the update follows `exe=`, and `report::program_now` starts the new name. On Linux it is

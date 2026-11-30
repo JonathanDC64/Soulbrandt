@@ -477,7 +477,8 @@ jobs:
         run: |
           app=$(ls -d dist/*.app)
           version=$(grep '^version=' "$app/Contents/Resources/setup/release-info.txt" | cut -d= -f2 | tr -d '\r')
-          ditto -c -k --sequesterRsrc --keepParent "$app" "dist/DemonsSoulsRecomp-$version-macos.zip"
+          name=$(python tools/release/package.py name)   # the downloads' name (package.py's NAME)
+          ditto -c -k --sequesterRsrc --keepParent "$app" "dist/$name-$version-macos.zip"
           ls -l dist
           shasum -a 256 dist/*.zip
 

@@ -146,6 +146,17 @@ class Messages(unittest.TestCase):
         self.assertTrue(files[0].startswith("**Windows:** "))
         self.check_limits(msgs)
 
+    def test_earlier_name_copies_left_out(self):
+        # package.py's copies of the players' downloads under the earlier name: shown only when alone.
+        assets = [{"name": n, "size": 1000, "browser_download_url": f"https://example.com/{n}"}
+                  for n in ("Game-1.2.3-windows.zip", "DemonsSoulsRecomp-1.2.3-windows.zip",
+                            "Game-1.2.3-linux.tar.xz", "DemonsSoulsRecomp-1.2.3-linux.tar.xz",
+                            "DemonsSoulsRecomp-1.2.3-source.zip")]
+        value = d.messages(release(assets=assets), REPO)[0]["embeds"][-1]["fields"][0]["value"]
+        self.assertEqual([f.split("[")[1].split("]")[0] for f in value.split("\n")],
+                         ["Game-1.2.3-windows.zip", "Game-1.2.3-linux.tar.xz",
+                          "DemonsSoulsRecomp-1.2.3-source.zip"])
+
     def test_long_release_capped(self):
         body = "\n\n".join(f"## Section {i}\n\n" + "\n".join(f"- point {i}.{j} " + "y" * 150 for j in range(20))
                            for i in range(20))

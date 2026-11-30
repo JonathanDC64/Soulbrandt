@@ -64,7 +64,8 @@ jobs:
             echo "master: host.yml run $run, commit $sha"
             gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "des_host-$sha" --dir in/host
             python tools/release/package.py build --rev "$sha" --host in/host/des_host.exe --out in/win
-            unzip -q in/win/*-windows.zip -d in/program
+            # (two names, the same bytes: package.py's copy under the earlier name, docs/130)
+            unzip -q "$(ls in/win/*-windows.zip | head -n 1)" -d in/program
           else
             tag="$WANT"
             [ -n "$tag" ] || tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
@@ -72,7 +73,7 @@ jobs:
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir in --pattern '*-windows.zip' \
               --pattern SHA256SUMS
             (cd in && grep -- '-windows\.zip$' SHA256SUMS | shasum -a 256 -c -)
-            unzip -q in/*-windows.zip -d in/program
+            unzip -q "$(ls in/*-windows.zip | head -n 1)" -d in/program
           fi
           ls in/program
 
@@ -126,7 +127,8 @@ jobs:
         run: |
           app=$(ls -d dist/*.app)
           version=$(grep '^version=' "$app/Contents/Resources/program/setup/release-info.txt" | cut -d= -f2 | tr -d '\r')
-          ditto -c -k --sequesterRsrc --keepParent "$app" "dist/DemonsSoulsRecomp-$version-macos.zip"
+          name=$(python tools/release/package.py name)   # the downloads' name (package.py's NAME)
+          ditto -c -k --sequesterRsrc --keepParent "$app" "dist/$name-$version-macos.zip"
           ls -l dist
           shasum -a 256 dist/*.zip
 

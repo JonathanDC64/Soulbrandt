@@ -194,6 +194,9 @@ def _size(n: int) -> str:
 # What each kind of file is, by the end of its name (tools/release/package.py's names), in the order shown.
 KINDS = (("-windows.zip", "Windows"), ("-linux.tar.xz", "Linux"), ("-source.zip", "Source"),
          ("-symbols.zip", "Debug symbols"))
+# The players' downloads again under this earlier name, for the 0.1 versions' updates (package.py's EARLIER_NAME):
+# not shown when the release has the same file under its own name.
+EARLIER_NAME = "DemonsSoulsRecomp"
 
 
 def downloads(assets: list) -> str:
@@ -201,8 +204,15 @@ def downloads(assets: list) -> str:
     field's limit."""
     def kind(name):
         return next((i for i, (end, _) in enumerate(KINDS) if name.endswith(end)), len(KINDS))
+
+    def earlier_copy(name):
+        tail = name[len(EARLIER_NAME):]
+        return name.startswith(EARLIER_NAME + "-") and any(
+            n != name and n.endswith(tail) and not n.startswith(EARLIER_NAME + "-") for n in names)
+    names = [a["name"] for a in assets]
     lines = []
-    for a in sorted((a for a in assets if not a["name"].startswith("SHA256SUMS")), key=lambda a: kind(a["name"])):
+    for a in sorted((a for a in assets if not a["name"].startswith("SHA256SUMS") and not earlier_copy(a["name"])),
+                    key=lambda a: kind(a["name"])):
         k = kind(a["name"])
         label = f"**{KINDS[k][1]}:** " if k < len(KINDS) else ""
         lines.append(f"{label}[{a['name']}]({a['browser_download_url']}) ({_size(a.get('size', 0))})")

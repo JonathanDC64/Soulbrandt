@@ -44,8 +44,8 @@ def tearDownModule():
 
 def release(tag, assets=(PLAYER, "sums", "sig"), draft=False, pre=False, body="", base="http://127.0.0.1:1"):
     v = tag.lstrip("v")
-    names = {"windows": f"DemonsSoulsRecomp-{v}-windows.zip", "sums": "SHA256SUMS", "sig": "SHA256SUMS.sig",
-             "linux": f"DemonsSoulsRecomp-{v}-linux.tar.xz", "macos": f"DemonsSoulsRecomp-{v}-macos.zip"}
+    names = {"windows": f"{update.NAME}-{v}-windows.zip", "sums": "SHA256SUMS", "sig": "SHA256SUMS.sig",
+             "linux": f"{update.NAME}-{v}-linux.tar.xz", "macos": f"{update.NAME}-{v}-macos.zip"}
     return {"tag_name": tag, "draft": draft, "prerelease": pre, "body": body,
             "html_url": f"https://github.com/{update.REPO}/releases/tag/{tag}", "published_at": "2026-10-25T10:00:00Z",
             "assets": [{"name": names[a], "size": 0, "browser_download_url": f"{base}/{names[a]}"} for a in assets]}
@@ -89,13 +89,17 @@ class FeedTest(unittest.TestCase):
         self.assertIsNone(update.newer([named("v0.2.1", "NewName-0.2.1-source.zip")], "0.2.0"))
 
     def test_each_systems_download(self):
-        for system, name in (("windows", "DemonsSoulsRecomp-0.2.1-windows.zip"),
-                             ("linux", "DemonsSoulsRecomp-0.2.1-linux.tar.xz"),
-                             ("macos", "DemonsSoulsRecomp-0.2.1-macos.zip")):
+        for system, name in (("windows", f"{update.NAME}-0.2.1-windows.zip"),
+                             ("linux", f"{update.NAME}-0.2.1-linux.tar.xz"),
+                             ("macos", f"{update.NAME}-0.2.1-macos.zip")):
             with mock.patch.object(update, "system", return_value=system):
                 self.assertEqual(update.player_asset("0.2.1"), name)
                 # (a Mac takes its own download, never the Linux one)
-                self.assertIsNone(update.player_asset_in({"DemonsSoulsRecomp-0.2.1-source.zip"}, "0.2.1"))
+                self.assertIsNone(update.player_asset_in({f"{update.NAME}-0.2.1-source.zip"}, "0.2.1"))
+                # The earlier name's copy beside it is left to the versions before 0.2.2; alone, it is taken.
+                earlier = "DemonsSoulsRecomp" + name[len(update.NAME):]
+                self.assertEqual(update.player_asset_in({earlier, name}, "0.2.1"), name)
+                self.assertEqual(update.player_asset_in({earlier}, "0.2.1"), earlier)
         self.assertEqual(update.system(), PLAYER)
 
     def test_a_mac_app_is_not_swapped(self):
@@ -188,7 +192,7 @@ class CertificateTest(unittest.TestCase):
             srv.server_close()
 
 
-def make_package(version, files, name="DemonsSoulsRecomp") -> bytes:
+def make_package(version, files, name=update.NAME) -> bytes:
     """This system's player's download as package.py writes it, <name>-<version>/ with release-files.txt:
     a tar.xz on Linux (the program executable), else a zip (Windows; a Mac, whose download is the app's zip)."""
     top = f"{name}-{version}/"
@@ -243,7 +247,7 @@ class ApplyTest(unittest.TestCase):
         self.install, self.data = root / "game", root / "data"
         # The install of 0.1.0 (from its download, with release-files.txt), and the player's files beside it.
         unpack_package(make_package("0.1.0", program("0.1.0", {"docs/old-only.md": b"gone in 0.2.0"})), root / "x")
-        os.replace(root / "x" / "DemonsSoulsRecomp-0.1.0", self.install)
+        os.replace(root / "x" / f"{update.NAME}-0.1.0", self.install)
         for rel, body in {"gamedata/dev_hdd0/home/00000001/savedata/S/SAVE": b"save",
                           "shader_cache/abc.bin": b"shader", "portable.txt": b"", "data/settings.ini": b"x=1",
                           "notes-of-mine.txt": b"mine"}.items():
@@ -265,7 +269,7 @@ class ApplyTest(unittest.TestCase):
     def serve(self, version, files, sums_for=None, seed=SEED, more=(), renamed=None):
         """The feed: `version`'s release, its SHA256SUMS signed with `seed`'s key, then `more`'s ((version, files,
         seed) each), every release's files under <version>/ on the test server. renamed: `version`'s download and
-        its folder under that name in place of DemonsSoulsRecomp (docs/130)."""
+        its folder under that name in place of NAME's (docs/130)."""
         _Server.files, feed = {}, []
         for v, f, key, of in [(version, files, seed, sums_for)] + [(m[0], m[1], m[2], None) for m in more]:
             top = renamed if renamed and v == version else update.NAME
@@ -312,7 +316,7 @@ class ApplyTest(unittest.TestCase):
         self.assertTrue((self.data / "game/des_game.dll").is_file())       # (copied: the rebuild starts from it)
         self.assertFalse((self.install / update.UPDATE / update.SWAP).exists())
         self.assertFalse((self.install / update.UPDATE / "0.2.0").exists())
-        self.assertFalse(list((self.data / "downloads").glob("DemonsSoulsRecomp-*")))
+        self.assertFalse(list((self.data / "downloads").glob(f"{update.NAME}-*")))
 
         # The rebuild of 0.2.0, then back to 0.1.0.
         (self.data / "game" / "des_game.dll").write_bytes(b"module 0.2.0")
@@ -360,7 +364,7 @@ class ApplyTest(unittest.TestCase):
         self.assertTrue(out[-2].startswith("@error signature download "), out)
         self.assertIn("does not trust", out[-2])
         self.assertEqual((self.install / EXE).read_bytes(), b"exe 0.1.0")
-        self.assertFalse(list((self.data / "downloads").glob("DemonsSoulsRecomp-*")))   # (not even downloaded)
+        self.assertFalse(list((self.data / "downloads").glob(f"{update.NAME}-*")))   # (not even downloaded)
 
     def test_no_release_key_in_this_build(self):
         empty = Path(self.tmp.name) / "no-keys.txt"
@@ -499,7 +503,7 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual((self.install / EXE).read_bytes(), b"exe 0.1.0")
         self.assertEqual(save.read_bytes(), b"sfo")
         self.assertFalse((self.install / update.PREVIOUS).exists())
-        self.assertFalse(list((self.data / "downloads").glob("DemonsSoulsRecomp-*")))
+        self.assertFalse(list((self.data / "downloads").glob(f"{update.NAME}-*")))
         os.replace(self.install / "docs/gamedata", self.install / "gamedata-found")
         rc, out = self.run_cmd(update.apply, "0.1.0", "0.2.0")
         self.assertEqual(rc, 0, out)

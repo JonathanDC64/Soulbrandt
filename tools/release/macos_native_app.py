@@ -5,7 +5,7 @@
   python tools/release/macos_native_app.py check
 
 `build` makes <out>/<PRODUCT_NAME>.app from:
-  --program   package.py's DemonsSoulsRecomp-<version>-macos.tar.xz (--macos-host): the program, the FFmpeg libraries
+  --program   package.py's <name>-<version>-macos.tar.xz (--macos-host): the program, the FFmpeg libraries
               beside it and its setup/ folder;
   --loader    the Vulkan loader, libvulkan.1.dylib, built from the commit macos_native_app.json pins;
   --moltenvk  MoltenVK's release archive, checked against the SHA-256 and size macos_native_app.json pins;

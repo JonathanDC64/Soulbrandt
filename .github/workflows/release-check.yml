@@ -64,31 +64,39 @@ jobs:
           done
           cmp dist/SHA256SUMS dist2/SHA256SUMS
           cat dist/SHA256SUMS
+          name=$(python tools/release/package.py name)   # the downloads' name (package.py's NAME)
+          # The players' downloads again under the earlier name: the same bytes, in SHA256SUMS too (docs/130).
+          for end in windows.zip linux.tar.xz; do
+            new=$(cd dist && ls $name-*-$end)
+            old="DemonsSoulsRecomp${new#$name}"
+            cmp "dist/$new" "dist/$old"
+            (cd dist && grep -qxF "$(sha256sum "$old")" SHA256SUMS)
+          done
           program=$(tr -d '\r\n' < PRODUCT_NAME)
-          unzip -l dist/DemonsSoulsRecomp-*-windows.zip | grep -E " DemonsSoulsRecomp-[^/]+/$program\.exe\$"
-          unzip -l dist/DemonsSoulsRecomp-*-windows.zip | grep -E ' DemonsSoulsRecomp-[^/]+/setup/tools/setup/run_setup\.py$'
-          ! unzip -l dist/DemonsSoulsRecomp-*-windows.zip | grep -E ' DemonsSoulsRecomp-[^/]+/(port|ps3recomp|scripts|tools|des_host)'
-          unzip -l dist/DemonsSoulsRecomp-*-symbols.zip | grep -E '/windows/des_host\.map$'
-          unzip -l dist/DemonsSoulsRecomp-*-symbols.zip | grep -E '/linux/des_host\.map$'
-          unzip -l dist/DemonsSoulsRecomp-*-windows.zip | grep -E ' DemonsSoulsRecomp-[^/]+/avcodec-62\.dll$'
-          unzip -l dist/DemonsSoulsRecomp-*-windows.zip | grep -E ' DemonsSoulsRecomp-[^/]+/licenses/ffmpeg/COPYING\.LGPLv2\.1$'
-          unzip -p dist/DemonsSoulsRecomp-*-windows.zip '*/release-files.txt' | grep -x 'avutil-60.dll'
-          unzip -p dist/DemonsSoulsRecomp-*-windows.zip '*/release-info.txt' | grep -x "exe=$program.exe"
+          unzip -l dist/$name-*-windows.zip | grep -E " $name-[^/]+/$program\.exe\$"
+          unzip -l dist/$name-*-windows.zip | grep -E " $name-[^/]+/setup/tools/setup/run_setup\.py\$"
+          ! unzip -l dist/$name-*-windows.zip | grep -E " $name-[^/]+/(port|ps3recomp|scripts|tools|des_host)"
+          unzip -l dist/$name-*-symbols.zip | grep -E '/windows/des_host\.map$'
+          unzip -l dist/$name-*-symbols.zip | grep -E '/linux/des_host\.map$'
+          unzip -l dist/$name-*-windows.zip | grep -E " $name-[^/]+/avcodec-62\.dll\$"
+          unzip -l dist/$name-*-windows.zip | grep -E " $name-[^/]+/licenses/ffmpeg/COPYING\.LGPLv2\.1\$"
+          unzip -p dist/$name-*-windows.zip '*/release-files.txt' | grep -x 'avutil-60.dll'
+          unzip -p dist/$name-*-windows.zip '*/release-info.txt' | grep -x "exe=$program.exe"
           # RecompLauncher's file beside the program, in both downloads (docs/166).
-          unzip -l dist/DemonsSoulsRecomp-*-windows.zip | grep -E ' DemonsSoulsRecomp-[^/]+/recomplauncher\.json$'
-          tar -tJf dist/DemonsSoulsRecomp-*-linux.tar.xz | grep -E '^DemonsSoulsRecomp-[^/]+/recomplauncher\.json$'
-          tar -tvJf dist/DemonsSoulsRecomp-*-linux.tar.xz | grep -E "^-rwxr-xr-x .* DemonsSoulsRecomp-[^/]+/$program\$"
-          tar -tvJf dist/DemonsSoulsRecomp-*-linux.tar.xz | grep -E ' DemonsSoulsRecomp-[^/]+/licenses/vkd3d/LICENSE$'
-          tar -xOJf dist/DemonsSoulsRecomp-*-linux.tar.xz --wildcards '*/release-files.txt' | grep -x "$program"
+          unzip -l dist/$name-*-windows.zip | grep -E " $name-[^/]+/recomplauncher\.json\$"
+          tar -tJf dist/$name-*-linux.tar.xz | grep -E "^$name-[^/]+/recomplauncher\.json\$"
+          tar -tvJf dist/$name-*-linux.tar.xz | grep -E "^-rwxr-xr-x .* $name-[^/]+/$program\$"
+          tar -tvJf dist/$name-*-linux.tar.xz | grep -E " $name-[^/]+/licenses/vkd3d/LICENSE\$"
+          tar -xOJf dist/$name-*-linux.tar.xz --wildcards '*/release-files.txt' | grep -x "$program"
           # The lift's tools from the packaged tree: each starts (what it imports is there), and the names they find
           # in the fork's modules are the same as from the whole tree.
-          mkdir unpacked && unzip -q dist/DemonsSoulsRecomp-*-windows.zip -d unpacked
-          tree=$(echo unpacked/DemonsSoulsRecomp-*/setup)
+          mkdir unpacked && unzip -q dist/$name-*-windows.zip -d unpacked
+          tree=$(echo unpacked/$name-*/setup)
           for s in ps3recomp/tools/ppu_loader ps3recomp/tools/ppu_lifter ps3recomp/tools/spu_lifter \
                    ps3recomp/tools/lift_prx ps3recomp/tools/gen_hle_nids scripts/build_spu scripts/build_libsre; do
             python "$tree/$s.py" --help > /dev/null
           done
-          python dist/stage/DemonsSoulsRecomp-*/ps3recomp/tools/gen_hle_nids.py --all --out names-whole.cpp
+          python dist/stage/$name-*/ps3recomp/tools/gen_hle_nids.py --all --out names-whole.cpp
           python "$tree/ps3recomp/tools/gen_hle_nids.py" --all --out names-packaged.cpp
           cmp names-whole.cpp names-packaged.cpp
 

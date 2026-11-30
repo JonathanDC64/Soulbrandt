@@ -39,7 +39,7 @@ file, only if a file asks for it.
 
 | Launcher part | This port | In the file |
 |---|---|---|
-| Releases | `DemonsSoulsRecomp-X.Y.Z-windows.zip` and `-linux.tar.xz`, one folder on top, beside `SHA256SUMS`, its signature, the source zip and the symbols zip. No processor in the names (docs/105 section 10 keeps them). | nothing (questions 7.1 to 7.4) |
+| Releases | `Soulbrandt-X.Y.Z-windows.zip` and `-linux.tar.xz` (and the same again as `DemonsSoulsRecomp-...`), one folder on top, beside `SHA256SUMS`, its signature, the source zip and the symbols zip. No processor in the names (docs/105 section 10 keeps them). | nothing (questions 7.1 to 7.4) |
 | Start | `Soulbrandt.exe`, `Soulbrandt` on Linux. Any argument that is not `--username` or `--psnr` is taken as the game file to boot (`elf_given` in des_ui.cpp, `main_elf` in des_options.cpp). | `start.program`, no arguments, no variables |
 | Settings | `settings.ini`, `KEY = value`, no sections, every key written by the menu (settings.cpp's `save`). A variable in the environment wins and locks the row (`load_and_apply_env`). | `config`, 14 `settings` |
 | Game copy | Setup asks for a folder with `PS3_GAME`, has RPCS3 unlock the encrypted files (or takes files the player decrypted), and builds the game. It cannot read an ISO yet. | nothing |
