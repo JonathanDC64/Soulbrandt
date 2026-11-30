@@ -17,7 +17,9 @@ REAL = Path(__file__).resolve().parents[3]          # this source tree
 
 # Every fake tool logs when it started, its name and its arguments in a file of
 # its own in <src>/calls (appends from processes running side by side can lose
-# lines on Windows), and fails when <src>/fail.txt names it.
+# lines on Windows), and fails when <src>/fail.txt names it. When <src>/crash.txt
+# names it, it crashes instead (an access violation's exit code on Windows,
+# SIGSEGV elsewhere), and only once unless the file's second word is "always".
 PRELUDE = '''import os, sys, json, tempfile, time
 SRC = os.path.dirname(os.path.abspath(__file__))
 while not os.path.isdir(os.path.join(SRC, "scripts")): SRC = os.path.dirname(SRC)
@@ -27,6 +29,12 @@ fd, _ = tempfile.mkstemp(dir=os.path.join(SRC, "calls"), suffix=".txt")
 os.write(fd, " ".join([str(time.time_ns()), NAME] + sys.argv[1:]).encode()); os.close(fd)
 fail = os.path.join(SRC, "fail.txt")
 if os.path.exists(fail) and open(fail).read().strip() == NAME: print("broken"); sys.exit(3)
+crash = os.path.join(SRC, "crash.txt")
+if os.path.exists(crash) and open(crash).read().split()[0] == NAME:
+    if "always" not in open(crash).read(): os.remove(crash)
+    print("crashing", flush=True)
+    if os.name == "nt": os._exit(-1073741819)
+    import signal; os.kill(os.getpid(), signal.SIGSEGV)
 def arg(k): return sys.argv[sys.argv.index(k) + 1]
 def put(p, text="x"):
     os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "w").write(text)
@@ -210,6 +218,33 @@ class LiftTest(unittest.TestCase):
         self.t.reset_calls()
         self.t.lift().run_all("e" * 64, "f" * 64)
         self.assertEqual([c for c in self.t.calls() if c in PPU_STEPS][0], "ppu_lifter.py")
+
+    def test_a_lifter_crash_is_tried_again_with_fewer_workers(self):
+        # #791: the lifter's process crashed (an access violation) on a PC unstable under an all-core load.
+        (self.t.src / "crash.txt").write_text("ppu_lifter.py")
+        self.t.lift().run_all("e" * 64, "f" * 64)
+        runs = [line for line in self.t.call_lines() if line.startswith("ppu_lifter.py")]
+        self.assertEqual(len(runs), 2, runs)
+        self.assertTrue(runs[0].endswith("-j 2") and runs[1].endswith("-j 1"), runs)
+        logs = self.t.data / "setup" / "logs"
+        self.assertIn("crashing", (logs / "ppu.crashed.log").read_text())
+        self.assertNotIn("crashing", (logs / "ppu.log").read_text())
+        jr = journal.Journal(self.t.data / "setup" / "journal.json")
+        self.assertEqual(jr.state("ppu")["state"], "done")
+
+    def test_a_second_lifter_crash_fails_the_step(self):
+        (self.t.src / "crash.txt").write_text("ppu_lifter.py always")
+        with self.assertRaises(journal.StepFailed) as cm:
+            self.t.lift().run_all("e" * 64, "f" * 64)
+        self.assertTrue(lift.crashed(cm.exception.rc), cm.exception.message)
+        self.assertEqual([c for c in self.t.calls() if c == "ppu_lifter.py"], ["ppu_lifter.py"] * 2)
+
+    def test_an_error_of_the_lifter_is_not_tried_again(self):
+        (self.t.src / "fail.txt").write_text("ppu_lifter.py")
+        with self.assertRaises(journal.StepFailed):
+            self.t.lift().run_all("e" * 64, "f" * 64)
+        self.assertEqual([c for c in self.t.calls() if c == "ppu_lifter.py"], ["ppu_lifter.py"])
+        self.assertFalse((self.t.data / "setup" / "logs" / "ppu.crashed.log").exists())
 
     def test_spu_progress_after_the_ppu_steps(self):
         # The screens show one lift row at a time: the SPU side's progress is told once the PPU side is done.

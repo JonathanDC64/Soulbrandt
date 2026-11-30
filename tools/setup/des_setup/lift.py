@@ -38,6 +38,12 @@ US = "BLUS30443"                                     # the disc whose addresses 
 PROGRESS = re.compile(r"lifted (\d+)/(\d+) functions")
 
 
+def crashed(rc: int) -> bool:
+    """The exit code of a process that crashed, not one that stopped on an error of its own: an NTSTATUS error
+    code on Windows (0xC0000005, an access violation), a signal elsewhere."""
+    return rc < 0 or rc >= 0xC0000000
+
+
 def _sha_file(p: Path) -> str:
     h = hashlib.sha256()
     with open(p, "rb") as f:
@@ -131,7 +137,9 @@ class Lift:
                 rc = p.wait()
         if rc != 0:
             tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-5:]
-            raise journal.StepFailed(step, f"{Path(str(args[0])).name} failed (exit {rc}): " + " | ".join(tail), log)
+            e = journal.StepFailed(step, f"{Path(str(args[0])).name} failed (exit {rc}): " + " | ".join(tail), log)
+            e.rc = rc
+            raise e
 
     def _step(self, name, inputs, args, fn, outputs):
         fp = journal.fingerprint(name, self.tools, sorted((str(k), v) for k, v in inputs.items()), args)
@@ -208,9 +216,22 @@ class Lift:
             if m:
                 self.progress("ppu", int(m.group(1)), int(m.group(2)))
 
+        def ppu():
+            try:
+                self._run("ppu", args, parse=parse)
+            except journal.StepFailed as e:
+                # The lifter's own process crashing (no error of its own) has come from PCs that are unstable under
+                # a long all-core load (#791). One more try with a quarter of the workers; the crashed run's log
+                # is kept beside the new one.
+                if not crashed(getattr(e, "rc", 0)):
+                    raise
+                if e.log and Path(e.log).is_file():
+                    shutil.copyfile(e.log, Path(e.log).with_name("ppu.crashed.log"))
+                self._run("ppu", args[:-1] + [max(1, self.workers // 4)], parse=parse)
+
         # The flags, not the command line: the worker count does not change the output.
-        self._step("ppu", {"eboot": eboot_sha}, flags if title == US else [flags, title],
-                   lambda: self._run("ppu", args, parse=parse), [raw / "ppu_recomp.h"])
+        self._step("ppu", {"eboot": eboot_sha}, flags if title == US else [flags, title], ppu,
+                   [raw / "ppu_recomp.h"])
 
         rec = w / "recomp"
 
