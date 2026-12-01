@@ -2136,6 +2136,7 @@ mods-summary mods-button.restart {
 }
 
 mods-button.none,
+summary-note.none,
 mods-detail.none {
     display: none;
 }

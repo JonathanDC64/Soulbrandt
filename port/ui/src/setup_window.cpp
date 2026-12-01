@@ -6,6 +6,7 @@
 
 #include "input.hpp"
 #include "portable.hpp"
+#include "program_mods.hpp"
 #include "report.hpp"
 #include "settings.hpp"
 #include "menu_shell.hpp"
@@ -15,6 +16,7 @@
 #include "version.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <fstream>
 #include <functional>
@@ -74,6 +76,8 @@ constexpr TaskText kTasks[] = {
     {"compile", "Compile", "Builds des_game.dll from the translated code"},
     {"shaders", "Prepare the shaders", "So that the game starts smoothly"},
     {"import", "Bring across from RPCS3", "Your save and trophies"},
+    // (docs/184 stage 5b; build_tasks says the time it takes)
+    {"program-mods", "Build the game with your mods", "The mods change the game's code, so it is built again"},
 };
 
 const TaskText* task_text(const std::string& id) {
@@ -99,7 +103,7 @@ std::string grouped(long long v) {
 
 // The current step's count: "41,200 / 94,017", "120 / 1,376 MB".
 std::string count_text(const setup::Status& s) {
-    if (s.progressM <= 0) return {};
+    if (s.progressM <= 0 || s.progress == "program-mods") return {};   // (the build's own 0 to 1000 is no count)
     if (s.progress == "check" || s.progress == "download" || s.progress == "compile")
         return grouped(s.progressN >> 20) + " / " + grouped(std::max(1LL, s.progressM >> 20)) + " MB";
     return grouped(s.progressN) + " / " + grouped(s.progressM);
@@ -163,7 +167,8 @@ void SetupWindow::start() {
     mDetailsShown = false;
     mStartMs = now_ms();
     draw_running();
-    if (!mEngine.start(mProps.request)) {  // (shown by the next update, once this window is up)
+    const bool started = mProps.command.empty() ? mEngine.start(mProps.request) : mEngine.start_command(mProps.command);
+    if (!started) {  // (shown by the next update, once this window is up)
         mStatus.result = "failed";
         mStatus.errorCode = "internal";
         mStatus.errorStep = "-";
@@ -253,7 +258,13 @@ void SetupWindow::draw_rail(const std::string& buildSub) {
 }
 
 void SetupWindow::draw_running() {
-    set_heading("Building the game for this PC", "Setup turns the game's PS3 code into a program for this PC.");
+    if (mProps.command.empty())
+        set_heading("Building the game for this PC", "Setup turns the game's PS3 code into a program for this PC.");
+    else  // (docs/184 stage 5b)
+        set_heading("Building the game with your mods",
+                    "One or more of your mods change the game's program, so setup builds the game again with them. "
+                    "This takes " + program_mods::minutes_text(program_mods::last().low, program_mods::last().high) +
+                        ", only once for these mods.");
     mButtons.clear();  // (their listeners go before their elements)
     clear_children(mBody);
     mShownPercent.clear();
@@ -298,7 +309,13 @@ void SetupWindow::build_tasks() {
             auto* words = append(t.row, "setup-task-text");
             const TaskText* tt = task_text(id);
             text(words, "setup-task-name", tt ? tt->name : id);
-            t.sub = text(words, "setup-task-sub", tt ? tt->sub : "");
+            std::string sub = tt ? tt->sub : "";
+            if (id == "program-mods") {  // (the check's estimate: "About 5 to 8 minutes, only once for these mods")
+                sub = program_mods::minutes_text(program_mods::last().low, program_mods::last().high);
+                sub[0] = char(std::toupper(static_cast<unsigned char>(sub[0])));
+                sub += ", only once for these mods";
+            }
+            t.sub = text(words, "setup-task-sub", sub);
             t.num = append(t.row, "setup-task-num");
             mTaskRows.push_back(t);
         }
@@ -460,6 +477,17 @@ void SetupWindow::draw_failed() {
         actions.push_back(
             {"Show me how", [this] { push(std::make_unique<SetupHelpWindow>(SetupHelpWindow::Props{})); }, Look::Plain});
     }
+    if (!mProps.command.empty() && mProps.onSkip) {  // (the mods' build: the game as it was, without the mods' code)
+        actions.push_back({"Play without them",
+                           [this] {
+                               std::fprintf(stderr, "[setup] the build with the mods failed: the player chose Play "
+                                                    "without them\n");
+                               const auto skip = mProps.onSkip;   // (a copy: close() ends this window)
+                               close(false);
+                               skip();
+                           },
+                           Look::Plain});
+    }
     // (on every error: the ones with a fix of the player's own get it too, after that fix)
     if (kind.fix != Fix::Report)
         actions.push_back({"Report the problem", [this] { ask_report(mStatus); }, Look::Quiet});
@@ -491,6 +519,21 @@ void SetupWindow::draw_done() {
     clear_children(mBody);
     mDetails = nullptr;
     const std::string builtLine = "des_game.dll for version " + std::string(kVersion) + ". " + mTook;
+    if (!mProps.command.empty()) {  // the game built again with the mods (docs/184 stage 5b): no options to pick
+        set_heading("The game is built with your mods", "Done. Play starts the game with them.");
+        auto* box = panel(mBody);
+        found(box, "setup-ok", "Built", "The game with your mods' program changes. " + mTook);
+        mActions = footer_row();
+        if (mProps.onPlay)
+            set_actions({{"Play", [this] { close(true); }, Look::Primary},
+                         {"Close", [this] { close(false); }, Look::Quiet}});
+        else
+            set_actions({{"Close", [this] { close(false); }, Look::Primary}});
+        set_hints({{"cross", nullptr, "Select"}, {"circle", nullptr, "Close"}});
+        mShownRail.clear();
+        draw_rail("Done");
+        return;
+    }
     // (only after the run that brought them across: the file stays for later runs, which import nothing)
     const bool importRan = std::any_of(mStatus.steps.begin(), mStatus.steps.end(), [](const setup::Status::Step& s) {
         return s.name == "import" && s.state == setup::Status::State::Done;

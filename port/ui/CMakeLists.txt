@@ -180,7 +180,7 @@ add_dependencies(des_ui des_version)
 # definitions as des_ui's settings.cpp (DES_RSX_VULKAN among them: port/CMakeLists.txt). Built on demand:
 #   cmake --build <build> --target settings_check, then settings_check --row (or --no-row, without the row)
 add_executable(settings_check EXCLUDE_FROM_ALL tests/settings_check.cpp src/settings.cpp src/mods.cpp src/sha256.cpp
-  src/mods_merge.cpp src/stb_impl.cpp)
+  src/mods_merge.cpp src/stb_impl.cpp src/program_mods.cpp)
 target_include_directories(settings_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${DES_VERSION_DIR} ${stb_SOURCE_DIR})
 target_compile_definitions(settings_check PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
 if(DES_DEV)
@@ -202,7 +202,8 @@ add_dependencies(settings_check des_version)
 # every platform; CI runs it on both (host.yml). Built on demand:
 #   cmake --build <build> --target settings_catalog_check, then settings_catalog_check
 add_executable(settings_catalog_check EXCLUDE_FROM_ALL tests/settings_catalog_check.cpp src/settings_catalog.cpp
-  src/settings_values.cpp src/settings.cpp src/mods.cpp src/sha256.cpp src/mods_merge.cpp src/stb_impl.cpp)
+  src/settings_values.cpp src/settings.cpp src/mods.cpp src/sha256.cpp src/mods_merge.cpp src/stb_impl.cpp
+  src/program_mods.cpp)
 target_include_directories(settings_catalog_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${DES_VERSION_DIR}
   ${stb_SOURCE_DIR})
 target_compile_definitions(settings_catalog_check PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
@@ -283,7 +284,7 @@ endif()
 # on every platform; CI runs it on both (host.yml). Built on demand:
 #   cmake --build <build> --target mods_check, then mods_check
 add_executable(mods_check EXCLUDE_FROM_ALL tests/mods_check.cpp src/mods.cpp src/sha256.cpp src/mods_merge.cpp
-  src/stb_impl.cpp)
+  src/stb_impl.cpp src/program_mods.cpp)
 target_include_directories(mods_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${stb_SOURCE_DIR})
 target_compile_definitions(mods_check PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
 if(MSVC)
@@ -295,7 +296,7 @@ endif()
 # platform; CI runs it on both (host.yml). Built on demand:
 #   cmake --build <build> --target mods_split_check, then mods_split_check
 add_executable(mods_split_check EXCLUDE_FROM_ALL tests/mods_split_check.cpp src/mods_split.cpp src/mods.cpp
-  src/stb_impl.cpp src/sha256.cpp src/mods_merge.cpp)
+  src/stb_impl.cpp src/sha256.cpp src/mods_merge.cpp src/program_mods.cpp)
 target_include_directories(mods_split_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${stb_SOURCE_DIR})
 target_compile_definitions(mods_split_check PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
 if(MSVC)
@@ -307,7 +308,7 @@ endif()
 # platform; CI runs it on both (host.yml). Built on demand:
 #   cmake --build <build> --target mods_merge_check, then mods_merge_check
 add_executable(mods_merge_check EXCLUDE_FROM_ALL tests/mods_merge_check.cpp src/mods_merge.cpp src/mods.cpp src/sha256.cpp
-  src/stb_impl.cpp)
+  src/stb_impl.cpp src/program_mods.cpp)
 target_include_directories(mods_merge_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${stb_SOURCE_DIR})
 target_compile_definitions(mods_merge_check PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
 if(MSVC)
@@ -319,7 +320,7 @@ endif()
 # Built on demand:
 #   cmake --build <build> --target mods_sound_check, then mods_sound_check
 add_executable(mods_sound_check EXCLUDE_FROM_ALL tests/mods_sound_check.cpp src/mods_sound.cpp src/mods.cpp
-  src/sha256.cpp src/mods_merge.cpp src/stb_impl.cpp)
+  src/sha256.cpp src/mods_merge.cpp src/stb_impl.cpp src/program_mods.cpp)
 target_include_directories(mods_sound_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${stb_SOURCE_DIR})
 target_compile_definitions(mods_sound_check PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
 if(MSVC)

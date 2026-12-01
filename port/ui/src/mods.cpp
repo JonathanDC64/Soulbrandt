@@ -3,6 +3,7 @@
 #include "mods_merge.hpp"
 #include "mods_profile.hpp"
 #include "path_utf8.hpp"
+#include "program_mods.hpp"
 #include "sha256.hpp"
 
 #include <algorithm>
@@ -488,6 +489,8 @@ bool loose_files(const fs::path& folder) {
 void note_patches(Mod& m) {
     if (m.patches.empty()) return;
     m.kind = Kind::Gameplay;
+    // (this start's check, program_mods.hpp: known once des_ui_launch has asked, so for a scan after the start)
+    for (const std::string& f : m.patches) m.program = m.program || program_mods::changes_program(f);
     for (const std::string& f : m.patches) {
         if (m.gameplay.size() >= kGameplayShown) break;
         std::string rel = utf8(from_utf8(f).lexically_relative(m.folder));
@@ -574,6 +577,10 @@ const char* kind_word(Kind kind) {
     return kind == Kind::Gameplay ? "gameplay" : "look";
 }
 
+const char* kind_word(const Mod& mod) {
+    return mod.program ? "program" : kind_word(mod.kind);
+}
+
 }  // namespace
 
 std::string utf8(const fs::path& path) {
@@ -597,6 +604,10 @@ const char* kind_label(Kind kind) {
     return kind == Kind::Gameplay ? "Gameplay" : "Look only";
 }
 
+const char* kind_label(const Mod& mod) {
+    return mod.program ? "Changes the program" : kind_label(mod.kind);
+}
+
 const char* problem_label(Problem p) {
     switch (p) {
     case Problem::None: return "";
@@ -604,7 +615,7 @@ const char* problem_label(Problem p) {
     case Problem::TwoCopies: return "Two versions";
     case Problem::NoGameFiles: return "No game files";
     case Problem::NotInPlace: return "Not in place";
-    case Problem::Program: return "Changes the program";
+    case Problem::Program: return "Replaces the program (can't be used)";
     case Problem::TooManyFiles: return "Too many files";
     case Problem::Empty: return "Empty";
     case Problem::Locked: return "Locked files";
@@ -1238,6 +1249,11 @@ const std::vector<Mod>& in_use() {
     return sInUse;
 }
 
+void note_program_changes() {
+    for (Mod& m : sInUse)
+        for (const std::string& f : m.patches) m.program = m.program || program_mods::changes_program(f);
+}
+
 bool gameplay_in_use() {
     return sGameplay;
 }
@@ -1328,6 +1344,10 @@ std::string gameplay_names() {
     for (const Mod& m : sInUse)
         if (m.kind == Kind::Gameplay) names.push_back(m.name);
     if (sPatchesGiven) names.push_back("PS3_PATCHES");
+    // The patches that change the program's code: their id is a hash of them, the same on every PC, so two players
+    // compare it
+    if (const program_mods::Result& p = program_mods::last(); p.code > 0 && !p.id.empty())
+        names.push_back("program changes " + p.id);
     for (const std::string& n : sPluginNames) names.push_back("the plugin " + n);
     if (sPluginsGiven) names.push_back("DES_PLUGINS");
     return join(names, ", ");
@@ -1337,7 +1357,7 @@ std::string summary() {
     if (sInUse.empty()) return "none";
     std::vector<std::string> parts;
     for (const Mod& m : sInUse)
-        parts.push_back(m.name + " (" + kind_word(m.kind) + ", " + std::to_string(m.files) + " files" +
+        parts.push_back(m.name + " (" + kind_word(m) + ", " + std::to_string(m.files) + " files" +
                         (m.patches.empty() ? std::string() : ", " + std::to_string(m.patches.size()) + " patch files") +
                         ")");
     return std::to_string(sInUse.size()) + ": " + join(parts, ", ");

@@ -7,6 +7,7 @@
 // Linux, host.yml). Built on demand: cmake --build <build> --target mods_check.
 #include "mods.hpp"
 #include "mods_profile.hpp"
+#include "program_mods.hpp"
 #include "sha256.hpp"
 #include "../../des_areas_file.hpp"
 
@@ -374,7 +375,9 @@ int main() {
                  Problem::TooManyFiles, Problem::Empty, Problem::Locked})
             if (!*problem_label(p) || !*problem_advice(p)) bad += std::to_string(int(p)) + " ";
         return all({expect(bad.empty(), "no label or advice: " + bad),
-            expect(!*problem_label(Problem::None) && Mod{}.usable(), "a new Mod is not usable")});
+            expect(!*problem_label(Problem::None) && Mod{}.usable(), "a new Mod is not usable"),
+            expect(std::string(problem_label(Problem::Program)) == "Replaces the program (can't be used)",
+                   "the EBOOT.BIN refusal's label")});
     });
 
     // ---- Loose files: where the game's own files say they go ----
@@ -1132,6 +1135,97 @@ x.y = 1
                 "conflicts: " + join(c, " / ")),
             expect(o.size() == 1 && o[0].covered == "C" && o[0].by == "B" && o[0].files == 1,
                 "overlaps: " + std::to_string(o.size()))});
+    });
+
+    // ---- Patches that change the program's code (docs/184 stage 5b): the engine's check, and the mod it marks ----
+    run("program_mods", [](const fs::path& dir) {
+        namespace pm = ui::program_mods;
+        const pm::Result r = pm::parse("code=2\r\nset=de4774b983926f50\nid=22ba80752c2b1b76\nbuilt=0\n"
+                                       "module=C:/d/set/game/des_game.dll\n"
+                                       "list=C:/d/set/patches.txt\nminutes=5 8\npatch=C:/m/A/patch.yml\tFast\n"
+                                       "patch=C:/m/B/b_patch.yml\tSlow\nrefused=C:/m/C/patch.yml\tBad\tnot code\n");
+        const pm::Result none = pm::parse("code=0\nset=\nbuilt=0\nmodule=\nlist=\nminutes=10 30\n");
+        const pm::Result bad = pm::parse("error=Python for setup is not there\n");
+        const pm::Result nothing = pm::parse("");
+        write(dir / "mods" / "P" / "patch.yml");
+        write(dir / "mods" / "P" / "menu" / "menu.tpf.dcx");
+        pm::remember(pm::parse("code=1\nset=abc\nbuilt=1\nminutes=1 2\npatch=" + ui::mods::utf8(dir / "mods" / "P" /
+                                                                                              "patch.yml") +
+                               "\tFast\n"));
+        const std::vector<Mod> scanned = scan(dir / "mods", "P");
+        const bool marked = scanned.size() == 1 && scanned[0].program && scanned[0].kind == Kind::Gameplay;
+        const std::string label = scanned.empty() ? "" : kind_label(scanned[0]);
+        const bool others = pm::changes_program(ui::mods::utf8(dir / "mods" / "P" / "patch.yml")) &&
+                            !pm::changes_program(ui::mods::utf8(dir / "mods" / "Q" / "patch.yml")) &&
+                            !pm::changes_program("");
+        pm::remember(pm::Result{});
+        return all({expect(r.ran && r.error.empty() && r.code == 2 && r.set == "de4774b983926f50" && !r.built &&
+                               r.id == "22ba80752c2b1b76",
+                           "the answer's numbers: " + std::to_string(r.code) + " " + r.set),
+                    expect(r.module == fs::path("C:/d/set/game/des_game.dll") &&
+                               r.list == fs::path("C:/d/set/patches.txt") && r.low == 5 && r.high == 8,
+                           "the answer's paths and minutes"),
+                    expect(r.patches.size() == 2 && r.patches[1].second == "Slow" && r.refused.size() == 1 &&
+                               r.refused[0].patch == "Bad" && r.refused[0].why == "not code",
+                           "the patch lines"),
+                    expect(none.ran && none.code == 0 && none.set.empty() && none.patches.empty(), "no code patch"),
+                    expect(bad.ran && bad.error == "Python for setup is not there" && bad.code == 0, "an error line"),
+                    expect(!nothing.ran, "no answer at all"),
+                    expect(marked, "the mod with a code patch is not marked"),
+                    expect(label == "Changes the program", "kind label: " + label), expect(others, "changes_program"),
+                    expect(pm::minutes_text(5, 8) == "about 5 to 8 minutes" &&
+                               pm::minutes_text(1, 1) == "about 1 minute",
+                           "minutes_text")});
+    });
+
+    // ---- The builds kept for them: which are old, and removing those alone ----
+    run("program_mods_old_sets", [](const fs::path& dir) {
+        namespace pm = ui::program_mods;
+        const fs::path root = dir / "program_mods";
+        const std::string current = "0123456789abcdef", other = "fedcba9876543210", linked = "1111111111111111";
+        write(root / current / "game" / "des_game.dll", std::string(100, 'a'));
+        write(root / other / "game" / "des_game.dll", std::string(300, 'b'));
+        write(root / other / "built.json", std::string(40, 'c'));
+        write(root / other / "work" / "recomp" / "a.cpp", std::string(60, 'd'));
+        write(root / "notes" / "keep.txt", "k");                       // a folder that is not a set's name
+        write(root / "ABCDEF0123456789" / "keep.txt", "k");            // 16 characters, but not lowercase hex
+        write(root / "00000000000000ff", "k");                         // a file with a set's name
+        write(root / "readme.txt", "k");
+        // A link with a set's name, to a folder outside program_mods (when this PC lets a test make one).
+        write(dir / "outside" / "keep.txt", "k");
+        std::error_code ec;
+        fs::create_directory_symlink(dir / "outside", root / linked, ec);
+        const bool hasLink = !ec;
+        const auto names = [](const std::vector<pm::OldSet>& v) {
+            std::string out;
+            for (const pm::OldSet& s : v) out += s.name + " ";
+            return out;
+        };
+        const std::vector<pm::OldSet> before = pm::old_sets(dir, current);
+        const std::string wantBefore = hasLink ? linked + " " + other + " " : other + " ";
+        const std::vector<pm::OldSet> all_old = pm::old_sets(dir, "");
+        const pm::Deleted gone = pm::delete_old_sets(dir, current);
+        const std::vector<pm::OldSet> after = pm::old_sets(dir, current);
+        const auto there = [&](const fs::path& p) { return fs::exists(fs::symlink_status(p)); };
+        return all({expect(names(before) == wantBefore, "old sets: " + names(before)),
+                    expect(before.size() == (hasLink ? 2u : 1u) && before.back().name == other &&
+                               before.back().bytes == 400, "its size: " + std::to_string(before.back().bytes)),
+                    expect(all_old.size() == before.size() + 1, "with no set in use, all are old"),
+                    expect(gone.errors.empty() && gone.bytes == 400 && gone.removed.size() == before.size(),
+                           "deleted: " + std::to_string(gone.removed.size()) + " " + std::to_string(gone.bytes) +
+                               (gone.errors.empty() ? "" : " " + gone.errors[0])),
+                    expect(after.empty() && !there(root / other) && !there(root / linked), "old sets left"),
+                    expect(there(root / current / "game" / "des_game.dll"), "the set in use was removed"),
+                    expect(there(root / "notes" / "keep.txt") && there(root / "ABCDEF0123456789" / "keep.txt") &&
+                               there(root / "00000000000000ff") && there(root / "readme.txt"),
+                           "something that is not a set was removed"),
+                    expect(there(dir / "outside" / "keep.txt"), "a link was followed"),
+                    expect(pm::delete_old_sets(dir / "none", "").removed.empty() && pm::old_sets({}, "").empty(),
+                           "no program_mods folder"),
+                    expect(pm::size_text(3ull * 1024 * 1024 * 1024) == "3.0 GB" &&
+                               pm::size_text(340ull * 1024 * 1024) == "340 MB" && pm::size_text(12 * 1024) == "12 KB" &&
+                               pm::size_text(1) == "1 KB",
+                           "size_text")});
     });
 
     run("areas.toml: a new world's banks, and the files that can't be used", [](const fs::path&) {
