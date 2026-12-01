@@ -421,13 +421,15 @@ setup, so it can't run a changed one. It can make the same changes, though, the 
   file: with mods on, the port gives those heaps more room than such a mod asks for (section 5). One large
   overhaul's xdelta is all such rows (the DEBUG heap 2 to 8 MB, CORERES 12.25 to 14.25 MB), so it needs nothing
   more.
-- **What setup refuses, by name:** an encrypted program (setup reads only an unencrypted, fake-signed one, as mod
-  tools write), a difference made from another version of the game or from an already changed program, a program
-  laid out differently (segments moved or grown), and more than 256 KB of changes. The reason goes in
+- **An encrypted program:** setup has the player's RPCS3 decrypt it, the same way the RPCS3 route decrypts the
+  game's own program (`rpcs3 --decrypt`, in setup's own folder; docs/90). Setup ships no keys, and the decrypted
+  copy is deleted once its rows are written. Without an RPCS3 chosen in setup, it is refused by name.
+- **What setup refuses, by name:** an encrypted program with no RPCS3 to decrypt it, a difference made from another
+  version of the game or from an already changed program, a program laid out differently (segments moved or grown), and more than 256 KB of changes. The reason goes in
   `soulbrandt_eboot_problem.txt` beside it, and the card shows it.
 - **When the mod changes:** the patch file's first lines name the mod's file and its checksum. A new version of the
   file makes the card show **Fix it** again.
-- **From the command line:** `python -m des_setup eboot-mods [MOD]... [--mods DIR] [--data DIR]` (in
+- **From the command line:** `python -m des_setup eboot-mods [MOD]... [--mods DIR] [--rpcs3 PATH] [--data DIR]` (in
   `tools/setup`) reads every mod in the mods folder, or the ones named.
 
 Nothing of the game is kept beyond the rows themselves, which are the mod's own changes; setup needs no keys.

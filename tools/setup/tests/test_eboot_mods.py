@@ -5,6 +5,8 @@ and bsdiff readers, the SELF reader, the rows and the file the host reads. On ma
 """
 import bz2
 import io
+import json
+import os
 import shutil
 import struct
 import sys
@@ -264,6 +266,43 @@ class EbootModsTest(unittest.TestCase):
         bad, _, _ = self.f.run(d)
         self.assertEqual(bad, 1)
         self.assertIn("encrypted", (d / em.PROBLEM_NAME).read_text(encoding="utf-8"))
+
+    def stand_in_rpcs3(self, fixture: bytes, mode="ok") -> Path:
+        """test_unlock's stand-in RPCS3 (fake_rpcs3.py), whose `--decrypt EBOOT.BIN` writes `fixture` as EBOOT.elf."""
+        r = self.tmp / "RPCS3"
+        r.mkdir()
+        (r / ("rpcs3.exe" if os.name == "nt" else "rpcs3")).write_bytes(b"a stand-in: the tests run fake_rpcs3.py")
+        shutil.copyfile(Path(__file__).with_name("fake_rpcs3.py"), r / "fake_rpcs3.py")
+        (self.tmp / "fixtures").mkdir()
+        (self.tmp / "fixtures" / "EBOOT.BIN").write_bytes(fixture)
+        (r / "fake.json").write_text(json.dumps({
+            "mode": mode, "fixtures": str(self.tmp / "fixtures"), "calls": str(self.tmp / "calls.jsonl"),
+            "root": str(self.tmp), "heartbeat": str(self.tmp / "heartbeat.txt")}), encoding="utf-8")
+        return r
+
+    def run_with_rpcs3(self, r: Path, *targets):
+        lines, out = [], io.StringIO()
+        kw = {"stall": 10.0, "poll": 0.05, "launch": [sys.executable, "-I", str(r / "fake_rpcs3.py")]}
+        bad = em.run([str(t) for t in targets], self.f.data, self.f.src, str(self.f.game), str(self.f.mods),
+                     log=lines.append, emit=protocol.Emitter(out), rpcs3_path=str(r), unlock_kw=kw)
+        return bad, lines, out.getvalue()
+
+    def test_encrypted_program_is_decrypted_by_rpcs3(self):
+        r = self.stand_in_rpcs3(self.new)
+        d = self.f.mod("enc", {"EBOOT.BIN": make_self(self.new, key_rev=0x0004, encrypted=True)})
+        bad, lines, proto = self.run_with_rpcs3(r, d)
+        self.assertEqual(bad, 0, lines)
+        self.check_rows(self.rows(d))
+        self.assertIn("@done ok", proto)
+        self.assertFalse((self.f.data / "setup" / "eboot_mods_unlock").exists())   # (nothing decrypted stays)
+
+    def test_encrypted_program_rpcs3_fails(self):
+        r = self.stand_in_rpcs3(self.new, mode="fail=EBOOT.BIN")
+        d = self.f.mod("enc", {"EBOOT.BIN": make_self(self.new, key_rev=0x0004, encrypted=True)})
+        bad, lines, _ = self.run_with_rpcs3(r, d)
+        self.assertEqual(bad, 1)
+        self.assertIn("RPCS3 could not decrypt it", (d / em.PROBLEM_NAME).read_text(encoding="utf-8"))
+        self.assertFalse((self.f.data / "setup" / "eboot_mods_unlock").exists())
 
     def test_a_program_laid_out_differently_is_refused(self):
         code, data = changed_parts()

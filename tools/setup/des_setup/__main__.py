@@ -13,7 +13,7 @@
   python -m des_setup update-check --app VERSION [--data DIR]
   python -m des_setup update-apply --app VERSION --to VERSION --install DIR [--data DIR]
   python -m des_setup update-back --app VERSION --install DIR [--data DIR]
-  python -m des_setup eboot-mods [MOD]... [--mods DIR] [--game DIR] [--data DIR]
+  python -m des_setup eboot-mods [MOD]... [--mods DIR] [--game DIR] [--rpcs3 PATH] [--data DIR]
 
 Run from tools/setup (or with it on PYTHONPATH; the host runs run_setup.py,
 docs/88). GAME is the folder of the disc dump that holds PS3_GAME. `run` does
@@ -396,8 +396,10 @@ def cmd_fetch(a) -> int:
 
 def _eboot_mods(a) -> int:
     data = Path(a.data)
-    game = a.game or (pipeline.load_request(data) or {}).get("game")
-    return 1 if eboot_mods.run(a.targets, data, lift.SRC, game, a.mods, emit=protocol.Emitter()) else 0
+    req = pipeline.load_request(data) or {}
+    game = a.game or req.get("game")
+    return 1 if eboot_mods.run(a.targets, data, lift.SRC, game, a.mods, emit=protocol.Emitter(),
+                               rpcs3_path=a.rpcs3 or req.get("rpcs3")) else 0
 
 
 def main(argv=None) -> int:
@@ -508,6 +510,7 @@ def main(argv=None) -> int:
     sp.add_argument("targets", nargs="*", metavar="MOD", help="a mod's folder or file (default: every mod in --mods)")
     sp.add_argument("--mods", default=str(system_base() / ONE_NAME / "mods"), help="the mods folder")
     sp.add_argument("--game", help="the disc dump that holds PS3_GAME (default: the one setup last used)")
+    sp.add_argument("--rpcs3", help="the RPCS3 that decrypts an encrypted program (default: the one setup last used)")
     data_arg(sp)
     sp.set_defaults(fn=_eboot_mods)
     a = absolute_paths(p.parse_args(argv))

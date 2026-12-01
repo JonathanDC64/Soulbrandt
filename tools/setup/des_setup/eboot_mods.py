@@ -13,7 +13,8 @@ window then finds it like any mod's patch file:
 
 The difference's source is the player's disc EBOOT.BIN or the decrypted program; VCDIFF's window checksums (or,
 for bsdiff, a result that reads as this game's program) pick it. A patched program can be a plain ELF or a
-fake-signed SELF (its segments plain, perhaps zlib-compressed); an encrypted SELF is refused by name. Nothing
+fake-signed SELF (its segments plain, perhaps zlib-compressed); an encrypted SELF is decrypted by the
+player's RPCS3, as setup's RPCS3 route decrypts the game's (rpcs3.Unlock), or refused by name without one. Nothing
 here holds a key or writes the game's bytes anywhere but the rows, which are the mod's own changes.
 
 Standard library only (docs/184: setup has no dependencies).
@@ -103,6 +104,10 @@ class _Bytes:
 
 class WrongSource(Problem):
     """The difference was made from another file than this one."""
+
+
+class Encrypted(Problem):
+    """An encrypted (retail-signed) program, and no RPCS3 to decrypt it with."""
 
 
 def vcdiff_apply(patch: bytes, source: bytes) -> bytes:
@@ -342,7 +347,7 @@ def read_elf(b: bytes) -> Program:
 
 def read_self(b: bytes) -> Program:
     """A SELF whose segments are plain (a fake-signed one: key revision 0x8000, as make_fself and scetool write
-    for a modded program). An encrypted one is the player's to decrypt; setup refuses it by name."""
+    for a modded program). An encrypted one raises Encrypted: _read has the player's RPCS3 decrypt it."""
     if len(b) < 0x60 or b[:4] != b"SCE\0":
         raise Problem("It isn't a PS3 program.")
     key_rev, header_type = struct.unpack_from(">HH", b, 8)
@@ -359,8 +364,8 @@ def read_self(b: bytes) -> Program:
         ptype, memsz = struct.unpack_from(">I", phdrs, i * phentsize)[0], \
             struct.unpack_from(">Q", phdrs, i * phentsize + 40)[0]
         if ptype == 1 and memsz and (enc == 1 or key_rev != 0x8000):
-            raise Problem("The mod's program is encrypted. Setup reads only an unencrypted (fake-signed) program or "
-                          "a difference (xdelta, bsdiff) of the game's.")
+            raise Encrypted("The mod's program is encrypted, and setup has no RPCS3 to decrypt it with. Setup "
+                            "decrypts it with the RPCS3 chosen in setup (the RPCS3 route), as it does the game's.")
 
     def seg(i):
         o, s, comp = infos[i][0], infos[i][1], infos[i][2]
@@ -372,6 +377,49 @@ def read_self(b: bytes) -> Program:
                 raise Problem("A segment of the mod's program is damaged.")
         return data
     return _parse(elf_hdr, phdrs, b[shdr_off:shdr_off + shnum * shentsize] if shdr_off else b"", seg)
+
+
+def _read(b: bytes, decrypt=None) -> Program:
+    """read_program, and an encrypted program decrypted first by decrypt(bytes) -> ELF bytes (rpcs3_decrypter)."""
+    try:
+        return read_program(b)
+    except Encrypted:
+        if decrypt is None:
+            raise
+        return read_program(decrypt(b))
+
+
+def rpcs3_decrypter(exe, work: Path, log_path: Path, shared=False, **kw):
+    """decrypt(bytes) -> the ELF RPCS3 makes of it with `--decrypt`: setup's own unlock (rpcs3.Unlock, docs/90 3.4),
+    the way the RPCS3 route decrypts the game's program. Setup ships no keys; the player's RPCS3 has them. Nothing
+    decrypted stays: the folder goes after each one. kw: Unlock's (the tests' stand-in RPCS3)."""
+    from . import journal, rpcs3
+
+    class Quiet:            # (the unlock's own progress lines: the Mods window shows none)
+        def file(self, *a):
+            pass
+
+        def progress(self, *a):
+            pass
+
+    def decrypt(b: bytes) -> bytes:
+        if shared and rpcs3.running(exe):
+            raise Problem("The mod's program is encrypted, and RPCS3 is open. Close it so setup can start it to "
+                          "decrypt the program, then try again.")
+        work.mkdir(parents=True, exist_ok=True)
+        src = work / "EBOOT.BIN"
+        src.write_bytes(b)
+        job = rpcs3.Job(src, {"path": "EBOOT.BIN", "size": len(b), "sha256": _sha(b)},
+                        {"path": "EBOOT.elf", "magic": "7f454c46"})
+        try:
+            rpcs3.Unlock(exe, work / "unlock", [job], Quiet(), log_path, shared=shared, **kw).run()
+            return job.out.read_bytes()
+        except journal.StepFailed as e:
+            raise Problem(f"The mod's program is encrypted, and RPCS3 could not decrypt it: {e.message}")
+        finally:
+            import shutil
+            shutil.rmtree(work, ignore_errors=True)
+    return decrypt
 
 
 def read_program(b: bytes) -> Program:
@@ -517,10 +565,11 @@ def _write_problem(path: Path, stamp: str, text: str):
 
 
 def convert(f: Path, base_elf: Path, disc_eboot, src: Path, title: str, mod: str = None, log=print,
-            folder: Path = None) -> dict:
+            folder: Path = None, decrypt=None) -> dict:
     """Turn one mod file into OUT_NAME at the top of the mod's folder (default: the file's own folder). Returns
     {"rows": (data, code, covered), "out": path} or raises Problem, after writing PROBLEM_NAME there with the
-    reason. Skipped (same result) when the file and the player's program haven't changed since."""
+    reason. Skipped (same result) when the file and the player's program haven't changed since. decrypt: for an
+    encrypted program (rpcs3_decrypter), or None."""
     folder = Path(folder) if folder else f.parent
     mod = mod or folder.name
     raw = f.read_bytes()
@@ -528,7 +577,7 @@ def convert(f: Path, base_elf: Path, disc_eboot, src: Path, title: str, mod: str
     stamp = f"{f.name} {_sha(raw)[:16]} {_sha(base_bytes)[:16]}"
     out = folder / OUT_NAME
     try:
-        r = _convert(f, raw, base_bytes, disc_eboot, src, title, mod, log, stamp, out)
+        r = _convert(f, raw, base_bytes, disc_eboot, src, title, mod, log, stamp, out, decrypt)
     except Problem as e:
         _write_problem(folder / PROBLEM_NAME, stamp, str(e))
         raise
@@ -539,7 +588,7 @@ def convert(f: Path, base_elf: Path, disc_eboot, src: Path, title: str, mod: str
     return r
 
 
-def _convert(f, raw, base_bytes, disc_eboot, src, title, mod, log, stamp, out):
+def _convert(f, raw, base_bytes, disc_eboot, src, title, mod, log, stamp, out, decrypt=None):
     if made_from(out) == stamp:
         log(f"[eboot-mods] {mod}: {f.name}: already turned into {OUT_NAME}")
         return {"out": out, "rows": None}
@@ -553,13 +602,13 @@ def _convert(f, raw, base_bytes, disc_eboot, src, title, mod, log, stamp, out):
     elif raw[:8] == b"BSDIFF40" or raw[:16] == b"ENDSLEY/BSDIFF43":
         kind, apply = "bsdiff", bsdiff_apply
     if kind == "program":
-        patched, used = read_program(raw), None
+        patched, used = _read(raw, decrypt), None
     else:
         patched = used = None
         why = []
         for name, s in sources:
             try:
-                p = read_program(apply(raw, s))
+                p = _read(apply(raw, s), decrypt)
                 if [(x[0], x[2], x[3], x[4]) for x in p.segments] != [(x[0], x[2], x[3], x[4]) for x in base.segments]:
                     raise WrongSource("the result isn't laid out as this game's program")
                 patched, used = p, name
@@ -594,9 +643,12 @@ def mod_files(folder: Path) -> list:
     return found
 
 
-def run(targets, data: Path, src: Path, game=None, mods_dir=None, log=print, emit=None) -> int:
+def run(targets, data: Path, src: Path, game=None, mods_dir=None, log=print, emit=None, rpcs3_path=None,
+        unlock_kw=None) -> int:
     """Each target (a mod folder or file; none: every folder in mods_dir). Returns the number of problems. emit:
-    the protocol (protocol.Emitter) for the host, which waits for its @done line (and reads the @error's text)."""
+    the protocol (protocol.Emitter) for the host, which waits for its @done line (and reads the @error's text).
+    rpcs3_path: the RPCS3 that decrypts an encrypted program (the request's, on the RPCS3 route); unlock_kw: its
+    Unlock's (the tests' stand-in)."""
     def fail(text):
         if emit:
             emit.error("step", "eboot-mods", text)
@@ -616,6 +668,13 @@ def run(targets, data: Path, src: Path, game=None, mods_dir=None, log=print, emi
                 disc = cand
                 break
         title = gamefiles.title_of(root) or ""
+    decrypt = None
+    if rpcs3_path:
+        from . import rpcs3
+        exe = rpcs3.find(rpcs3_path)
+        if exe is not None:
+            decrypt = rpcs3_decrypter(exe, data / "setup" / "eboot_mods_unlock", data / "setup" / "logs" /
+                                      "eboot_mods_unlock.log", shared=rpcs3.is_shared(data, exe), **(unlock_kw or {}))
     files = []
     if not targets and mods_dir and Path(mods_dir).is_dir():
         targets = sorted(p for p in Path(mods_dir).iterdir() if p.is_dir())
@@ -633,7 +692,7 @@ def run(targets, data: Path, src: Path, game=None, mods_dir=None, log=print, emi
     bad, last = 0, ""
     for f, folder in files:
         try:
-            convert(f, base_elf, disc, src, title, folder.name, log, folder)
+            convert(f, base_elf, disc, src, title, folder.name, log, folder, decrypt)
         except Problem as e:
             bad += 1
             last = str(e)
