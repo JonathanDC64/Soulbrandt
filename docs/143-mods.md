@@ -306,6 +306,11 @@ the game's own files in place, or changes the program. That is the server's job:
     slots past the game's 64, used only when those are full (the log says when a kind takes one); what bounds the
     count after that is the heaps above, which the kinds' files go in. Only with the heaps at these sizes
     (`DES_MODS_HEAPS=0` keeps the game's 64).
+  - **1,024 point lights at once** in place of 512. In the game a 513th light in an area isn't made, so it doesn't
+    light anything. The port makes the lights past 512 in a second table of 512 beside the game's, built and read by
+    the game's own code, used only when the game's is full (the log names the first lights that take one, and the
+    session's summary how many were there at most). Only with the heaps at these sizes (`DES_MODS_HEAPS=0` keeps the
+    game's 512).
 
   A texture mod with every map texture at twice the disc's size loads and draws in every world. A single file that
   needs more than about 600 MB unpacked still can't load; the log names it. Without mods, the game has a PS3's sizes.
@@ -326,7 +331,7 @@ the game's own files in place, or changes the program. That is the server's job:
     (above).
 - **When a mod reaches a limit,** the player is told, the first time each limit is reached in a session: a toast
   over the game ("A mod reached one of the game's limits"), and the same line on the Mods screens until the game
-  restarts, and in a problem report. It says which limit (a full heap, 512 point lights, 128 character types, the
+  restarts, and in a problem report. It says which limit (a full heap, 1,024 point lights, 128 character types, the
   sound banks, a file too big for the file loader), what the game does then (the light isn't drawn, the character
   isn't made, the game may stop), and the mod with the largest share of the area: the most bytes of the files the
   mods served since the area began, plus those from before the first area (menus, the start), which stay
@@ -689,6 +694,7 @@ music = 1        # sound/ds_bgm_m01 (.mowb, .moib, .mosb)
 | `DES_MODS_HEAPS=0` | The game's own heap sizes with mods on (the window, video memory and the file loader's heap still grow). The sound engine's limits and the 64 kinds of character stay the game's too. |
 | `DES_MODS_SOUND=0` | The sound engine's own limits with mods on (400 cues, 30 bank sets, 400 emitters at once, not twice that), and 16 kinds of character with sound. |
 | `DES_CHR_TYPES_FILL=<1-63>` | Tests: that many of the game's 64 character type slots (the last ones) count as taken, so the slots past 64 are used with fewer kinds of character, and each kind that moves past 64 is logged (`[chrtypes]`). With mods off it shows what a full table does: the game's error report, the limit's line, and an area that stays on its loading screen. |
+| `DES_POINT_LIGHTS_FILL=<1-511>` | Tests: the game's table of 512 point lights counts as full at 512 less that many, so the lights past it go in the port's second table with fewer lights in the area (`[lights]` lines). With mods off it shows what a full table does: the lights past it aren't made, and the limit's line. |
 | `DES_SOUND_BANKS_FILL=<1-16>` | Tests: stand-ins take that many of the game's 16 character sound bank slots at the first load, so the slots past 16 are used with fewer characters (with them off, it shows what a full table does). |
 | `DES_CORERES_MB=<12-...>` | The file loader's heap of that size, with or without mods (12: the game's own; the most is what the window has left). |
 | `DES_MEMSTAT=1` | Logs how full the game's heaps get, the video memory heap (LOCAL) and the file loader's (CORERES) among them. |

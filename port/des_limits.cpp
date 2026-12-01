@@ -10,7 +10,8 @@
  *   (des_sound_banks.cpp adds 30 slots when the sound engine has 60 bank sets);
  * - character sound banks only for IDs 1 to 8999 (the same function's first test), to 9999 with mods when the bank
  *   is there (des_sound_banks.cpp);
- * - 512 point lights (func_005E3CA0 and func_005E3E88: the 513th is not made);
+ * - 512 point lights (func_005E3CA0, func_005E3E88 and func_005E40B0: the 513th is not made), 1024 with mods
+ *   (des_point_lights.cpp adds a second pool of 512 when the heaps grow);
  * - a file bigger than the file loader's heap can be (des_vram.cpp: the loading screen may never end);
  * - a heap all but full when the game reports an error (des_memstat_full: with mods, the heaps are bigger, but a mod
  *   can still fill one).
@@ -23,7 +24,8 @@
  * on from) are counted here too, with the last one, for the same report line.
  *
  * Nothing here changes what the game does: it only says so (des_sound_banks.cpp, called from the sound bank hooks
- * first, does, and so does des_chr_types.cpp, with hooks of its own). The lines are on with or without mods. Each
+ * first, does, and so do des_point_lights.cpp, called from the light hooks first, and des_chr_types.cpp, with hooks of
+ * its own). The lines are on with or without mods. Each
  * limit's line comes the first 4 times and then every 100th, with the count. */
 #include "ps3emu/ppu_lift.h"   /* ppu_context */
 #include "des_meter.h"         /* des_limits_lights */
@@ -52,7 +54,7 @@ const LimitInfo kInfo[kLimits] = {
     {"64 character types loaded at once (128 with mods)", "the character is not made"},
     {"16 character sound banks at once (46 with mods)", "the character has no sound effects"},
     {"character sound banks only for IDs 1 to 8999 (9999 with mods)", "the character has no sound effects"},
-    {"512 point lights", "the light is not drawn"},
+    {"512 point lights (1024 with mods)", "the light is not drawn"},
     {"the file loader's heap", "the loading screen may never end"},
     {"a full heap of the game's memory", "the game may stop, or the loading screen may never end"},
 };
@@ -125,6 +127,9 @@ extern "C" bool des_sound_banks_id(ppu_context* ctx);
 extern "C" int des_sound_banks_most(void);
 extern "C" int des_chr_types_most(void);   /* des_chr_types.cpp: the slots past the game's 64 */
 extern "C" void des_chr_types_name(uint32_t key, char* out, unsigned n);
+extern "C" int des_point_lights_add(ppu_context* ctx);   /* des_point_lights.cpp: the lights past the game's 512 */
+extern "C" int des_point_lights_extra(void);
+extern "C" int des_point_lights_most(void);
 
 extern "C" void des_limit_hook(ppu_context* ctx, uint32_t addr)
 {
@@ -150,17 +155,19 @@ extern "C" void des_limit_hook(ppu_context* ctx, uint32_t addr)
         hit(kSoundBanks, d);
         break;
     case 0x005E3CCCu:   /* func_005E3CA0, cmpwi r0,511: r0 the lights in use */
-    case 0x005E3EB4u: { /* func_005E3E88, the same */
-        const unsigned used = unsigned(uint32_t(ctx->gpr[0]));
+    case 0x005E3EB4u:   /* func_005E3E88, the same */
+    case 0x005E40DCu: { /* func_005E40B0, the same */
+        const int took = des_point_lights_add(ctx);   /* 1: made past the 512; -1: full, not made; 0: room */
+        const unsigned used = unsigned(uint32_t(ctx->gpr[0])) + unsigned(des_point_lights_extra());
         s_lights = used;
         for (unsigned most = s_lights_most.load(); used > most && !s_lights_most.compare_exchange_weak(most, used);) {}
         // DES_LIMITS_TEST_LIGHTS=<n> (a test of the player's notice): reached past n lights, though the game goes on
         // as before
         static const int at = [] {
             const char* v = std::getenv("DES_LIMITS_TEST_LIGHTS");
-            return v && *v ? std::atoi(v) : 511;
+            return v && *v ? std::atoi(v) : 0x7FFFFFFF;
         }();
-        if (int32_t(ctx->gpr[0]) <= at) return;
+        if (took != -1 && int(used) <= at) return;
         std::snprintf(d, sizeof d, "%u in use", used);
         hit(kLights, d);
         break;
@@ -185,6 +192,10 @@ extern "C" unsigned des_limits_summary(char* out, unsigned n)
     if (const int m = des_chr_types_most()) {
         if (!s.empty()) s += "; ";
         s += "character types past the game's 64: up to " + std::to_string(m) + " at once";
+    }
+    if (const int m = des_point_lights_most()) {
+        if (!s.empty()) s += "; ";
+        s += "point lights past the game's 512: up to " + std::to_string(m) + " at once";
     }
     if (const int m = des_sound_banks_most()) {
         if (!s.empty()) s += "; ";
