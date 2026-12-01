@@ -121,22 +121,28 @@ MAX_PROGRAM = 256 << 20     # (what a difference or a program may make: this gam
 _TOO_BIG = "The {} file is damaged (it makes a file far bigger than a program)."
 
 
-def _unpack(data: bytes, make, too_big: str) -> bytes:
+def _unpack(data: bytes, make, too_big: str, limit: int = None) -> bytes:
     """What a bz2 or zlib stream (`make`: its decompressor's class) holds, at most MAX_PROGRAM bytes, counted as it is
     made: a small stream that unpacks to gigabytes stops at the limit (Problem, `too_big` its words). A stream that
     ends too early is an EOFError, as bz2.decompress raises it."""
+    limit = MAX_PROGRAM if limit is None else min(limit, MAX_PROGRAM)
     d = make()
-    out = d.decompress(data, MAX_PROGRAM + 1)
-    if len(out) > MAX_PROGRAM:
+    out = d.decompress(data, limit + 1)
+    if len(out) > limit:
         raise Problem(too_big)
     if not d.eof:
         raise EOFError("the compressed data ends too early")
     return out
 
 
-def _bz2(data: bytes) -> bytes:
-    """A bsdiff's bz2 block (an empty one is nothing)."""
-    return _unpack(data, bz2.BZ2Decompressor, _TOO_BIG.format("bsdiff")) if data else b""
+# A bsdiff's control block: 24 bytes a step, each step read into a tuple. A real program's difference has a few
+# thousand steps; this many is far past any, and its tuples still fit in memory.
+MAX_STEPS = 1 << 20
+
+
+def _bz2(data: bytes, limit: int = None) -> bytes:
+    """A bsdiff's bz2 block (an empty one is nothing), at most `limit` bytes (and MAX_PROGRAM)."""
+    return _unpack(data, bz2.BZ2Decompressor, _TOO_BIG.format("bsdiff"), limit) if data else b""
 
 
 def vcdiff_apply(patch: bytes, source: bytes) -> bytes:
@@ -259,9 +265,10 @@ def bsdiff_apply(patch: bytes, source: bytes) -> bytes:
                 raise Problem("The bsdiff file is damaged.")
             if size > MAX_PROGRAM:
                 raise Problem(_TOO_BIG.format("bsdiff"))
-            ctrl = _bz2(patch[32:32 + ctrl_len])
-            diff = _bz2(patch[32 + ctrl_len:32 + ctrl_len + diff_len])
-            extra = _bz2(patch[32 + ctrl_len + diff_len:])
+            # (the diff and extra blocks hold at most the new file's bytes; the steps, MAX_STEPS)
+            ctrl = _bz2(patch[32:32 + ctrl_len], 24 * MAX_STEPS)
+            diff = _bz2(patch[32 + ctrl_len:32 + ctrl_len + diff_len], size)
+            extra = _bz2(patch[32 + ctrl_len + diff_len:], size)
             steps = [(_off(ctrl, i), _off(ctrl, i + 8), _off(ctrl, i + 16)) for i in range(0, len(ctrl) - 23, 24)]
             parts = None
         elif patch[:16] == b"ENDSLEY/BSDIFF43":
@@ -270,7 +277,7 @@ def bsdiff_apply(patch: bytes, source: bytes) -> bytes:
                 raise Problem("The bsdiff file is damaged.")
             if size > MAX_PROGRAM:
                 raise Problem(_TOO_BIG.format("bsdiff"))
-            parts = _bz2(patch[24:])
+            parts = _bz2(patch[24:], 24 * MAX_STEPS + 2 * size)   # (steps, diff and extra bytes, one after another)
             steps = None
         else:
             raise Problem("It isn't a bsdiff file.")
@@ -632,6 +639,15 @@ def write_base(data: Path, src: Path, title: str) -> Path:
     return out
 
 
+def _split_layout(out: Path) -> bool:
+    """The file is an earlier one with the code rows in a patch of their own ("program code"), apart from the data
+    rows: made again as one patch, so the data never applies without the code."""
+    try:
+        return ': program code":' in out.read_text("utf-8")
+    except OSError:
+        return False
+
+
 def _write_problem(path: Path, stamp: str, text: str):
     path.write_text(f"# made-from: {stamp}\n# Written by setup (docs/184 stage 5d): why the mod's program couldn't "
                     f"become a patch file.\n{text}\n", encoding="utf-8")
@@ -667,7 +683,7 @@ def convert(f: Path, base_elf: Path, disc_eboot, src: Path, title: str, mod: str
 
 
 def _convert(f, raw, base_bytes, disc_eboot, src, title, mod, log, stamp, out, decrypt=None, sites=None):
-    if made_from(out) == stamp:
+    if made_from(out) == stamp and not _split_layout(out):
         log(f"[eboot-mods] {mod}: {f.name}: already turned into {OUT_NAME}")
         return {"out": out, "rows": None}
     base = read_elf(base_bytes)
@@ -740,6 +756,9 @@ def mod_files(folder: Path) -> list:
         for e in entries:
             try:
                 if e.is_dir():
+                    # (a linked folder is not followed: the launcher's walk doesn't follow one either)
+                    if e.is_symlink() or getattr(e, "is_junction", lambda: False)():
+                        continue
                     name = e.name.lower()
                     if in_usrdir or depth >= 6 or (depth >= 5 and name != "usrdir"):
                         continue

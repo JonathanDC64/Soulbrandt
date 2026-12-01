@@ -91,14 +91,16 @@ std::vector<std::string> mods_program_notes(const mods::Mod& m) {
     std::vector<std::string> notes;
     for (const std::string& f : m.patches) {
         if (program_mods::check_failed_for(f)) {
-            notes.push_back("The check of its program changes failed (" + program_mods::last().error +
-                            "): the game started without them.");
+            notes.push_back("Its patches that change the program's code could not be checked (" +
+                            program_mods::last().error + "): any such patch is off this start. Patches that only "
+                            "change data still apply.");
             break;
         }
     }
     for (const std::string& f : m.patches)
         for (const program_mods::Result::Refused& x : program_mods::refused_for(f))
-            notes.push_back("Left out: " + x.patch + (x.why.empty() ? std::string() : ": " + x.why));
+            notes.push_back("Left out: " + (x.patch.empty() ? x.file : x.patch) +
+                            (x.why.empty() ? std::string() : ": " + x.why));
     return notes;
 }
 

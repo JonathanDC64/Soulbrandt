@@ -1607,8 +1607,8 @@ void say_check_failed(const std::string& why) {
     if (ui::settings::unattended_run()) return;
     std::string text = why.size() > 300 ? why.substr(0, 300) + "..." : why;
     ui::setup::notify(std::string(ui::kProductName),
-                      "The mods' program changes could not be checked (" + text + ").\n\nThe game starts without "
-                      "them. Your other mods are on.");
+                      "The mods' patches that change the game's code could not be checked (" + text + ").\n\nThe "
+                      "game starts without them. Patches that only change data, and your other mods, are on.");
 }
 
 // Mods whose patches change the program's code (docs/184 stage 5b): the game's module is one built with them, kept for

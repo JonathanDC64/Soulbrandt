@@ -554,6 +554,21 @@ class Bombs(unittest.TestCase):
                 self.assertLess(peak, 1 << 20, name)
 
 
+class SplitLayoutTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_an_earlier_split_file_is_made_again(self):
+        out = self.tmp / "soulbrandt_eboot_patch.yml"
+        out.write_text(chr(10).join(['# made-from: x', '  "m: program data":', '  "m: program code":', '']),
+                       encoding="utf-8")
+        self.assertTrue(em._split_layout(out))
+        out.write_text(chr(10).join(['# made-from: x', '  "m: program":', '']), encoding="utf-8")
+        self.assertFalse(em._split_layout(out))
+        self.assertFalse(em._split_layout(self.tmp / "none.yml"))
+
+
 class ModFilesTest(unittest.TestCase):
     """mod_files finds a mod's program where the launcher's find_program does (port/ui/tests/mods_check.cpp)."""
 

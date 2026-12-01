@@ -246,8 +246,8 @@ def check_space(data, name="", free=None):
     free = pipeline.free_bytes(data) if free is None else free
     if need > 0 and free < need:
         where = data.drive or str(data)
-        raise Stop(f"The build needs about 1 GB free on {where}; it has {free >> 20} MB. Free some space, then try "
-                   f"again.", "disk")
+        raise Stop(f"The build needs about {need / (1 << 30):.1f} GB free on {where}; it has {free >> 20} MB. "
+                   f"Free some space, then try again.", "disk")
 
 
 def _base_module(data: Path) -> str:

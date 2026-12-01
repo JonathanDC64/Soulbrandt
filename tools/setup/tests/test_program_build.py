@@ -455,7 +455,7 @@ class Space(Folder):
         with self.assertRaises(pb.Stop) as c:
             pb.check_space(self.data, "", free=700 << 20)
         self.assertEqual(c.exception.code, "disk")
-        self.assertRegex(c.exception.message, r"^The build needs about 1 GB free on .+; it has 700 MB\. Free some "
+        self.assertRegex(c.exception.message, r"^The build needs about 1\.5 GB free on .+; it has 700 MB\. Free some "
                                               r"space, then try again\.$")
         pb.check_space(self.data, "", free=pb.NEED_FREE)
         self.assertGreaterEqual(pb.NEED_FREE, 3 << 29)
@@ -527,7 +527,7 @@ class Command(Folder):
         build.assert_not_called()
         err = [ln for ln in out.splitlines() if ln.startswith("@error ")]
         self.assertEqual(len(err), 1, out)
-        self.assertRegex(err[0], r"^@error disk program-mods The build needs about 1 GB free on .+; it has 500 MB\. "
+        self.assertRegex(err[0], r"^@error disk program-mods The build needs about 1\.5 GB free on .+; it has 500 MB\. "
                                  r"Free some space, then try again\.$")
         self.assertIn("@done failed", out)
 

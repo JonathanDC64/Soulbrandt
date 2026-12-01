@@ -17,6 +17,7 @@
 #include <fstream>
 #include <mutex>
 #include <system_error>
+#include <exception>
 #include <thread>
 
 namespace ui::program_mods {
@@ -43,12 +44,21 @@ std::filesystem::path list_file(const std::filesystem::path& data) {
 // and no click. Off Windows nothing is drawn: the log line says it (the other launch messages are Windows-only too).
 class WaitingWindow {
 public:
-    explicit WaitingWindow(const wchar_t* text) : mText(text), mThread([this] { run(); }) {}
+    // (a thread that can't start draws nothing: the check goes on without the window)
+    explicit WaitingWindow(const wchar_t* text) : mText(text) {
+        try {
+            mThread = std::thread([this] { run(); });
+        } catch (const std::exception&) {
+            std::fprintf(stderr, "[mods] program changes: the waiting window could not open\n");
+        }
+    }
     ~WaitingWindow() {
+        if (!mThread.joinable()) return;
         {
             std::unique_lock<std::mutex> g(mLock);
             mReady.wait(g, [this] { return mUp; });
-            if (mWindow) PostMessageW(mWindow, WM_CLOSE, 0, 0);
+            // (to the thread, not the window: its loop ends however the window went)
+            if (mWindow) PostThreadMessageW(mThreadId, WM_QUIT, 0, 0);
         }
         mThread.join();
     }
@@ -70,25 +80,26 @@ private:
         {
             std::lock_guard<std::mutex> g(mLock);
             mWindow = window;
+            mThreadId = GetCurrentThreadId();   // (its message queue exists: CreateWindowExW made it)
             mUp = true;
         }
         mReady.notify_all();
         if (!window) return;
         MSG msg;
-        while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-            if (msg.message == WM_CLOSE && msg.hwnd == window) break;
+        while (GetMessageW(&msg, nullptr, 0, 0) > 0) {   // (0 on WM_QUIT, from the destructor)
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
-        DestroyWindow(window);
+        if (IsWindow(window)) DestroyWindow(window);
     }
 
     std::wstring mText;
     std::mutex mLock;
     std::condition_variable mReady;
     HWND mWindow = nullptr;
+    DWORD mThreadId = 0;
     bool mUp = false;
-    std::thread mThread;   // (last: it starts at once, and reads the rest)
+    std::thread mThread;
 };
 #endif
 

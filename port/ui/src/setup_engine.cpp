@@ -268,7 +268,9 @@ bool portable_writable(bool quiet) {
 
 void notify(const std::string& title, const std::string& text) {
 #ifdef _WIN32
-    MessageBoxW(nullptr, report::widen(text).c_str(), report::widen(title).c_str(), MB_OK | MB_ICONWARNING);
+    // (in front: it can follow a long wait, after which this process may not have the foreground)
+    MessageBoxW(nullptr, report::widen(text).c_str(), report::widen(title).c_str(),
+                MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
 #else
     // (SDL's box works before SDL_Init, as the crash dialog's fallback uses it; with no display it fails and the log
     // has the text)
