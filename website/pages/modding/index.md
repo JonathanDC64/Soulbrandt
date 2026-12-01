@@ -25,6 +25,11 @@ folders named `Original`, `Backup`, `Vanilla`, `Uninstall` or `Unmodded`, which 
 - **Your mods:** one card per mod, in their order. Select a card to turn it on or off. Its arrows, L1 and R1, or Page
   Up and Page Down move it up or down.
 - **Needs attention:** folders the game can't use as they are, each saying what is wrong and what to do.
+- **Checks on a mod:** a card names two things in a mod that the game can't take: an old `NpcParam.param` and a
+  load list line that is too long. The mod can still be turned on. See
+  [What the Mods screen checks](making-mods.md#what-the-mods-screen-checks).
+- **Delete old builds:** shown when mods with changes to the game's program have left old builds on your disk. See
+  [Patches that change the program's code](making-mods.md#patches-that-change-the-programs-code).
 
 ## The order
 
@@ -47,6 +52,8 @@ meet. If Online is on in your settings, a notice at start says so and names the 
 Files the game never opens don't count: a copy of a game file a mod keeps to undo itself doesn't make it a gameplay
 mod.
 
+A mod that changes the game's program counts as a gameplay mod too.
+
 **Seamless co-op works with any mod,** since its games talk only to your friends' games. Everyone in the party
 should have the same mods.
 
@@ -57,7 +64,8 @@ should have the same mods.
 | Fix it | Loose files, and the game's own files show where each goes | Press it |
 | No game files | None of the game's folders, and its files can't be put in place | Lay its files out as its notes say, as below `PS3_GAME\USRDIR` |
 | Two versions | The game's folders in two places: usually two versions or options in one download | Keep one; move the other into a folder of its own |
-| Changes the program | An `EBOOT.BIN`. This version runs its own program, built from the game's | Nothing; a version of the mod without it may work |
+| Fix it (changes the program) | A changed program (`EBOOT.BIN`), or an xdelta or bsdiff file that makes one, that setup hasn't read yet | Press it: setup keeps what the mod changes as a patch file, in a few seconds. See [Changed programs](making-mods.md#changed-programs-xdelta-and-bsdiff-files) |
+| Changed program file | Setup read the mod's changed program and couldn't use it; the card gives the reason | A version of the mod without it may work |
 | Locked files | Files locked as on the PS3 (an `NPD` `.sdat` or `.edat`), other than unchanged copies of the game's | A copy of the mod with the files unlocked, if there is one |
 | Empty | Its folders hold no files | |
 | Too many files | More than 200,000 | Check it is one mod |

@@ -19,6 +19,25 @@ sound/ds_bgm_m01/1.loop     optional: the loop
 - The file is resampled to the track's rate (48 kHz for the game's music).
 - A file that can't play gets no stand-in: the game's own track plays, and the log says why.
 
+## Voice lines
+
+The game's voice lines are in the same banks as its music (`sound/ds_bgm_m01.mowb` to `ds_bgm_m06.mowb`, a few in
+`ds_bgm_m08` and `ds_bgm_other`): about 1,350 lines, most of them 1 to 10 seconds long. The Nexus's bank alone has 751.
+A mod replaces one the way it replaces a music track, with these differences:
+
+- **The name:** the line's cue, a letter and nine digits, for example `sound/ds_bgm_m01/v111400100.wav`. The cue is
+  listed in the bank's `.mosb`; this version finds the bank entry it plays. An entry number
+  (`sound/ds_bgm_m01/241.wav`) works too. When a mod has both for one line, the number is used, and the log says so.
+  A music track has a cue as well (`m010000000`).
+- **Mono:** the game's line is mono. A mono file plays as it is; a stereo file is mixed down to one channel. Other
+  rates are resampled to 48 kHz, as for music.
+- **The length:** any.
+- **No loop:** voice lines don't loop, so a `.loop` file isn't needed.
+- **The log:** a `[mods] voice:` line for each line used, and for each it can't use, with the reason, beside the
+  `[mods] music:` lines. A cue the bank doesn't have gives `the bank has no cue <name>`.
+
+A line in an open format is decoded on the PC from its file, outside the game's memory.
+
 ## Movies
 
 Put `movie/<name>.webm` beside where the game's `movie/<name>.pam` would be, for example `movie/ds_title.webm` for
