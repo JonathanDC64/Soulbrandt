@@ -57,7 +57,7 @@ Everything is in one list, so Up and Down reach it all with a pad.
   | Fix it | Loose files, and the game's own files show where each goes | Press it |
   | No game files | None of the game's folders, and its files can't be put in place (the card names the file) | Lay its files out as its notes say, as below `PS3_GAME\USRDIR` |
   | Two versions | The game's folders in two places: usually two versions or options in one download | Keep one; move the other into a folder of its own, where it becomes a mod of its own |
-  | Changes the program | An `EBOOT.BIN`. This version runs its own program, built from the game's, so a changed one has nothing to change | Nothing; a version of the mod without it may work |
+  | Replaces the program (can't be used) | An `EBOOT.BIN`. This version runs its own program, built from the game's, so a changed one has nothing to change | Nothing; a version of the mod without it may work |
   | Locked files | Files locked as on the PS3 (an `NPD` `.sdat` or `.edat`). Setup unlocks the game's own files, not a mod's. An unchanged copy of one of the game's files in that folder is fine: the runtime reads the game's file in its place | A copy of the mod with the files unlocked, if there is one |
   | Empty | Its folders hold no files | |
   | Too many files | More than 200,000 | Check it is one mod |
@@ -428,6 +428,11 @@ game the first time, only the main processor's part:
   named by a hash of the program, the game's build, setup's tools and every write of the patches. The next start
   with the same mods on uses it at once. Turning the mods off starts the game as before; turning them on again uses
   the kept build. A change to any of the patches, or a new version of the PC port, builds again.
+- **Old builds.** Each set is about 1 GB, and nothing removes one on its own. When `program_mods/` holds sets
+  other than the one this start uses, the Mods window shows "Delete old builds" with how many there are and how much
+  room they take ("3 old builds, 2.9 GB"). It removes only the folders named as setup names a set (16 lowercase hex
+  digits), never the set in use and never anything else in that folder; a link is removed itself, not what it points
+  to. A set it removes is built again if the mods that need it are turned on later.
 - **How long:** about as long as the main processor's part of the first setup (a few minutes on a fast PC). The
   setup window shows the estimate for this PC, from its first setup's times.
 - **The Mods window** calls such a mod "Changes the program", once a start has found its code patches. It counts as

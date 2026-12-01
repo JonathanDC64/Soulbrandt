@@ -4,7 +4,9 @@
 // need attention, then the mod profile's plugins. Enter turns a mod on or off (or puts a mod's loose files in place;
 // on a plugin, asks whether to allow it: ModsState::ask_plugin); L1 and R1 move it up or down, as
 // the higher one wins. The two buttons under the summary open the mods folder and read it again, and so do Compare
-// and Preview (□ and △); Help opens "Good to know". With no mods yet, the page says how to add one, over the buttons.
+// and Preview (□ and △); Help opens "Good to know". A third, Delete old builds, shows only while the data folder keeps
+// builds of the game for mods' code patches other than the one in use (program_mods.hpp old_sets), with how many and
+// how much room they take beside it. With no mods yet, the page says how to add one, over the buttons.
 // While the list differs from what this session runs with, the summary's note says to restart, with Restart now under
 // it (menu_pages.hpp's restart_for_mods). Right takes the focus from the list to the buttons beside it (Up and Down
 // between them), Left or Back takes it back; while Restart now shows, the prompts say so ("→ Restart now").
@@ -22,12 +24,13 @@
 //                                                 mods-meter > meter-head, meter-row > meter-name, meter-gauge
 //                                                   > menu-fill, meter-value; meter-rest (mods_limits.hpp)
 //                                                 mods-button.restart(.focused .none); mods-detail(.none)
-//                                  mods-buttons > mods-button(.focused)
+//                                  mods-buttons > mods-button(.focused .none); summary-note(.none) (old builds)
 //                      mods-help > help-title, help-line, mods-button.close
 #pragma once
 
 #include "menu_page.hpp"
 #include "mods_state.hpp"
+#include "program_mods.hpp"
 
 #include <memory>
 #include <string>
@@ -61,8 +64,9 @@ public:
     void open_help();
 
 private:
-    // The buttons beside the list, top to bottom: Restart now (in the summary, under its note), then the two under it.
-    enum { kRestart, kFolder, kRefresh, kButtons };
+    // The buttons beside the list, top to bottom: Restart now (in the summary, under its note), then the two under it,
+    // then Delete old builds (only while there are some).
+    enum { kRestart, kFolder, kRefresh, kOldBuilds, kButtons };
 
     void build();
     void render();
@@ -70,12 +74,16 @@ private:
     void move_focus(int by);
     void move_mod(int step);
     void confirm();
-    bool shown(int button) const;  // Restart now only while the list differs from this session
+    bool shown(int button) const;  // Restart now only while the list differs from this session; Delete old builds
+                                   // only while there are old builds
     void move_button(int by);      // the focus to the next button shown that way
     void press(int button);
     void restart();
     void open_folder();
     void refresh();
+    void look_for_old_builds();   // the sets kept that this start does not use (mOld), as the page opens or is read again
+    void delete_old_builds();
+    void render_old_builds();     // their count and size, or why some stayed
     void scroll_to_focus();
     void update_marks();
     int focused_mod() const;     // its index in the state's list, or -1 (none: no rows, or a plugin's)
@@ -93,6 +101,9 @@ private:
     Rml::Element* mHelp = nullptr;
     Rml::Element* mMore[2] = {};
     Rml::Element* mButtons[kButtons] = {};
+    Rml::Element* mOldNote = nullptr;
+    std::vector<program_mods::OldSet> mOld;  // the old builds (program_mods::old_sets)
+    std::string mOldError;                   // why a delete left some of them, as the page says it
     std::vector<std::size_t> mOrder;  // the rows, as indexes into the state's list: the usable mods, then the rest,
                                       // then the plugins (kPlugin + an index into its plugins: mods_page.cpp)
     std::vector<Rml::Element*> mRows;

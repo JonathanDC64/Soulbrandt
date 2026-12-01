@@ -7,6 +7,7 @@
 #include "menu_pages.hpp"
 #include "mods_limits.hpp"
 #include "report.hpp"
+#include "setup_engine.hpp"
 #include "sound.hpp"
 #include "ui.hpp"
 
@@ -14,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <system_error>
 #include <utility>
 
@@ -73,6 +75,9 @@ void ModsPage::build() {
     Rml::Element* buttons = append(side, "mods-buttons");
     mButtons[kFolder] = append_text_element(buttons, "mods-button", "Open the mods folder");
     mButtons[kRefresh] = append_text_element(buttons, "mods-button", "Refresh the list");
+    mButtons[kOldBuilds] = append_text_element(buttons, "mods-button", "Delete old builds");
+    mOldNote = append(buttons, "summary-note");
+    mOldNote->SetClass("info", true);
     for (int b = 0; b < kButtons; b++) {
         mListeners.push_back(std::make_unique<ScopedEventListener>(mButtons[b], Rml::EventId::Click, [this, b](Rml::Event&) {
             press(b);
@@ -149,6 +154,7 @@ void ModsPage::build() {
     mButtonShown = -2;
     mScrolledFocus = -1;
     mShown = 0;
+    look_for_old_builds();
 }
 
 int ModsPage::focused_mod() const {
@@ -312,6 +318,7 @@ void ModsPage::move_focus(int by) {
 }
 
 bool ModsPage::shown(int button) const {
+    if (button == kOldBuilds) return !mOld.empty();
     if (button != kRestart) return true;
     return !mRows.empty() && mState.restart_shown();  // (no summary on an empty page)
 }
@@ -330,6 +337,7 @@ void ModsPage::press(int button) {
     mButton = button;  // (a click picks the button and presses it, in one)
     if (button == kRestart) restart();
     else if (button == kFolder) open_folder();
+    else if (button == kOldBuilds) delete_old_builds();
     else refresh();
 }
 
@@ -391,6 +399,43 @@ void ModsPage::open_folder() {
 void ModsPage::refresh() {
     play_sound(kSoundClick);
     mState.lookAgain = true;
+}
+
+// The sets under the data folder's program_mods/ that this start does not use (program_mods::last().set: with no
+// code patches in use, none is).
+void ModsPage::look_for_old_builds() {
+    mOldError.clear();
+    mOld = program_mods::old_sets(setup::data_dir(), program_mods::last().set);
+    render_old_builds();
+}
+
+void ModsPage::delete_old_builds() {
+    if (mOld.empty()) return;
+    const program_mods::Deleted gone = program_mods::delete_old_sets(setup::data_dir(), program_mods::last().set);
+    play_sound(gone.errors.empty() ? kSoundClick : kSoundWarning);
+    std::fprintf(stderr, "[mods] deleted %zu old build(s): %s freed\n", gone.removed.size(),
+                 program_mods::size_text(gone.bytes).c_str());
+    for (const std::string& name : gone.removed) std::fprintf(stderr, "[mods]   deleted %s\n", name.c_str());
+    for (const std::string& e : gone.errors) std::fprintf(stderr, "[mods]   could not delete %s\n", e.c_str());
+    mOld = program_mods::old_sets(setup::data_dir(), program_mods::last().set);
+    mOldError = gone.errors.empty() ? std::string() : "Could not delete " + gone.errors.front();
+    render_old_builds();
+}
+
+// "3 old builds, 2.9 GB" beside the button (what Delete old builds will free), and why some stayed after a try.
+void ModsPage::render_old_builds() {
+    std::uintmax_t bytes = 0;
+    for (const program_mods::OldSet& s : mOld) bytes += s.bytes;
+    std::string text;
+    if (!mOld.empty())
+        text = std::to_string(mOld.size()) + (mOld.size() == 1 ? " old build, " : " old builds, ") +
+               program_mods::size_text(bytes);
+    if (!mOldError.empty()) text += (text.empty() ? "" : ". ") + mOldError;
+    mOldNote->SetInnerRML(escape(text));
+    mOldNote->SetClass("warning", !mOldError.empty());
+    mOldNote->SetClass("info", mOldError.empty());
+    set_class(mOldNote, "none", text.empty());
+    set_class(mButtons[kOldBuilds], "none", !shown(kOldBuilds));
 }
 
 bool ModsPage::command(menu::Command command, bool down) {
@@ -460,7 +505,7 @@ std::vector<prompts::Prompt> ModsPage::prompts(const std::string& backLabel) con
     std::vector<prompts::Prompt> out;
     if (mButton >= 0) {
         out.push_back({mRows.empty() ? Key::Change : Key::Move, "Select"});
-        out.push_back({Key::Confirm, mButton == kRestart ? "Restart now" : mButton == kFolder ? "Open" : "Refresh"});
+        out.push_back({Key::Confirm, mButton == kRestart ? "Restart now" : mButton == kFolder ? "Open" : mButton == kOldBuilds ? "Delete" : "Refresh"});
     } else {
         out.push_back({Key::Move, "Select"});
         if (const int i = focused_mod(); i >= 0) {

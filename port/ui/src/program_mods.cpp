@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <mutex>
+#include <system_error>
 
 namespace ui::program_mods {
 
@@ -13,6 +15,59 @@ namespace {
 
 std::mutex sLock;
 Result sLast;
+
+namespace fs = std::filesystem;
+
+// A symlink, or on Windows a junction: it is removed itself, and nothing is read through it.
+bool is_link(const fs::file_status& st) {
+    if (st.type() == fs::file_type::symlink) return true;
+#ifdef _MSVC_STL_VERSION
+    if (st.type() == fs::file_type::junction) return true;
+#endif
+    return false;
+}
+
+std::uintmax_t tree_bytes(const fs::path& dir) {
+    std::uintmax_t total = 0;
+    std::error_code ec;
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e;
+        const fs::file_status st = it->symlink_status(e);
+        if (e || is_link(st)) continue;
+        if (st.type() == fs::file_type::directory) {
+            total += tree_bytes(it->path());
+        } else if (st.type() == fs::file_type::regular) {
+            const std::uintmax_t n = it->file_size(e);
+            if (!e) total += n;
+        }
+    }
+    return total;
+}
+
+// `path` and what is in it; a link goes alone. Stops at the first failure and says why in `err`.
+bool remove_tree(const fs::path& path, std::string& err) {
+    std::error_code ec;
+    const fs::file_status st = fs::symlink_status(path, ec);
+    if (ec) {
+        err = ec.message();
+        return false;
+    }
+    if (!is_link(st) && st.type() == fs::file_type::directory) {
+        std::vector<fs::path> children;   // (listed first: nothing goes while the folder is read)
+        for (fs::directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec)) children.push_back(it->path());
+        if (ec) {
+            err = ec.message();
+            return false;
+        }
+        for (const fs::path& c : children)
+            if (!remove_tree(c, err)) return false;
+    }
+    if (!fs::remove(path, ec) && ec) {
+        err = ec.message();
+        return false;
+    }
+    return true;
+}
 
 std::filesystem::path path_from(const std::string& s) {
     return std::filesystem::path(std::u8string(s.begin(), s.end()));
@@ -104,6 +159,50 @@ bool changes_program(const std::string& patchFile) {
     const std::string want = normal(patchFile);
     return std::any_of(r.patches.begin(), r.patches.end(),
                        [&](const std::pair<std::string, std::string>& p) { return normal(p.first) == want; });
+}
+
+bool is_set_name(const std::string& name) {
+    if (name.size() != 16) return false;
+    return std::all_of(name.begin(), name.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+}
+
+std::vector<OldSet> old_sets(const fs::path& data, const std::string& inUse) {
+    std::vector<OldSet> out;
+    if (data.empty()) return out;
+    std::error_code ec;
+    for (fs::directory_iterator it(data / "program_mods", ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string name = it->path().filename().string();
+        if (!is_set_name(name) || name == inUse) continue;
+        std::error_code e;
+        const fs::file_status st = it->symlink_status(e);
+        if (e || !(is_link(st) || st.type() == fs::file_type::directory)) continue;   // (a file of that name: not a set)
+        out.push_back({name, is_link(st) ? 0 : tree_bytes(it->path())});
+    }
+    std::sort(out.begin(), out.end(), [](const OldSet& a, const OldSet& b) { return a.name < b.name; });
+    return out;
+}
+
+Deleted delete_old_sets(const fs::path& data, const std::string& inUse) {
+    Deleted out;
+    for (const OldSet& s : old_sets(data, inUse)) {
+        std::string err;
+        if (remove_tree(data / "program_mods" / s.name, err)) {
+            out.removed.push_back(s.name);
+            out.bytes += s.bytes;
+        } else {
+            out.errors.push_back(s.name + ": " + err);
+        }
+    }
+    return out;
+}
+
+std::string size_text(std::uintmax_t bytes) {
+    char buf[32];
+    const double mb = static_cast<double>(bytes) / (1024.0 * 1024.0);
+    if (mb >= 1024.0) std::snprintf(buf, sizeof buf, "%.1f GB", mb / 1024.0);
+    else if (mb >= 1.0) std::snprintf(buf, sizeof buf, "%.0f MB", mb);
+    else std::snprintf(buf, sizeof buf, "%llu KB", static_cast<unsigned long long>((bytes + 1023) / 1024));
+    return buf;
 }
 
 std::string minutes_text(int low, int high) {

@@ -7,6 +7,7 @@
 // process that asks in program_mods_run.cpp.
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <utility>
@@ -55,6 +56,28 @@ void remember(const Result& result);
 // A patch file (as the mods list it) is built into the program: last() lists a code patch from it. Paths are compared
 // without regard to the slash and, on Windows, to the case.
 bool changes_program(const std::string& patchFile);
+
+// The sets kept under <data>/program_mods/ (about 1 GB each; nothing removes them on its own). A set's folder is named
+// by 16 lowercase hex digits, as setup names it; anything else there (a file, a folder of another name) is not a set
+// and is never listed or removed.
+struct OldSet {
+    std::string name;            // the folder's name
+    std::uintmax_t bytes = 0;    // what is in it (a link is counted as nothing: it is never followed)
+};
+// The name is that of a set's folder.
+bool is_set_name(const std::string& name);
+// The sets under `data` other than `inUse` (last().set; empty: none is in use, so all are old), by name.
+std::vector<OldSet> old_sets(const std::filesystem::path& data, const std::string& inUse);
+struct Deleted {
+    std::vector<std::string> removed;  // the sets that went
+    std::uintmax_t bytes = 0;          // what they held
+    std::vector<std::string> errors;   // "<set>: why", for each one that stayed (or stayed in part)
+};
+// Removes old_sets(data, inUse), each with what is in it. A link (symlink or junction) is removed itself and never
+// followed. Nothing else is touched, and nothing throws.
+Deleted delete_old_sets(const std::filesystem::path& data, const std::string& inUse);
+// "2.9 GB", "340 MB", "12 KB": a size for the player.
+std::string size_text(std::uintmax_t bytes);
 
 // "about 5 to 8 minutes" (an estimate's `low` and `high`: last()'s), for the middle of a sentence.
 std::string minutes_text(int low, int high);

@@ -375,7 +375,9 @@ int main() {
                  Problem::TooManyFiles, Problem::Empty, Problem::Locked})
             if (!*problem_label(p) || !*problem_advice(p)) bad += std::to_string(int(p)) + " ";
         return all({expect(bad.empty(), "no label or advice: " + bad),
-            expect(!*problem_label(Problem::None) && Mod{}.usable(), "a new Mod is not usable")});
+            expect(!*problem_label(Problem::None) && Mod{}.usable(), "a new Mod is not usable"),
+            expect(std::string(problem_label(Problem::Program)) == "Replaces the program (can't be used)",
+                   "the EBOOT.BIN refusal's label")});
     });
 
     // ---- Loose files: where the game's own files say they go ----
@@ -1174,6 +1176,56 @@ x.y = 1
                     expect(pm::minutes_text(5, 8) == "about 5 to 8 minutes" &&
                                pm::minutes_text(1, 1) == "about 1 minute",
                            "minutes_text")});
+    });
+
+    // ---- The builds kept for them: which are old, and removing those alone ----
+    run("program_mods_old_sets", [](const fs::path& dir) {
+        namespace pm = ui::program_mods;
+        const fs::path root = dir / "program_mods";
+        const std::string current = "0123456789abcdef", other = "fedcba9876543210", linked = "1111111111111111";
+        write(root / current / "game" / "des_game.dll", std::string(100, 'a'));
+        write(root / other / "game" / "des_game.dll", std::string(300, 'b'));
+        write(root / other / "built.json", std::string(40, 'c'));
+        write(root / other / "work" / "recomp" / "a.cpp", std::string(60, 'd'));
+        write(root / "notes" / "keep.txt", "k");                       // a folder that is not a set's name
+        write(root / "ABCDEF0123456789" / "keep.txt", "k");            // 16 characters, but not lowercase hex
+        write(root / "00000000000000ff", "k");                         // a file with a set's name
+        write(root / "readme.txt", "k");
+        // A link with a set's name, to a folder outside program_mods (when this PC lets a test make one).
+        write(dir / "outside" / "keep.txt", "k");
+        std::error_code ec;
+        fs::create_directory_symlink(dir / "outside", root / linked, ec);
+        const bool hasLink = !ec;
+        const auto names = [](const std::vector<pm::OldSet>& v) {
+            std::string out;
+            for (const pm::OldSet& s : v) out += s.name + " ";
+            return out;
+        };
+        const std::vector<pm::OldSet> before = pm::old_sets(dir, current);
+        const std::string wantBefore = hasLink ? linked + " " + other + " " : other + " ";
+        const std::vector<pm::OldSet> all_old = pm::old_sets(dir, "");
+        const pm::Deleted gone = pm::delete_old_sets(dir, current);
+        const std::vector<pm::OldSet> after = pm::old_sets(dir, current);
+        const auto there = [&](const fs::path& p) { return fs::exists(fs::symlink_status(p)); };
+        return all({expect(names(before) == wantBefore, "old sets: " + names(before)),
+                    expect(before.size() == (hasLink ? 2u : 1u) && before.back().name == other &&
+                               before.back().bytes == 400, "its size: " + std::to_string(before.back().bytes)),
+                    expect(all_old.size() == before.size() + 1, "with no set in use, all are old"),
+                    expect(gone.errors.empty() && gone.bytes == 400 && gone.removed.size() == before.size(),
+                           "deleted: " + std::to_string(gone.removed.size()) + " " + std::to_string(gone.bytes) +
+                               (gone.errors.empty() ? "" : " " + gone.errors[0])),
+                    expect(after.empty() && !there(root / other) && !there(root / linked), "old sets left"),
+                    expect(there(root / current / "game" / "des_game.dll"), "the set in use was removed"),
+                    expect(there(root / "notes" / "keep.txt") && there(root / "ABCDEF0123456789" / "keep.txt") &&
+                               there(root / "00000000000000ff") && there(root / "readme.txt"),
+                           "something that is not a set was removed"),
+                    expect(there(dir / "outside" / "keep.txt"), "a link was followed"),
+                    expect(pm::delete_old_sets(dir / "none", "").removed.empty() && pm::old_sets({}, "").empty(),
+                           "no program_mods folder"),
+                    expect(pm::size_text(3ull * 1024 * 1024 * 1024) == "3.0 GB" &&
+                               pm::size_text(340ull * 1024 * 1024) == "340 MB" && pm::size_text(12 * 1024) == "12 KB" &&
+                               pm::size_text(1) == "1 KB",
+                           "size_text")});
     });
 
     run("areas.toml: a new world's banks, and the files that can't be used", [](const fs::path&) {

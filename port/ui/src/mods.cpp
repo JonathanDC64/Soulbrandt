@@ -615,7 +615,7 @@ const char* problem_label(Problem p) {
     case Problem::TwoCopies: return "Two versions";
     case Problem::NoGameFiles: return "No game files";
     case Problem::NotInPlace: return "Not in place";
-    case Problem::Program: return "Changes the program";
+    case Problem::Program: return "Replaces the program (can't be used)";
     case Problem::TooManyFiles: return "Too many files";
     case Problem::Empty: return "Empty";
     case Problem::Locked: return "Locked files";
