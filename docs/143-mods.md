@@ -415,7 +415,9 @@ The log has a `[patch]` line for each patch: applied, with its number of writes,
   - `DES_MODS_SPLIT=0`.
 - **A start whose renderer fails to start** and falls back to the legacy one draws the smaller textures.
 - The file loader's heap stays sized for the mods' whole files (section 4), so they load on either renderer.
-- An equipment piece that two mods change is merged (section 4d) and keeps its full textures.
+- An equipment piece that two mods change is merged first (section 4d), and the merged piece's textures go the same
+  way: `files\` has its copy with the smaller textures, still with every mod's change, and the mods' own copies of
+  it are left alone.
 - A file that can't be read or written (a full disk, a file another program holds) goes to the game whole, and the
   next start tries again.
 - Two full textures with the same smaller levels get one name in the store, as the renderer finds a texture by its
