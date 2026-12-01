@@ -297,7 +297,9 @@ the game's own files in place, or changes the program. That is the server's job:
   - **Twice the sound engine's limits** (800 cues, 60 bank sets and 800 emitters at once), and **sound for 46 kinds
     of character at once** in place of 16. In the game a 17th kind of character in an area has no sound effects, and
     a mod that adds enemies reaches that soon (1-3 has 11 with no mods). The port adds 30 slots past the game's 16,
-    used only when those are full; the log names each bank that takes one.
+    used only when those are full; the log names each bank that takes one. The game loads sound for character IDs up
+    to 8999 only; with mods, a character from 9000 to 9999 gets its bank too when a mod gives the file
+    (`sound/ds_se_cNNNN`, the log names it).
   - **128 kinds of character loaded at once** in place of 64 (a kind is one model: its files, textures and
     animations). In the game a 65th kind in an area isn't made, the game reports an error, and the area can stay on
     its loading screen (a test that fills the table does). The port adds 64
@@ -341,6 +343,14 @@ the game's own files in place, or changes the program. That is the server's job:
   loader's heap, video memory and the point lights. An area is a world: it begins when the game opens another
   world's map files. A problem report lists every one of them. Modders can watch it to see a limit coming before a
   player reaches it.
+- **Frame rate follows the draw count.** The game prepares every draw on one CPU thread, so a map's frame rate depends
+  more on how many draws a frame has than on its textures or vertices. The disc's Boletaria (1-1) has about 800 draws
+  a frame: 476 for the scene and 304 for the shadow map. An overhaul's 1-1 with 2,300 scene draws ran at 135 fps where
+  the disc's runs near 300 (on a fast desktop CPU). Its draw params (`param/drawparam/`) also made the shadow map draw
+  almost all of them again (2,331 draws), which took it to 110 fps. Each scene draw costs that thread about 2 µs, a
+  shadow draw about 1 µs. The GPU isn't the limit there: a lower render scale gave the same frame rate. To see a map's
+  count, set the environment variable `RSX_TITLE_STATS=1` before starting the game: the window's title (in a window,
+  not full screen) shows the frame rate and the draws.
 
 ## 4a. Music in an open format
 
@@ -372,6 +382,35 @@ the reason.
   only the banks and the `.part` files they are written through, never anything else.
 - **`DES_MODS_MUSIC_DIR`:** a folder of its own. It is used when it is empty or was made by the port before (it holds
   `mod_sound.txt`); a folder with other files in it isn't used at all, and the game's tracks play.
+
+## 4f. Voices in an open format
+
+The game's voice lines are in the same banks as its music (`sound/ds_bgm_m01.mowb` to `ds_bgm_m06.mowb`, a few in
+`ds_bgm_m08` and `ds_bgm_other`): about 1,350 lines, almost all mono ATRAC3plus at 48 kHz, most of them 1 to 10
+seconds. The Nexus's bank alone has 751. They play like the music, through the game's ATRAC decoder, so a mod
+replaces one the way it replaces a track (section 4a), with these differences:
+
+- **The name:** the line's cue, a letter and nine digits, for example `sound/ds_bgm_m01/v111400100.wav`. Each line
+  is a cue `v` and nine digits in the bank's `.mosb`; the port finds the bank entry the cue plays there (the entry
+  numbers don't follow the cues' order). An entry number (`sound/ds_bgm_m01/241.wav`) works too; when a mod has both
+  for one line, the number is used, and the log says so. A music track has a cue as well (`m010000000`).
+- **Mono:** the game's line is mono. A mono file plays as it is; a stereo file is mixed down to one channel. Other
+  rates are resampled to 48 kHz, as for music.
+- **The length:** any; the stand-in has the file's length. A stand-in that doesn't loop has only its frames' place-holder
+  bytes (a looping music track's has at least 512 KB, section 4a), so a mod with every line of the Nexus's bank
+  replaced, 751 one-second lines, writes a bank of about 28 MB, not 400 MB.
+- **The loop:** voice lines don't loop; a `.loop` file isn't needed.
+- **The log:** a `[mods] voice:` line for each line used (and for each it can't use, with the reason), beside the
+  `[mods] music:` lines. A cue the bank doesn't have gives `the bank has no cue <name>`.
+
+Where the stand-ins are written, and `DES_MODS_MUSIC` and `DES_MODS_MUSIC_DIR`, are the same as for music.
+
+**Memory.** A voice line is read from its bank when it plays, into the sound engine's stream buffer, and decoded
+there; the bank itself stays on disk. A line in an open format is decoded on the PC from its file, outside the
+game's memory, and the game reads only the stand-in's place-holder data into the same buffer. So a mod's voice
+lines cost the game no more memory than its own lines of the same length: the game's ATRAC3plus mono is about 4 KB a
+second, and the sound itself is decoded outside game memory. (Seen from the banks and the music route; a voice
+line's `[cellAtrac] SetData` line hasn't been read in a run yet.)
 
 ## 4b. Movies in an open format
 
