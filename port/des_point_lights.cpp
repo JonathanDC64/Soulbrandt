@@ -329,6 +329,12 @@ extern "C" void des_point_lights_hook(ppu_context* ctx, uint32_t addr)
         if (const Shadow* s = handle_here(ctx, &h)) {
             ctx->gpr[3] = s->block;
             ctx->crf[7] = 8;   /* "less": a handle of the pool's */
+            static int told;
+            if (fill() && told < 4) {   /* (tests: a light past the pool has a drawing object, 0x8....... when made) */
+                told++;
+                std::fprintf(stderr, "[lights] light %d: its drawing object is 0x%08X\n", h,
+                             unsigned(vm_read32(light_at(s->block, h) + 0x24u)));
+            }
         }
         break;
     }
