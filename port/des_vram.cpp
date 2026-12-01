@@ -190,9 +190,11 @@ void set_unless_given(const char* name, unsigned mb, const char* what)
 extern "C" void des_vram_choose(void)
 {
     des_ui_mods_early();   /* (the Mods window's choice: the settings come later, after the guest space is reserved) */
-    des_ui_mods_split();   /* (before the game opens a file: its stand-ins go first in PS3_VFS_MODS) */
-    des_ui_mods_merge();   /* (after it: a merged equipment piece goes before its stand-in, so the merge holds; that
-                            *  file keeps its full textures) */
+    des_ui_mods_merge();   /* (before the game opens a file: the files two mods both change, merged, go first in
+                            *  PS3_VFS_MODS) */
+    des_ui_mods_split();   /* (after it: it splits the merged files' big textures too, and its stand-ins go ahead of
+                            *  them, split|merged|mods, so a merged equipment piece keeps both the merge and its
+                            *  stand-in textures) */
     des_ui_mods_sound();   /* (before the game opens a file: its banks go first in PS3_VFS_MODS) */
     const char* mods = std::getenv("PS3_VFS_MODS");
     const bool modded = mods && *mods;

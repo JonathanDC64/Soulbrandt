@@ -14,8 +14,9 @@ std::filesystem::path folder();
 
 // For the mods in use (mods::in_use): the stand-ins and the store, brought up to date, then PS3_VFS_MODS with the
 // stand-ins' folder first and RSX_TEXTURE_PACK the store. Nothing with DES_MODS_SPLIT=0, or when RSX_TEXTURE_PACK is
-// set already (another pack).
-void run();
+// set already (another pack). `merged`: the folder of files the merge gave (mods_merge.cpp, run before this), when
+// there is one: they are split too, as the first mod's, so the mods' own copies of them are left alone.
+void run(const std::filesystem::path& merged = {});
 // What run() set, taken back (why: the renderer has no texture pack): the game loads the mods' textures whole.
 void undo(const char* why);
 

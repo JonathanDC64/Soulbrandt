@@ -1,14 +1,18 @@
 // mods_split.cpp on its own (docs/184 stage 3a): the texture pack's hash against ps3recomp's fixed values, and made-up
 // mod files split against made-up disc files: a BND3 of a TPF, packed as a DCX or not, and a TPF alone. The stand-in
 // must be the mod texture's own smaller levels, the store's DDS the full texture under the stand-in's name, and
-// textures no bigger than the disc's, cube maps and unknown formats left as they are.
+// textures no bigger than the disc's, cube maps and unknown formats left as they are. And a start as des_vram.cpp
+// makes it: two mods change different entries of one equipment piece, the merge gives the merged piece, and the split
+// then splits the merged piece's big texture, ahead of it in PS3_VFS_MODS, without splitting the mods' copies again.
 //
 // Runs in a made-up folder under the system's temporary folder, removed at the end. Prints one line a case and
 // "mods_split_check: N passed, M failed"; exit 1 on a failure. The same on every platform (CI runs it on Windows and
 // Linux, host.yml). Built on demand: cmake --build <build> --target mods_split_check.
+#include "mods.hpp"
 #include "mods_split.hpp"
 #include "report.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -29,8 +33,30 @@
 namespace fs = std::filesystem;
 using Bytes = std::vector<std::uint8_t>;
 
-// boot_main.cpp's and report.cpp's, for mods_split.cpp.
-extern "C" void ps3_setenv(const char*, const char*) {}
+// The process's environment, for the case that runs a start.
+static void set_env(const char* name, const char* value) {
+#ifdef _WIN32
+    _putenv_s(name, value);
+#else
+    if (*value) setenv(name, value, 1);
+    else unsetenv(name);
+#endif
+}
+
+// boot_main.cpp's and report.cpp's, for mods_split.cpp, mods_merge.cpp and mods.cpp. The runtime's PS3_VFS_MODS (which
+// the next step of a start reads, as in the game) and RSX_TEXTURE_PACK: what the starts gave it.
+static std::string g_vfsMods, g_pack;
+extern "C" void ps3_setenv(const char* name, const char* value) {
+    if (std::strcmp(name, "PS3_VFS_MODS") == 0) {
+        g_vfsMods = value ? value : "";
+        set_env(name, g_vfsMods.c_str());
+    } else if (std::strcmp(name, "RSX_TEXTURE_PACK") == 0) {
+        g_pack = value ? value : "";
+    }
+}
+// des_ui.h's hooks, as des_vram.cpp calls them.
+extern "C" void des_ui_mods_merge(void);
+extern "C" void des_ui_mods_split(void);
 namespace ui::report {
 const std::filesystem::path& data_dir() {
     static const std::filesystem::path none;
@@ -338,6 +364,72 @@ int main() {
     out.clear();
     check(!split_file(root / "mod/parts/y.partsbnd.dcx", root / "disc/parts/y.partsbnd.dcx", store, out, names),
           "a file with nothing bigger than the disc's is not split");
+
+    // A start: the merge, then the split, as des_vram.cpp runs them. The disc's equipment piece has two TPF entries;
+    // mod A's copy has a bigger texture in one, mod B's a changed texture (the disc's size) in the other.
+    {
+        const fs::path t = root / "start", game = t / "game", usr = game / "PS3_GAME" / "USRDIR";
+        const fs::path splitDir = t / "split", mergeDir = t / "merged";
+        const char* rel = "parts/x.partsbnd.dcx";
+        Bytes discB = chain(16, 16, 8, &l), modB = discB;
+        modB[3] ^= 0x55;
+        const Tex tA = {"tex_a", 5, 0, std::uint8_t(lv5), 64, 32, big}, tB = {"tex_b", 0, 0, 5, 16, 16, modB};
+        const Bytes discA = tpf({discTex[0]}), discBt = tpf({discTex[1]});
+        auto piece = [&](const Bytes& a, const Bytes& b) {
+            return edge(bnd({{"x.flver", flver}, {"a.tpf", a}, {"b.tpf", b}}));
+        };
+        write(usr / rel, piece(discA, discBt));
+        write(t / "A" / rel, piece(tpf({tA}), discBt));
+        write(t / "B" / rel, piece(discA, tpf({tB})));
+        auto start = [&]() {
+            set_env("PS3_VFS_ROOT", ui::mods::utf8(game).c_str());
+            set_env("PS3_VFS_MODS", (ui::mods::utf8(t / "A") + "|" + ui::mods::utf8(t / "B")).c_str());
+            set_env("DES_MODS_MERGE_DIR", ui::mods::utf8(mergeDir).c_str());
+            set_env("DES_MODS_SPLIT_DIR", ui::mods::utf8(splitDir).c_str());
+            g_vfsMods.clear();
+            g_pack.clear();
+            ui::mods::apply(ui::report::data_dir());
+            des_ui_mods_merge();
+            des_ui_mods_split();
+        };
+        auto same_place = [](const std::string& a, const fs::path& b) {
+            std::error_code e;
+            return !a.empty() && fs::equivalent(fs::path(a), b, e);
+        };
+        auto listed = [&]() {   // the lines of the split's list.txt that name the piece, and the first one
+            std::ifstream f(splitDir / "list.txt", std::ios::binary);
+            std::string line, first;
+            std::size_t n = 0;
+            while (std::getline(f, line))
+                if (line.find("x.partsbnd.dcx") != std::string::npos && n++ == 0) first = line;
+            return std::make_pair(n, first);
+        };
+        for (int round = 0; round < 2; round++) {   // (the second start reads list.txt)
+            start();
+            std::vector<std::string> parts;
+            for (std::size_t at = 0, e; at <= g_vfsMods.size(); at = e + 1) {
+                e = g_vfsMods.find('|', at);
+                if (e == std::string::npos) e = g_vfsMods.size();
+                parts.push_back(g_vfsMods.substr(at, e - at));
+            }
+            check(parts.size() == 4 && same_place(parts[0], splitDir / "files") &&
+                      same_place(parts[1], mergeDir / "files"),
+                  "a start: the split's folder first in PS3_VFS_MODS, then the merged files', then the mods");
+            const Bytes got = undflt(read(splitDir / "files" / rel));
+            Got ga{}, gb{};
+            check(!got.empty() && tpf_get(bnd_get(got, "a.tpf"), "tex_a", ga) && ga.w == 16 && ga.h == 8,
+                  "a start: the merged piece's bigger texture (mod A's) is a stand-in at the disc's size");
+            check(!got.empty() && tpf_get(bnd_get(got, "b.tpf"), "tex_b", gb) && gb.data == modB,
+                  "a start: the stand-in piece still has mod B's change (the merge's result is kept)");
+            std::size_t stored = 0;
+            for (const auto& f : fs::directory_iterator(splitDir / "store", ec)) stored += f.path().extension() == ".dds";
+            check(stored == 1 && same_place(g_pack, splitDir / "store"),
+                  "a start: the full texture is in the store, which is the texture pack");
+            const auto [n, line] = listed();
+            check(n == 1 && line.find("merged") != std::string::npos,
+                  "a start: the piece is read once, from the merged folder, not again from mod A's copy");
+        }
+    }
 
     fs::remove_all(root, ec);
     std::printf("mods_split_check: %d passed, %d failed\n", g_passed, g_failed);
