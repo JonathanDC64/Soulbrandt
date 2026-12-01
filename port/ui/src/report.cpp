@@ -896,6 +896,8 @@ std::atomic<bool> g_report_busy{false};
 std::mutex g_saved_lock;
 std::string g_saved_notice;
 std::atomic<bool> g_saved_pending{false};
+// Off Windows: the desktop's opener could not run (desktop_open), so open_issue says where the report is instead.
+std::atomic<bool> g_open_failed{false};
 
 // The picture as a PNG, through stb_image_write. On the report's own thread.
 std::vector<uint8_t> encode_png(const std::vector<uint8_t>& rgba, int width, int height) {
@@ -2285,14 +2287,23 @@ void reveal(const std::filesystem::path& path) {
     ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
 }
 #else
-// xdg-open, the desktop's "open this" (a browser for a link, the file manager for a folder).
-static void xdg_open(const std::string& what) {
+// The desktop's "open this" (a browser for a link, the file manager for a folder): xdg-open on Linux, open on a
+// Mac (which has no xdg-open). select: a Mac's Finder shows that file selected in its folder (open -R).
+static bool desktop_open(const std::string& what, bool select = false) {
+#ifdef __APPLE__
+    char prog[] = "open";
+#else
     char prog[] = "xdg-open";
+    select = false;
+#endif
+    char flag[] = "-R";
     std::string arg = what;
-    char* argv[] = {prog, arg.data(), nullptr};
+    char* argv[] = {prog, select ? flag : arg.data(), select ? arg.data() : nullptr, nullptr};
     pid_t pid = 0;
-    if (posix_spawnp(&pid, prog, nullptr, nullptr, argv, environ) != 0)
-        std::fprintf(stderr, "[report] could not run xdg-open for %s\n", what.c_str());
+    if (posix_spawnp(&pid, prog, nullptr, nullptr, argv, environ) == 0) return true;
+    std::fprintf(stderr, "[report] could not run %s for %s\n", prog, what.c_str());
+    g_open_failed.store(true);
+    return false;
 }
 
 void open_url(const std::string& url) {
@@ -2300,7 +2311,7 @@ void open_url(const std::string& url) {
         std::fprintf(stderr, "[report] a link that is not https:// was not opened\n");
         return;
     }
-    xdg_open(url);
+    desktop_open(url);
 }
 
 void open_local(const std::filesystem::path& path) {
@@ -2308,10 +2319,17 @@ void open_local(const std::filesystem::path& path) {
         std::fprintf(stderr, "[report] not opened: only a folder or a .log or .txt file opens\n");
         return;
     }
-    xdg_open(path.string());
+    desktop_open(path.string());
 }
 
 void reveal(const std::filesystem::path& path) {
+#ifdef __APPLE__
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(path, ec)) {
+        desktop_open(path.string(), true);
+        return;
+    }
+#endif
     open_local(path.parent_path());  // (the folder: xdg-open cannot select a file in it)
 }
 #endif
@@ -2334,28 +2352,36 @@ std::string take_saved_notice() {
 
 void open_issue(const std::string& url, const std::filesystem::path& zip) {
     const bool test = env_on("DES_REPORT_NO_OPEN");
-    if (test || no_desktop()) {
+    const bool desktop = !test && !no_desktop();
+    if (desktop) {
+        g_open_failed.store(false);
+        open_url(url);
+        if (!zip.empty()) reveal(zip);
+        if (!g_open_failed.load()) return;
+    }
+    {   // (no desktop, a test, or the desktop's opener could not run: the link in a file, and where the zip is)
         auto where = zip.empty() ? data_dir() / L"reports" / L"last-issue.zip" : zip;
         where += L".url.txt";
         if (FILE* f = open_file(where, "wb")) {
             std::fwrite(url.data(), 1, url.size(), f);
             std::fclose(f);
         }
-        std::fprintf(stderr, "[report] %s: the issue link is in %s\n", test ? "DES_REPORT_NO_OPEN" : "no desktop here",
+        std::fprintf(stderr, "[report] %s: the issue link is in %s\n",
+                     test ? "DES_REPORT_NO_OPEN" : desktop ? "nothing opened it" : "no desktop here",
                      narrow(where.wstring()).c_str());
         if (!test) {
             std::lock_guard<std::mutex> lock(g_saved_lock);
             g_saved_notice = zip.empty() ? std::string("The report could not be saved.")
                                          : "Saved as " + narrow(zip.filename().wstring()) + " in " +
                                                narrow(zip.parent_path().wstring()) +
-                                               ". Game Mode has no browser: in Desktop Mode, open the link in the "
-                                               ".url.txt file beside it and drag the zip into that page.";
+                                               (desktop ? ". The browser could not be opened: open the link in the "
+                                                          ".url.txt file beside it and drag the zip into that page."
+                                                        : ". Game Mode has no browser: in Desktop Mode, open the link "
+                                                          "in the .url.txt file beside it and drag the zip into that "
+                                                          "page.");
             g_saved_pending.store(true, std::memory_order_release);
         }
-        return;
     }
-    open_url(url);
-    if (!zip.empty()) reveal(zip);
 }
 
 #ifndef _WIN32
