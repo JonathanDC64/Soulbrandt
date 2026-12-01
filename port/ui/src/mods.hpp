@@ -133,9 +133,13 @@ bool game_opens(const std::string& rel);
 bool merged_file(const std::string& rel);
 
 // A mod's music in an open format (mods_sound.cpp, docs/184 stage 4a): sound/<bank>/<entry>.wav (or .flac, .ogg,
-// .opus), with an optional sound/<bank>/<entry>.loop, plays in place of that entry of sound/<bank>.mowb. True for such
-// a path (below the mod's root, '/', any case), with the bank's name ("ds_bgm_m01") and the entry (1 and up).
-bool music_file(const std::string& rel, std::string* bank = nullptr, unsigned* entry = nullptr);
+// .opus), with an optional sound/<bank>/<entry>.loop, plays in place of that entry of sound/<bank>.mowb. The file may
+// be named by a cue instead ("v111400100.wav": one letter and nine digits, as in the bank's .mosb): it plays in place
+// of the entry that cue plays. True for such a path (below the mod's root, '/', any case), with the bank's name
+// ("ds_bgm_m01") and the entry (1 and up); for a cue's name the entry is 0 and cue is its name, lowercase (empty for
+// a number).
+bool music_file(const std::string& rel, std::string* bank = nullptr, unsigned* entry = nullptr,
+                std::string* cue = nullptr);
 
 // A mod's movie in an open format (ps3recomp cellSail.c, docs/184 stage 4d): movie/<name>.webm plays in place of
 // movie/<name>.pam. True for such a path (below the mod's root, '/', any case), with the movie it replaces.
