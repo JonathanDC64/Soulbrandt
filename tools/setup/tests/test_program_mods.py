@@ -1,7 +1,7 @@
 """Tests for the patch.yml reader for mods that change the program's code
 (des_setup/program_mods.py), on a made-up ELF (no game data). The cases follow
 ps3recomp/runtime/patch/tests/test_ppu_patch.cpp, with the differences: a write into
-the code is allowed (the patch is marked), and a code cave is refused as stage 5c.
+the code is allowed (the patch is marked), and a patch that needs new memory (alloc, jump) is refused.
 
   cd tools/setup && python -m unittest tests.test_program_mods
 """
@@ -243,7 +243,7 @@ class Writes(unittest.TestCase):
         self.assertEqual(rd32(m, 0x20010), 0x10111213)
         self.assertEqual(rd32(m, 0x20040), 5)
 
-    def test_code_cave_is_stage_5c(self):
+    def test_new_memory_is_refused(self):
         patches, m = run(with_key(
             "Version: 1.2\n"
             "KEY:\n"
@@ -254,8 +254,8 @@ class Writes(unittest.TestCase):
             "  E:\n    G\n    Patch:\n      - [ jumpf, 0x20010, \"cellGame:x\" ]\n"))
         self.assertEqual(fine(patches), [])
         for p, t in zip(patches, ("alloc", "calloc", "jump", "jumpl", "jumpf")):
-            self.assertEqual(p.why, "it uses '%s', which puts new code outside the program's code (a code cave): "
-                                    "that is stage 5c, not built yet" % t)
+            self.assertEqual(p.why, "it uses '%s', which needs memory the program doesn't have: this version "
+                                    "can't add it yet" % t)
         self.assertEqual(m[0x20010:0x20014], bytes([0x10, 0x11, 0x12, 0x13]))
 
     def test_code_write_is_allowed_and_marked(self):

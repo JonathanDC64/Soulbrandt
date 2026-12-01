@@ -1,5 +1,5 @@
 """Tests for the build of mods that change the program's code (des_setup/program_build.py): the clash check against
-the port's own hooks and addresses, the code-cave check, the launcher's answer, the time estimate and the set's
+the port's own hooks and addresses, the code-cave check (the lifter's extra code), the launcher's answer, the time estimate and the set's
 compile paths. No game data: the clash check reads this tree's tables, the rest made-up values.
 
   cd tools/setup && python -m unittest tests.test_program_build
@@ -65,49 +65,138 @@ class Clash(unittest.TestCase):
 
 
 class Cave(unittest.TestCase):
-    """cave(): a written branch into the middle of another function (or nowhere) is stage 5c."""
+    """caves(): the new code a patch writes (seeds and ranges for the lifter), or why it can't be followed."""
 
     FUNCS = [(0x1000, 0x1100), (0x2000, 0x2080)]
 
+    def caves(self, writes, funcs=None, code=None):
+        return pb.caves(patch(writes), self.FUNCS if funcs is None else funcs, code)
+
     def test_no_branch(self):
-        self.assertEqual(pb.cave(patch([(0x1010, be32(0x60000000))]), self.FUNCS), "")   # nop
+        self.assertEqual(self.caves([(0x1010, be32(0x60000000))]), ([], [], ""))   # nop
 
     def test_branch_in_own_function(self):
         # b +0x20 at 0x1010 -> 0x1030
-        self.assertEqual(pb.cave(patch([(0x1010, be32(0x48000020))]), self.FUNCS), "")
+        self.assertEqual(self.caves([(0x1010, be32(0x48000020))]), ([], [], ""))
 
     def test_call_to_function_start(self):
         # bl 0x2000 from 0x1010: +0xFF0
-        self.assertEqual(pb.cave(patch([(0x1010, be32(0x48000FF1))]), self.FUNCS), "")
+        self.assertEqual(self.caves([(0x1010, be32(0x48000FF1))]), ([], [], ""))
 
     def test_branch_into_other_function(self):
-        # b 0x2010 from 0x1010: +0x1000
-        why = pb.cave(patch([(0x1010, be32(0x48001000))]), self.FUNCS)
-        self.assertIn("code cave", why)
-        self.assertIn("stage 5c", why)
-        self.assertIn("0x00002010", why)
+        # b 0x2010 from 0x1010: +0x1000, into the middle of code the patch leaves as it was: the lifter makes an entry
+        self.assertEqual(self.caves([(0x1010, be32(0x48001000))]), ([], [], ""))
+
+    def test_absolute_branch_into_other_function(self):
+        # ba 0x2040 (inside the second function, not its start)
+        self.assertEqual(self.caves([(0x1010, be32(0x48002042))]), ([], [], ""))
 
     def test_branch_to_nowhere(self):
-        # b 0x1800 from 0x1010 (between the functions): +0x7F0
-        self.assertIn("code cave", pb.cave(patch([(0x1010, be32(0x480007F0))]), self.FUNCS))
+        # b 0x1800 from 0x1010 (between the functions, no bytes written there): +0x7F0
+        a, b, why = self.caves([(0x1010, be32(0x480007F0))])
+        self.assertEqual((a, b), ([], []))
+        self.assertEqual(why, "it branches at 0x00001010 to 0x00001800, where there is no code: neither the "
+                              "program's nor the patch's")
 
     def test_backwards_bc(self):
         # bc 12,2,-0x10 at 0x1020 -> 0x1010 (own function): BO=12 BI=2, BD=-16
         w = (16 << 26) | (12 << 21) | (2 << 16) | (0x10000 - 0x10)
-        self.assertEqual(pb.cave(patch([(0x1020, be32(w))]), self.FUNCS), "")
-
-    def test_absolute_branch(self):
-        # ba 0x2040 (inside the second function, not its start)
-        self.assertIn("code cave", pb.cave(patch([(0x1010, be32(0x48002042))]), self.FUNCS))
+        self.assertEqual(self.caves([(0x1020, be32(w))]), ([], [], ""))
 
     def test_no_function_list(self):
-        self.assertEqual(pb.cave(patch([(0x1010, be32(0x48001000))]), []), "")
+        self.assertEqual(self.caves([(0x1010, be32(0x48001000))], []), ([], [], ""))
 
     def test_data_that_looks_like_a_branch(self):
-        # a table value 0x48001000 written outside the code ranges is data, not a branch
+        # a table value branching to nowhere, written outside the code ranges, is data, not a branch
         code = [(0x1000, 0x3000)]
-        self.assertEqual(pb.cave(patch([(0x8010, be32(0x48001000))]), self.FUNCS, code), "")
-        self.assertIn("code cave", pb.cave(patch([(0x1010, be32(0x48001000))]), self.FUNCS, code))
+        self.assertEqual(self.caves([(0x8010, be32(0x48000FF0))], None, code), ([], [], ""))
+        self.assertIn("no code", self.caves([(0x1010, be32(0x480007F0))], None, code)[2])
+
+    def test_cave_outside_functions(self):
+        # b 0x1800 at 0x1010, and the cave at 0x1800: nop, b back to 0x1050 (the middle of the first function)
+        cave = be32(0x60000000) + be32(0x48000000 | ((0x1050 - 0x1804) & 0x03FFFFFC))
+        seeds, ranges, why = self.caves([(0x1010, be32(0x480007F0)), (0x1800, cave)], None, [(0x1000, 0x3000)])
+        self.assertEqual((seeds, ranges, why), ([0x1800], [(0x1800, 0x1808)], ""))
+
+    def test_cave_in_unwritten_bytes_is_refused(self):
+        # the same jump back, but the branch into the cave goes to 0x1900, which the patch doesn't write
+        cave = be32(0x48000000 | ((0x1050 - 0x1800) & 0x03FFFFFC))
+        why = self.caves([(0x1010, be32(0x48000000 | (0x1900 - 0x1010))), (0x1800, cave)])[2]
+        self.assertIn("0x00001900", why)
+        self.assertIn("where there is no code", why)
+
+    def test_cave_over_dead_code(self):
+        # the cave is written inside the second function (nothing calls it), and the first function branches to it:
+        # a seed at that address, no range (the function holds it)
+        cave = be32(0x60000000) * 2
+        seeds, ranges, why = self.caves([(0x1010, be32(0x48000000 | (0x2040 - 0x1010))), (0x2040, cave)])
+        self.assertEqual((seeds, ranges, why), ([0x2040], [], ""))
+
+    def test_cave_chain(self):
+        # a cave that branches to another cave (outside every function): both are ranges and seeds
+        w1 = be32(0x48000000 | (0x1900 - 0x1800))
+        seeds, ranges, why = self.caves([(0x1010, be32(0x48000000 | (0x1800 - 0x1010))), (0x1800, w1),
+                                         (0x1900, be32(0x60000000))])
+        self.assertEqual((seeds, ranges, why), ([0x1800, 0x1900], [(0x1800, 0x1804), (0x1900, 0x1904)], ""))
+
+    def test_cave_in_read_only_data(self):
+        # The US program's shape: the loader's last function runs to the end of the segment, over the read-only data
+        # after the code section. A cave there (b 0x5800 from 0x1010; the cave: nop, b back to 0x1050) is outside the
+        # code, so in no function: a seed and a range. A write in that data nothing branches to stays data.
+        funcs = [(0x1000, 0x1100), (0x2000, 0x8000)]
+        code = [(0x1000, 0x3000)]
+        cave = be32(0x60000000) + be32(0x48000000 | ((0x1050 - 0x5804) & 0x03FFFFFC))
+        writes = [(0x1010, be32(0x48000000 | (0x5800 - 0x1010))), (0x5800, cave), (0x6000, be32(0x48000FF0))]
+        self.assertEqual(self.caves(writes, funcs, code), ([0x5800], [(0x5800, 0x5808)], ""))
+
+    def test_cave_in_read_only_data_branching_to_nowhere(self):
+        # the cave's own branch, to read-only data the patch doesn't write, is refused
+        funcs, code = [(0x1000, 0x1100), (0x2000, 0x8000)], [(0x1000, 0x3000)]
+        cave = be32(0x48000000 | (0x5900 - 0x5800))
+        why = self.caves([(0x1010, be32(0x48000000 | (0x5800 - 0x1010))), (0x5800, cave)], funcs, code)[2]
+        self.assertIn("0x00005800 to 0x00005900", why)
+
+    def test_adjacent_writes_are_one_span(self):
+        seeds, ranges, why = self.caves([(0x1010, be32(0x48000000 | (0x1800 - 0x1010))),
+                                         (0x1800, be32(0x60000000)), (0x1804, be32(0x60000000))])
+        self.assertEqual((seeds, ranges, why), ([0x1800], [(0x1800, 0x1808)], ""))
+
+
+class Extra(unittest.TestCase):
+    """_extra(): the lifter's extra code, for a set; {} without caves."""
+
+    def test_none(self):
+        self.assertEqual(pb._extra([]), {})
+        self.assertEqual(pb._extra([([], [])]), {})
+
+    def test_union(self):
+        found = [([0x1800], [(0x1800, 0x1808)]), ([0x1804, 0x3000], [(0x1804, 0x180C), (0x3000, 0x3004)])]
+        self.assertEqual(pb._extra(found),
+                         {"ranges": [{"start": "0x00001800", "end": "0x0000180C"},
+                                     {"start": "0x00003000", "end": "0x00003004"}],
+                          "functions": ["0x00001800", "0x00001804", "0x00003000"]})
+
+
+class LifterArgs(unittest.TestCase):
+    """lift.lifter_args(): the extra-code file is on the command line only when given."""
+
+    def args(self, extra=None):
+        return lift.lifter_args(Path("ps3"), Path("EBOOT.ELF"), Path("ld"), ["a=b"], Path("hooks.txt"),
+                                {"shadow_stack": True}, Path("raw"), 4, extra)
+
+    def test_without(self):
+        a = self.args()
+        self.assertNotIn("--extra-code", a)
+        self.assertEqual(a[-3:], [Path("raw"), "-j", 4])
+        self.assertEqual(a[-5], "--shadow-stack")
+
+    def test_with(self):
+        a = self.args(Path("x.json"))
+        i = a.index("--extra-code")
+        self.assertEqual(a[i + 1], "@x.json")
+        self.assertEqual(a[i + 2], "--output")
+        self.assertEqual(a[-2:], ["-j", 4])
+        self.assertEqual([x for x in a if x not in ("--extra-code", "@x.json")], self.args())
 
 
 class BaseModule(unittest.TestCase):

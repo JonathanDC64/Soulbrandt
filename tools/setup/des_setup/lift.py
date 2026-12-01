@@ -67,6 +67,18 @@ def toolset(src: Path = SRC) -> str:
     return journal.fingerprint([(str(f.relative_to(src)).replace("\\", "/"), _sha_file(f)) for f in files])
 
 
+def lifter_args(ps3r, eboot, loader, overrides, hooks, flags, out, workers, extra_code=None) -> list:
+    """The PPU lifter's command line; "-j <workers>" last (a retry changes it). extra_code: a file for --extra-code."""
+    return [ps3r / "tools" / "ppu_lifter.py", eboot,
+            "--functions", loader / "EBOOT.functions.json", "--hle-stubs", loader / "EBOOT.imports.json",
+            "--override-funcs", ",".join(overrides),
+            "--insn-hooks", "@" + str(hooks)] + \
+           (["--shadow-stack"] if flags.get("shadow_stack") else []) + \
+           (["--chunk-lines", str(flags["chunk_lines"])] if flags.get("chunk_lines") else []) + \
+           (["--extra-code", "@" + str(extra_code)] if extra_code else []) + \
+           ["--output", out, "-j", workers]
+
+
 class _Stopped(Exception):
     """The PPU side failed: the steps beside it end."""
 
@@ -184,7 +196,9 @@ class Lift:
         spec.loader.exec_module(mod)
         return mod
 
-    def _ppu_steps(self, eboot, eboot_sha, title=US):
+    def _ppu_steps(self, eboot, eboot_sha, title=US, extra_code=None):
+        """The PPU steps (loader, ppu, patches, nids). extra_code: a JSON file of code the loader's function list
+        lacks (a patched program's code caves; program_build.py), given to the lifter; none for the game's own."""
         ps3r, w = self.src / "ps3recomp", self.work
         loader = w / "loader"
         self._step("loader", {"eboot": eboot_sha}, [], lambda: self._run(
@@ -203,13 +217,7 @@ class Lift:
             overrides = reg.override_funcs(overrides, table)
             patch_args = ["--title", title]
         raw = w / "recomp_raw"
-        args = [ps3r / "tools" / "ppu_lifter.py", eboot,
-                "--functions", loader / "EBOOT.functions.json", "--hle-stubs", loader / "EBOOT.imports.json",
-                "--override-funcs", ",".join(overrides),
-                "--insn-hooks", "@" + str(hooks)] + \
-               (["--shadow-stack"] if flags.get("shadow_stack") else []) + \
-               (["--chunk-lines", str(flags["chunk_lines"])] if flags.get("chunk_lines") else []) + \
-               ["--output", raw, "-j", self.workers]
+        args = lifter_args(ps3r, eboot, loader, overrides, hooks, flags, raw, self.workers, extra_code)
 
         def parse(line):
             m = PROGRESS.search(line)
@@ -229,9 +237,12 @@ class Lift:
                     shutil.copyfile(e.log, Path(e.log).with_name("ppu.crashed.log"))
                 self._run("ppu", args[:-1] + [max(1, self.workers // 4)], parse=parse)
 
-        # The flags, not the command line: the worker count does not change the output.
-        self._step("ppu", {"eboot": eboot_sha}, flags if title == US else [flags, title], ppu,
-                   [raw / "ppu_recomp.h"])
+        # The flags, not the command line: the worker count does not change the output. The extra code's file is
+        # an input of its own (a set's lift only), so a change in it runs the step again.
+        ppu_in = {"eboot": eboot_sha}
+        if extra_code:
+            ppu_in["extra_code"] = _sha_file(Path(extra_code))
+        self._step("ppu", ppu_in, flags if title == US else [flags, title], ppu, [raw / "ppu_recomp.h"])
 
         rec = w / "recomp"
 

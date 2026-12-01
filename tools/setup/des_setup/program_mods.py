@@ -604,8 +604,7 @@ class Patch:
                                                             self.why, self.code)
 
 
-_CODE_CAVE = ("it uses '%s', which puts new code outside the program's code (a code cave): "
-              "that is stage 5c, not built yet")
+_CODE_CAVE = "it uses '%s', which needs memory the program doesn't have: this version can't add it yet"
 _CPP_NAMES = {"code_alloc": "calloc", "jump_link": "jumpl", "jump_func": "jumpf", "bp_exec": "bpex",
               "c_utf8": "cutf8"}
 _INT_TYPES = {"byte": 1, "be16": 2, "le16": 2, "be32": 4, "le32": 4, "bd32": 4, "be64": 8, "le64": 8, "bd64": 8}

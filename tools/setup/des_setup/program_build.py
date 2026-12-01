@@ -6,13 +6,15 @@ its start (ps3recomp runtime/patch/ppu_patch.cpp). A patch that changes only dat
 writes it when it starts. A patch that changes the program's code (its .text) needs the code lifted again, so:
 
   plan     the patches for this disc, each checked: one over an address the port hooks, replaces or reads is left
-           out (the clash check), as is one that puts new code outside .text (a code cave, or the "alloc" type:
-           stage 5c, not built). The patches that are left make the "patch set"; its name is the sum of their writes
-           and of what the module is built from (the game's own module, the lift's tools).
+           out (the clash check), as is one that branches to where there is no code or uses new memory (the "alloc"
+           type). The patches that are left make the "patch set"; its name is the sum of their writes and of what the
+           module is built from (the game's own module, the lift's tools). New code they write (a code cave) is
+           listed for the lifter, which doesn't find it from the program's functions (Plan.extra).
   build    <data>/program_mods/<set>/: the program with the set's writes in it, the PPU steps of the lift on it
            (lift.py's loader, ppu, patches, nids: the code patches go in before the loader, so the steps after it
-           read the patched program), and the compile into its own game/des_game.dll. The SPU programs and libsre
-           are the game's own build's (a .text patch doesn't change them): the compile reads them from <data>/work.
+           read the patched program; the ppu step also gets setup/extra_code.json, the caves), and the compile into
+           its own game/des_game.dll. The SPU programs and libsre are the game's own build's (a .text patch doesn't
+           change them): the compile reads them from <data>/work.
   check    whether the set's module is built and current: then the game starts with it (PS3_GAME_MODULE), and the
            runtime is told which patches are in it (PS3_PATCHES_BUILT), so it writes their bytes into memory too and
            doesn't refuse them as code it can't lift.
@@ -46,6 +48,7 @@ class Plan:
         self.set = ""                 # the set's name ("" without code patches)
         self.id = ""                  # the patches' id: the program and the writes alone, the same on every PC
         self.base_module = ""         # the game's own module's sum (ready.txt), part of the set's name
+        self.extra = {}               # the lifter's --extra-code (caves(), _extra()): {} without code caves
 
 
 def read_list(path) -> list:
@@ -134,7 +137,7 @@ def guard(src: Path, title: str, functions=None):
     return check
 
 
-# ---- branches into the middle of other code: a code cave ----
+# ---- new code the patches write: a code cave ----
 
 def _starts(functions) -> list:
     """[(start, end)] of the program's functions (the loader's list), sorted."""
@@ -147,42 +150,112 @@ def _starts(functions) -> list:
     return sorted(out)
 
 
-def cave(patch, funcs, code=None) -> str:
-    """Why a code patch is a code cave the lift can't follow (stage 5c), or "": a branch it writes that goes into
-    the middle of another function. The lifter starts from the functions the loader finds, so code reached that way
-    (the usual cave: new code written over a function nothing calls, and a branch to it) isn't lifted. `code`: the
-    program's code ranges (start, end); a write outside them is data, whatever its bytes look like."""
+def _spans(patch) -> list:
+    """[(start, bytes)] the patch writes, as contiguous spans (later writes over earlier ones)."""
+    ivs = sorted((a, a + len(b)) for a, b in patch.writes if b)
+    merged = []
+    for lo, hi in ivs:
+        if merged and lo <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], hi)
+        else:
+            merged.append([lo, hi])
+    bufs = [(lo, bytearray(hi - lo)) for lo, hi in merged]
+    for addr, b in patch.writes:
+        for lo, buf in bufs:
+            if lo <= addr < lo + len(buf):
+                buf[addr - lo:addr - lo + len(b)] = b
+                break
+    return [(lo, bytes(buf)) for lo, buf in bufs]
+
+
+def _target(w, at):
+    """Where the word at `at` branches to (b, bl, ba, bla, bc), or None."""
+    op = w >> 26
+    if op == 18:
+        d = w & 0x03FFFFFC
+        d -= (1 << 26) if d & 0x02000000 else 0
+    elif op == 16:
+        d = w & 0xFFFC
+        d -= (1 << 16) if d & 0x8000 else 0
+    else:
+        return None
+    return (d if w & 2 else at + d) & 0xFFFFFFFF
+
+
+def caves(patch, funcs, code=None) -> tuple:
+    """(seeds, ranges, why) of a code patch's new code: code it writes outside the program's functions, or over one
+    nothing calls, and branches to (a code cave). The lifter starts from the functions the loader finds, so it is
+    given what it can't find: `ranges`, the written spans that hold code outside every function, and `seeds`, the
+    addresses the patch branches to inside its written bytes (the start of a cave). A branch to a function's start,
+    within its own function or into the middle of other code the patch leaves as it was needs nothing (the lifter
+    makes an entry there, so a cave's jump back is fine). `why`: a branch to where there is no code, neither the
+    program's nor the patch's. `code`: the program's code ranges (start, end). Without a function list, nothing."""
     if not funcs:
-        return ""
+        return [], [], ""
     import bisect
     starts = [a for a, _ in funcs]
 
+    def in_code(a):
+        return not code or any(lo <= a < hi for lo, hi in code)
+
+    # The loader ends its last function at the end of its segment, over the read-only data after the code: a place
+    # outside the code sections is in no function.
     def owner(a):
         i = bisect.bisect_right(starts, a) - 1
-        return funcs[i] if i >= 0 and funcs[i][0] <= a < funcs[i][1] else None
-    for addr, b in patch.writes:
-        for k in range(0, len(b) - 3):
-            at = addr + k
-            if at % 4 or (code and not any(lo <= at < hi for lo, hi in code)):
+        return funcs[i] if in_code(a) and i >= 0 and funcs[i][0] <= a < funcs[i][1] else None
+    spans = _spans(patch)
+    los = [lo for lo, _ in spans]
+
+    def span_of(a):
+        i = bisect.bisect_right(los, a) - 1
+        return spans[i] if i >= 0 and a < spans[i][0] + len(spans[i][1]) else None
+    seeds, ranges = set(), set()
+    # The written words in the code sections, then those of each cave they reach (a write outside the code that
+    # nothing branches to is data, whatever its bytes look like): a branch into the patch's own bytes is a seed, and
+    # the span it is in is code the lifter must be given when no function holds it.
+    todo = [(lo, data, True) for lo, data in spans]
+    seen = set()
+    while todo:
+        lo, data, first = todo.pop()
+        for k in range((-lo) % 4, len(data) - 3, 4):
+            at = lo + k
+            if first and not in_code(at):
                 continue
-            w = int.from_bytes(b[k:k + 4], "big")
-            op = w >> 26
-            if op == 18:                                  # b, bl, ba, bla
-                d = w & 0x03FFFFFC
-                d -= (1 << 26) if d & 0x02000000 else 0
-                to = d if w & 2 else at + d
-            elif op == 16:                                # bc
-                d = w & 0xFFFC
-                d -= (1 << 16) if d & 0x8000 else 0
-                to = d if w & 2 else at + d
-            else:
+            to = _target(int.from_bytes(data[k:k + 4], "big"), at)
+            if to is None:
                 continue
-            to &= 0xFFFFFFFF
             here, there = owner(at), owner(to)
-            if there is None or (there != here and to != there[0]):
-                return (f"it branches at 0x{at:08X} to 0x{to:08X}, inside other code (a code cave): the lift doesn't "
-                        f"follow that yet, that is stage 5c")
-    return ""
+            if there is not None and (to == there[0] or there == here):
+                continue
+            hit = span_of(to)
+            if hit is not None:
+                seeds.add(to)
+                if there is None:
+                    r = (hit[0], hit[0] + len(hit[1]))
+                    ranges.add(r)
+                    if r not in seen and not in_code(to):
+                        seen.add(r)
+                        todo.append((hit[0], hit[1], False))
+            elif there is None:
+                return [], [], (f"it branches at 0x{at:08X} to 0x{to:08X}, where there is no code: neither the "
+                                f"program's nor the patch's")
+    return sorted(seeds), sorted(ranges), ""
+
+
+def _extra(found) -> dict:
+    """The lifter's extra code ({"ranges": [{"start", "end"}], "functions": [...]}, hex strings) for the (seeds,
+    ranges) of the patches in a set; {} for none."""
+    seeds = sorted({a for s, _ in found for a in s})
+    ranges = []
+    for lo, hi in sorted(r for _, rs in found for r in rs):
+        if ranges and lo <= ranges[-1][1]:
+            ranges[-1][1] = max(ranges[-1][1], hi)
+        else:
+            ranges.append([lo, hi])
+    if not seeds and not ranges:
+        return {}
+    return {"ranges": [{"start": "0x%08X" % lo, "end": "0x%08X" % hi} for lo, hi in ranges],
+            "functions": ["0x%08X" % a for a in seeds]}
 
 
 # ---- the plan ----
@@ -253,9 +326,11 @@ def plan(data, files, title=lift.US, app_ver="01.00", src=lift.SRC) -> Plan:
         if t is None:
             p.refused.append(program_mods.Patch(n, "", [], "the file can't be read", False))
     funcs = _starts(functions)
+    found = {}                                                            # patch -> (seeds, ranges)
     for x in p.patches:
         if not x.why and x.code:
-            x.why = cave(x, funcs, p.prog.code)
+            seeds, ranges, x.why = caves(x, funcs, p.prog.code)
+            found[id(x)] = (seeds, ranges)
     # The writes the copy can't take (past a segment's file bytes) leave their patch out here, before the set is
     # named, so that the set and its list are what is built.
     program_mods.patched_copy(elf, p.prog, [x for x in p.patches if x.code and not x.why])
@@ -264,6 +339,7 @@ def plan(data, files, title=lift.US, app_ver="01.00", src=lift.SRC) -> Plan:
             p.refused.append(x)
         elif x.code:
             p.code.append(x)
+    p.extra = _extra([found[id(x)] for x in p.code])
     p.base_module = _base_module(data) if p.code else ""
     if p.code:
         writes = "".join(f"{addr:08x}:{b.hex()}\n" for x in p.code for addr, b in x.writes)
@@ -403,7 +479,11 @@ def build(data, p: Plan, title=lift.US, src=lift.SRC, jobs=0, progress=None, mem
     sha = hashlib.sha256(out).hexdigest()
     jr = journal.Journal(d / "setup" / "journal.json")
     lf = lift.Lift(d, jr, src=src, workers=jobs, progress=progress)
-    lf._ppu_steps(eboot, sha, title or lift.US)
+    extra = None
+    if p.extra:
+        extra = d / "setup" / "extra_code.json"
+        extra.write_text(json.dumps(p.extra, sort_keys=True, indent=1), encoding="utf-8", newline="\n")
+    lf._ppu_steps(eboot, sha, title or lift.US, extra_code=extra)
     # libsre's image, which the module reads at its start from beside it (lift.py: "@module/../work/libsre/...")
     img = data / "work" / "libsre" / "libsre_image.bin"
     libsre = (data / "work" / "libsre" / "lifted" / "ppu_recomp.c").is_file() and img.is_file()
