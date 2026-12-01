@@ -3,7 +3,7 @@
 // game's ATRAC3plus music. The game's voice lines are mono entries of the same banks. A file may be named by its cue
 // instead of the entry's number (sound/<bank>/v111400100.wav): the cues are named in the bank's companion
 // sound/<bank>.mosb, read from the same place as the .mowb, and a cue gives the entry it plays. Two files for one
-// entry: the first mod's, and within one mod the number's.
+// entry: the first mod's, and within one mod the number's, then the first by name (5.ogg before 5.wav).
 //
 // At each start, for the mods in use (mods.cpp's in_use; the first mod that has a file gives it): each bank with such
 // files is written again with a stand-in for each one, in <data folder>\mod_sound\files-<process id>, first in
@@ -41,6 +41,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -76,6 +77,15 @@ constexpr std::uint32_t kFrame = 2048;   // ATRAC3plus samples a frame
 constexpr std::uint32_t kDelay = 0x170;  // its decoder's delay (cellAtrac.c)
 constexpr std::uint32_t kStreamMin = 512 * 1024;   // a looping stand-in's data chunk at least (see the top)
 constexpr const char* kMarker = "mod_sound.txt";   // in the folder: it is this code's (see the top)
+
+// The files here are mods', which anyone can make. A header may only claim what the file can hold: no frame or packet
+// of FLAC, Vorbis or Opus holds more than 8192 samples a byte of the file (a FLAC frame of 65535 silent samples is
+// about 10 bytes; Vorbis's and Opus's packets are at least 2), and no track is longer than kLongest seconds (a
+// stand-in's data chunk is as long as the track's frames). A bank's parts add up to at most kMost times its size
+// (the game's own: once), and a cue's name is read up to kName bytes (the game's: 12 at most).
+constexpr std::uint64_t kPerByte = 8192, kLongest = 4 * 3600;
+constexpr std::size_t kMost = 2, kName = 0x400;
+constexpr std::uint32_t kRateMin = 1000, kRateMax = 768000;   // (the game's: 8 to 48 kHz; FLAC may say 1 MHz)
 
 std::uint32_t be32(const Bytes& b, std::size_t at) {
     return std::uint32_t(b[at]) << 24 | std::uint32_t(b[at + 1]) << 16 | std::uint32_t(b[at + 2]) << 8 | b[at + 3];
@@ -156,13 +166,18 @@ bool write_file(const fs::path& p, const Bytes& data) {
     fs::create_directories(p.parent_path(), ec);
     fs::path tmp = p;
     tmp += "." + std::to_string(this_process()) + ".part";
+    bool good;
     {
         std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f || !f.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()))) {
-            f.close();
-            fs::remove(tmp, ec);
-            return false;
-        }
+        if (!f) return false;   // (nothing made: nothing to remove)
+        f.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+        f.flush();
+        f.close();
+        good = !f.fail();   // (a full disk fails at the flush or the close, not the write)
+    }
+    if (!good) {
+        fs::remove(tmp, ec);
+        return false;
     }
     fs::rename(tmp, p, ec);
     if (ec) fs::remove(tmp, ec);
@@ -241,12 +256,22 @@ bool wav_length(const Ends& e, std::uint64_t& samples, std::uint32_t& rate, std:
     return false;
 }
 
-// A sound file's length in samples and its rate, from its header. False for a file this doesn't know, or one the
-// runtime doesn't play (why says which, when it's known).
-bool sound_length(const fs::path& p, std::uint64_t& samples, std::uint32_t& rate, std::string& kind,
-                  std::string& why) {
-    Ends e;
-    if (!read_ends(p, e) || e.head.size() < 12) return false;
+// Whether a header's length and rate are ones the file can have (see kPerByte at the top).
+bool believable(std::uint64_t samples, std::uint32_t rate, std::uint64_t bytes, std::string& why) {
+    if (rate < kRateMin || rate > kRateMax) {
+        why = "a file that says " + std::to_string(rate) + " Hz (the game plays 1 to 768 kHz)";
+        return false;
+    }
+    if (samples > bytes * kPerByte || samples / rate > kLongest) {
+        why = "a file whose header says " + std::to_string(samples) + " samples, more than its " +
+              std::to_string(bytes) + " bytes can hold (or past " + std::to_string(kLongest / 3600) + " hours)";
+        return false;
+    }
+    return true;
+}
+
+bool header_length(const Ends& e, std::uint64_t& samples, std::uint32_t& rate, std::string& kind, std::string& why) {
+    if (e.head.size() < 12) return false;
     const std::uint8_t* h = e.head.data();
     if (!std::memcmp(h, "RIFF", 4) && !std::memcmp(h + 8, "WAVE", 4)) {
         kind = "WAV";
@@ -258,7 +283,11 @@ bool sound_length(const fs::path& p, std::uint64_t& samples, std::uint32_t& rate
         rate = std::uint32_t(si[10]) << 12 | std::uint32_t(si[11]) << 4 | si[12] >> 4;
         samples = std::uint64_t(si[13] & 0x0F) << 32 | std::uint64_t(si[14]) << 24 | std::uint64_t(si[15]) << 16 |
                   std::uint64_t(si[16]) << 8 | si[17];
-        return rate && samples;
+        if (!rate || !samples) {
+            why = "a FLAC that doesn't say its rate or length";
+            return false;
+        }
+        return true;
     }
     if (!std::memcmp(h, "OggS", 4) && e.head.size() >= 28) {
         // The first packet: Vorbis's identification header or OpusHead; the length is the last page's granule.
@@ -269,10 +298,12 @@ bool sound_length(const fs::path& p, std::uint64_t& samples, std::uint32_t& rate
         if (!std::memcmp(pk, "\x01vorbis", 7)) {
             kind = "Ogg Vorbis";
             rate = le32(pk + 12);
+            if (!pk[11]) return false;   // (no channels)
         } else if (!std::memcmp(pk, "OpusHead", 8)) {
             kind = "Opus";
             rate = 48000;   // (Opus decodes at 48 kHz, whatever its input was)
             skip = pk[10] | pk[11] << 8;
+            if (!pk[9]) return false;
         } else {
             return false;
         }
@@ -287,6 +318,15 @@ bool sound_length(const fs::path& p, std::uint64_t& samples, std::uint32_t& rate
         }
     }
     return false;
+}
+
+// A sound file's length in samples and its rate, from its header. False for a file this doesn't know, or one the
+// runtime doesn't play (why says which, when it's known), or one whose header claims more than the file holds.
+bool sound_length(const fs::path& p, std::uint64_t& samples, std::uint32_t& rate, std::string& kind,
+                  std::string& why) {
+    Ends e;
+    if (!read_ends(p, e) || !header_length(e, samples, rate, kind, why)) return false;
+    return believable(samples, rate, e.size, why);
 }
 
 // ---- The bank: BND3 format 0 (big-endian, 12-byte entries: flags, size, offset), entry 0 its wave index ----
@@ -305,10 +345,13 @@ bool bank_read(const Bytes& b, Bank& out) {
     const std::size_t hend = be32(b, 0x14);
     if (hend < 0x20 + std::size_t(n) * 12 || hend > b.size()) return false;
     out.head.assign(b.begin(), b.begin() + std::ptrdiff_t(hend));
+    std::size_t total = hend;   // (the entries may not add up to more than kMost times the file: they'd overlap)
     for (std::uint32_t i = 0; i < n; i++) {
         const std::size_t e = 0x20 + std::size_t(i) * 12;
         const std::size_t size = be32(b, e + 4), off = be32(b, e + 8);
         if (off + size > b.size()) return false;
+        total += size;
+        if (total > kMost * b.size()) return false;
         out.flags.push_back(be32(b, e));
         out.files.emplace_back(b.begin() + off, b.begin() + off + size);
         if (i == 0) out.first = off;
@@ -317,12 +360,17 @@ bool bank_read(const Bytes& b, Bank& out) {
 }
 
 // Every file at a 16-byte boundary, the first (the index) too, as on the disc: the header is padded with zeros to it
-// (to where the bank had its first file, when that is further). Nothing after the last file, as on the disc.
-Bytes bank_write(const Bank& k) {
+// (to where the bank had its first file, when that is further). Nothing after the last file, as on the disc. False
+// when the bank would pass 4 GB: its sizes and offsets are 32 bits, and wrapping would give the game a broken bank.
+bool bank_write(const Bank& k, Bytes& out) {
     const std::uint32_t n = std::uint32_t(k.files.size());
-    const std::size_t first = std::max((k.head.size() + 0xF) & ~std::size_t(0xF), (k.first + 0xF) & ~std::size_t(0xF));
-    Bytes out(k.head.begin(), k.head.end());
-    std::size_t at = first;
+    const std::uint64_t first = std::max<std::uint64_t>((k.head.size() + 0xF) & ~std::size_t(0xF),
+                                                         (k.first + 0xF) & ~std::size_t(0xF));
+    std::uint64_t end = first;
+    for (const Bytes& f : k.files) end = (end + f.size() + 0xF) & ~std::uint64_t(0xF);
+    if (end > 0xFFFFFFFFull) return false;
+    out.assign(k.head.begin(), k.head.end());
+    std::size_t at = std::size_t(first);
     for (std::uint32_t i = 0; i < n; i++) {
         const std::size_t e = 0x20 + std::size_t(i) * 12;
         put_be32(out, e, k.flags[i]);
@@ -331,12 +379,12 @@ Bytes bank_write(const Bank& k) {
         at += k.files[i].size();
         at = (at + 0xF) & ~std::size_t(0xF);
     }
-    out.resize(first, 0);
+    out.resize(std::size_t(first), 0);
     for (std::uint32_t i = 0; i < n; i++) {
         if (i) out.resize((out.size() + 0xF) & ~std::size_t(0xF), 0);
         out.insert(out.end(), k.files[i].begin(), k.files[i].end());
     }
-    return out;
+    return true;
 }
 
 // An entry's RIFF chunks (id -> body).
@@ -559,6 +607,7 @@ bool cue_entries(const Bytes& mosb, std::map<std::string, unsigned>& out) {
         return std::uint64_t(mosb[std::size_t(at)]) << 8 | mosb[std::size_t(at) + 1];
     };
     std::map<std::string, unsigned> found;
+    std::uint64_t taken = 0;   // (the names read: at most kMost times the file, or cues sharing one name copy it again)
     for (std::uint32_t i = 0; i < count; i++) {
         ok = true;
         const std::uint64_t row = t[1] + 0x1C * std::uint64_t(i);
@@ -572,8 +621,10 @@ bool cue_entries(const Bytes& mosb, std::map<std::string, unsigned>& out) {
         if (!ok || nameAt >= size) continue;   // (a cue whose chain goes past the file: not one to name)
         std::string name;
         std::uint64_t at = nameAt;
-        for (; at < size && mosb[std::size_t(at)]; at++) name += char(mosb[std::size_t(at)]);
-        if (at >= size || name.empty()) continue;   // (a name with no end)
+        for (; at < size && mosb[std::size_t(at)] && name.size() <= kName; at++) name += char(mosb[std::size_t(at)]);
+        if (at >= size || name.empty() || name.size() > kName) continue;   // (a name with no end, or too long)
+        taken += name.size() + 1;
+        if (taken > kMost * size) return false;
         found.emplace(lower(name), unsigned(wave + 1));
     }
     out = std::move(found);
@@ -609,6 +660,11 @@ std::size_t make_bank(const fs::path& bankFile, const std::map<unsigned, std::pa
             continue;
         }
         const std::uint32_t rate = le32(fmt->second.data() + 4);
+        if (rate > kRateMax) {   // (the game's own are 48 kHz at most)
+            lines.push_back(name + ": the bank's entry " + std::to_string(entry) + " says " + std::to_string(rate) +
+                            " Hz; the game's track plays");
+            continue;
+        }
         const std::string voice = fmt->second.size() >= 4 && le16(fmt->second.data() + 2) == 1 ? "voice: " : "";
         std::uint64_t srcSamples = 0;
         std::uint32_t srcRate = 0;
@@ -644,9 +700,16 @@ std::size_t make_bank(const fs::path& bankFile, const std::map<unsigned, std::pa
                       double(srcSamples) / srcRate, loop.on ? ", loops" : "");
         lines.push_back(d);
     }
-    if (made && !write_file(out, bank_write(bank))) {
-        lines.push_back(utf8(out) + ": can't be written");
-        return 0;
+    if (made) {
+        Bytes written;
+        if (!bank_write(bank, written)) {
+            lines.push_back(utf8(out) + ": the bank would pass 4 GB; the game's tracks play");
+            return 0;
+        }
+        if (!write_file(out, written)) {
+            lines.push_back(utf8(out) + ": can't be written");
+            return 0;
+        }
     }
     return made;
 }
@@ -707,7 +770,8 @@ void run() {
     std::set<std::string> keep;   // (bank files' names in mine/sound)
     std::size_t tracks = 0;
     std::vector<std::string> lines;
-    for (const auto& [bank, files] : banks) {
+    // One bank: a bad one is left out (and said), the others still apply
+    auto one = [&](const std::string& bank, const std::vector<Found>& files) {
         // A cue's entry is the .mosb's say
         std::map<std::string, unsigned> cues;
         const bool named = std::any_of(files.begin(), files.end(), [](const Found& f) { return !f.cue.empty(); });
@@ -720,8 +784,9 @@ void run() {
                 lines.push_back("sound/" + bank + ".mosb: not a cue file this reads; the files named by a cue are "
                                 "skipped");
         }
-        // The file for each entry: the first mod's, and in one mod the number's, else the first found
-        std::map<unsigned, const Found*> won;
+        // The file for each entry: the first mod's, and in one mod the number's, else the first by name (byte-wise, so
+        // it is the same on every system, whatever order the folder lists its files in)
+        std::vector<std::pair<unsigned, const Found*>> picks;
         for (const Found& f : files) {
             unsigned entry = f.entry;
             if (!f.cue.empty()) {
@@ -733,31 +798,45 @@ void run() {
                 }
                 entry = c->second;
             }
-            const auto at = won.find(entry);
-            if (at != won.end()) {
-                const Found& was = *at->second;
-                if (f.mod > was.mod) continue;
-                if (f.mod == was.mod) {
-                    const bool number = f.cue.empty() && !was.cue.empty();
-                    lines.push_back((number ? f.rel : was.rel) + " is used for entry " + std::to_string(entry) +
-                                    ", not " + (number ? was.rel : f.rel));
-                    if (!number) continue;
-                }
-            }
-            won[entry] = &f;
+            picks.push_back({entry, &f});
         }
+        std::sort(picks.begin(), picks.end(), [](const auto& a, const auto& b) {
+            if (a.first != b.first) return a.first < b.first;
+            if (a.second->mod != b.second->mod) return a.second->mod < b.second->mod;
+            if (a.second->cue.empty() != b.second->cue.empty()) return a.second->cue.empty();
+            return a.second->rel < b.second->rel;
+        });
         std::map<unsigned, std::pair<fs::path, std::string>> entries;
-        for (const auto& [entry, f] : won) entries[entry] = {f->path, f->rel};
-        if (entries.empty()) continue;
+        const Found* first = nullptr;
+        unsigned firstEntry = 0;
+        for (const auto& [entry, f] : picks) {
+            if (!first || entry != firstEntry) {
+                first = f;
+                firstEntry = entry;
+                entries[entry] = {f->path, f->rel};
+            } else if (f->mod == first->mod) {   // (a later mod's is left out without a word, as it always was)
+                lines.push_back(first->rel + " is used for entry " + std::to_string(entry) + ", not " + f->rel);
+            }
+        }
+        if (entries.empty()) return;
         const std::string rel = "sound/" + bank + ".mowb";
         const fs::path src = source(rel);
         if (!fs::is_regular_file(src, ec)) {
             lines.push_back(rel + ": the game has no such bank");
-            continue;
+            return;
         }
         if (const std::size_t n = make_bank(src, entries, mine / from_utf8(rel), lines)) {
             tracks += n;
             keep.insert(bank + ".mowb");
+        }
+    };
+    for (const auto& [bank, files] : banks) {
+        try {
+            one(bank, files);
+        } catch (const std::exception& x) {
+            lines.push_back("sound/" + bank + ": left out (" + x.what() + "); the game's tracks play");
+        } catch (...) {
+            lines.push_back("sound/" + bank + ": left out (an error); the game's tracks play");
         }
     }
     prune(dir, mine, keep);
@@ -778,5 +857,11 @@ void run() {
 // des_ui.h: for des_vram.cpp, after the mods in use are known and before the game opens a file.
 extern "C" void des_ui_mods_sound(void) {
     if (const char* v = std::getenv("DES_UI"); v && !std::strcmp(v, "0")) return;
-    ui::mods_sound::run();
+    try {
+        ui::mods_sound::run();
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "[mods] music: not set up (%s); the game's own tracks play\n", e.what());
+    } catch (...) {
+        std::fprintf(stderr, "[mods] music: not set up (an error); the game's own tracks play\n");
+    }
 }
