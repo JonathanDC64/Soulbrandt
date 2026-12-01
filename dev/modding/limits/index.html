@@ -674,6 +674,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#what-has-no-limit" class="md-nav__link">
+    <span class="md-ellipsis">
+      What has no limit
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#what-counts" class="md-nav__link">
     <span class="md-ellipsis">
       What counts
@@ -704,6 +713,15 @@
   <a href="#the-memory-meter" class="md-nav__link">
     <span class="md-ellipsis">
       The memory meter
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#frame-rate-follows-the-number-of-draws" class="md-nav__link">
+    <span class="md-ellipsis">
+      Frame rate follows the number of draws
     </span>
   </a>
   
@@ -897,6 +915,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#what-has-no-limit" class="md-nav__link">
+    <span class="md-ellipsis">
+      What has no limit
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#what-counts" class="md-nav__link">
     <span class="md-ellipsis">
       What counts
@@ -927,6 +954,15 @@
   <a href="#the-memory-meter" class="md-nav__link">
     <span class="md-ellipsis">
       The memory meter
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#frame-rate-follows-the-number-of-draws" class="md-nav__link">
+    <span class="md-ellipsis">
+      Frame rate follows the number of draws
     </span>
   </a>
   
@@ -1031,13 +1067,31 @@ nothing changes for unmodded play.</p>
 <td style="text-align: right;">16</td>
 <td style="text-align: right;">46</td>
 </tr>
+<tr>
+<td>Kinds of character loaded at once</td>
+<td style="text-align: right;">64</td>
+<td style="text-align: right;">128</td>
+</tr>
+<tr>
+<td>Point lights at once</td>
+<td style="text-align: right;">512</td>
+<td style="text-align: right;">1,024</td>
+</tr>
+<tr>
+<td>Character IDs that get a sound bank</td>
+<td style="text-align: right;">1 to 8999</td>
+<td style="text-align: right;">1 to 9999, when a mod gives the bank's file</td>
+</tr>
 </tbody>
 </table>
 <p>Video memory can go up to 1 GB, the most it can be, with the environment variable <code>DES_VRAM_MB=1024</code>.</p>
-<p>Some things have no limit, because the game hands them on without reading them itself:</p>
+<h2 id="what-has-no-limit">What has no limit<a class="headerlink" href="#what-has-no-limit" title="Permanent link">&para;</a></h2>
+<p>Some things have no limit, because the game hands them on without reading them itself, or reads them as they are:</p>
 <ul>
 <li><strong>Textures:</strong> any size (see <a href="../media/">Music, movies and textures</a>).</li>
-<li><strong>Music and movies</strong> in open formats.</li>
+<li><strong>Music, voice lines and movies</strong> in open formats.</li>
+<li><strong>Map layouts</strong> (<code>.msb</code>): the game reads the parts, regions, events and models from the file however many there
+  are. The disc's largest map has 1,887 parts. A bigger layout needs only memory.</li>
 </ul>
 <p>Model meshes cost video memory only: the game keeps every model's vertices in video memory and keeps no other copy.</p>
 <h2 id="what-counts">What counts<a class="headerlink" href="#what-counts" title="Permanent link">&para;</a></h2>
@@ -1054,11 +1108,11 @@ Nexus.</p>
 </thead>
 <tbody>
 <tr>
-<td>512 point lights</td>
+<td>1,024 point lights</td>
 <td>the light isn't drawn</td>
 </tr>
 <tr>
-<td>64 kinds of character loaded at once</td>
+<td>128 kinds of character loaded at once</td>
 <td>the character isn't made</td>
 </tr>
 <tr>
@@ -1066,7 +1120,7 @@ Nexus.</p>
 <td>the character has no sound effects</td>
 </tr>
 <tr>
-<td>Character sound banks only for IDs 1 to 8999</td>
+<td>Character sound banks only for IDs 1 to 9999</td>
 <td>the character has no sound effects</td>
 </tr>
 <tr>
@@ -1079,6 +1133,15 @@ Nexus.</p>
 </tr>
 </tbody>
 </table>
+<p>A <strong>kind of character</strong> is one model: its files, textures and animations. In the game, a 65th kind in an area isn't
+made, the game reports an error, and the area can stay on its loading screen. With mods on, this version adds 64
+slots past the game's 64, used only when those are full. What bounds the count after that is the heaps above, which
+the kinds' files go in.</p>
+<p>The <strong>point lights</strong> work the same way: the game's 513th light isn't made, so it lights nothing. With mods on, the
+lights past 512 go in a second table of 512 beside the game's.</p>
+<p>The game loads sound for character IDs up to 8999 only. With mods, a character from 9000 to 9999 gets its bank too
+when a mod gives the file (<code>sound/ds_se_cNNNN</code>). The log names it. With <code>DES_MODS_HEAPS=0</code>, the game's own 64 kinds
+of character and 512 point lights stay.</p>
 <h2 id="when-a-mod-reaches-a-limit">When a mod reaches a limit<a class="headerlink" href="#when-a-mod-reaches-a-limit" title="Permanent link">&para;</a></h2>
 <p>The first time a limit is reached in a session with mods on:</p>
 <ul>
@@ -1095,6 +1158,15 @@ each as a bar with the most it used since the area began, and the most of the re
 file loader, video memory and the point lights. A problem report lists every one.</p>
 <p>Modders can watch it to see a limit coming before a player reaches it: walk through each area your mod changes, open
 the Mods screen, and look at the bars.</p>
+<h2 id="frame-rate-follows-the-number-of-draws">Frame rate follows the number of draws<a class="headerlink" href="#frame-rate-follows-the-number-of-draws" title="Permanent link">&para;</a></h2>
+<p>The game prepares every draw on one CPU thread, so a map's frame rate depends more on how many draws a frame has than on
+its textures or vertices. The disc's Boletaria (1-1) has about 800 draws a frame: 476 for the scene and 304 for the shadow
+map. A scene draw costs that thread about 2 microseconds, a shadow draw about 1. One mod's 1-1 with 2,300 scene
+draws ran at 135 fps on a fast desktop CPU, where the disc's runs near 300. Draw params (<code>param/drawparam/</code>) can also make the shadow map draw
+nearly all of them again, which costs more.</p>
+<p>The graphics card isn't the limit there: a lower render scale gives the same frame rate. To see a map's count, set the
+environment variable <code>RSX_TITLE_STATS=1</code> before starting the game. In a window (not full screen), the window's title shows
+the frame rate and the number of draws.</p>
 
 
 

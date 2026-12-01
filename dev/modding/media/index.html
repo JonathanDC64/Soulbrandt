@@ -651,6 +651,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#voice-lines" class="md-nav__link">
+    <span class="md-ellipsis">
+      Voice lines
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#movies" class="md-nav__link">
     <span class="md-ellipsis">
       Movies
@@ -879,6 +888,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#voice-lines" class="md-nav__link">
+    <span class="md-ellipsis">
+      Voice lines
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#movies" class="md-nav__link">
     <span class="md-ellipsis">
       Movies
@@ -928,6 +946,23 @@ sound/ds_bgm_m01/1.loop     optional: the loop
 <li>The file is resampled to the track's rate (48 kHz for the game's music).</li>
 <li>A file that can't play gets no stand-in: the game's own track plays, and the log says why.</li>
 </ul>
+<h2 id="voice-lines">Voice lines<a class="headerlink" href="#voice-lines" title="Permanent link">&para;</a></h2>
+<p>The game's voice lines are in the same banks as its music (<code>sound/ds_bgm_m01.mowb</code> to <code>ds_bgm_m06.mowb</code>, a few in
+<code>ds_bgm_m08</code> and <code>ds_bgm_other</code>): about 1,350 lines, most of them 1 to 10 seconds long. The Nexus's bank alone has 751.
+A mod replaces one the way it replaces a music track, with these differences:</p>
+<ul>
+<li><strong>The name:</strong> the line's cue, a letter and nine digits, for example <code>sound/ds_bgm_m01/v111400100.wav</code>. The cue is
+  listed in the bank's <code>.mosb</code>; this version finds the bank entry it plays. An entry number
+  (<code>sound/ds_bgm_m01/241.wav</code>) works too. When a mod has both for one line, the number is used, and the log says so.
+  A music track has a cue as well (<code>m010000000</code>).</li>
+<li><strong>Mono:</strong> the game's line is mono. A mono file plays as it is; a stereo file is mixed down to one channel. Other
+  rates are resampled to 48 kHz, as for music.</li>
+<li><strong>The length:</strong> any.</li>
+<li><strong>No loop:</strong> voice lines don't loop, so a <code>.loop</code> file isn't needed.</li>
+<li><strong>The log:</strong> a <code>[mods] voice:</code> line for each line used, and for each it can't use, with the reason, beside the
+  <code>[mods] music:</code> lines. A cue the bank doesn't have gives <code>the bank has no cue &lt;name&gt;</code>.</li>
+</ul>
+<p>A line in an open format is decoded on the PC from its file, outside the game's memory.</p>
 <h2 id="movies">Movies<a class="headerlink" href="#movies" title="Permanent link">&para;</a></h2>
 <p>Put <code>movie/&lt;name&gt;.webm</code> beside where the game's <code>movie/&lt;name&gt;.pam</code> would be, for example <code>movie/ds_title.webm</code> for
 the one behind the title menu.</p>

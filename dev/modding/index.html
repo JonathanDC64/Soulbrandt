@@ -893,6 +893,11 @@ folders named <code>Original</code>, <code>Backup</code>, <code>Vanilla</code>, 
 <li><strong>Your mods:</strong> one card per mod, in their order. Select a card to turn it on or off. Its arrows, L1 and R1, or Page
   Up and Page Down move it up or down.</li>
 <li><strong>Needs attention:</strong> folders the game can't use as they are, each saying what is wrong and what to do.</li>
+<li><strong>Checks on a mod:</strong> a card names two things in a mod that the game can't take: an old <code>NpcParam.param</code> and a
+  load list line that is too long. The mod can still be turned on. See
+  <a href="making-mods/#what-the-mods-screen-checks">What the Mods screen checks</a>.</li>
+<li><strong>Delete old builds:</strong> shown when mods with changes to the game's program have left old builds on your disk. See
+  <a href="making-mods/#patches-that-change-the-programs-code">Patches that change the program's code</a>.</li>
 </ul>
 <h2 id="the-order">The order<a class="headerlink" href="#the-order" title="Permanent link">&para;</a></h2>
 <p>When two mods that are on change the same file, <strong>the higher one wins.</strong> A card says when a mod higher in the list
@@ -922,6 +927,7 @@ and equipment pieces. See <a href="making-mods/#mods-that-change-the-same-file">
 meet. If Online is on in your settings, a notice at start says so and names the mods.</p>
 <p>Files the game never opens don't count: a copy of a game file a mod keeps to undo itself doesn't make it a gameplay
 mod.</p>
+<p>A mod that changes the game's program counts as a gameplay mod too.</p>
 <p><strong>Seamless co-op works with any mod,</strong> since its games talk only to your friends' games. Everyone in the party
 should have the same mods.</p>
 <h2 id="needs-attention">Needs attention<a class="headerlink" href="#needs-attention" title="Permanent link">&para;</a></h2>
@@ -950,9 +956,14 @@ should have the same mods.</p>
 <td>Keep one; move the other into a folder of its own</td>
 </tr>
 <tr>
-<td>Changes the program</td>
-<td>An <code>EBOOT.BIN</code>. This version runs its own program, built from the game's</td>
-<td>Nothing; a version of the mod without it may work</td>
+<td>Fix it (changes the program)</td>
+<td>A changed program (<code>EBOOT.BIN</code>), or an xdelta or bsdiff file that makes one, that setup hasn't read yet</td>
+<td>Press it: setup keeps what the mod changes as a patch file, in a few seconds. See <a href="making-mods/#changed-programs-xdelta-and-bsdiff-files">Changed programs</a></td>
+</tr>
+<tr>
+<td>Changed program file</td>
+<td>Setup read the mod's changed program and couldn't use it; the card gives the reason</td>
+<td>A version of the mod without it may work</td>
 </tr>
 <tr>
 <td>Locked files</td>
