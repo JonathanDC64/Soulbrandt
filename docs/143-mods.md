@@ -441,7 +441,8 @@ setup, so it can't run a changed one. It can make the same changes, though, the 
   instruction's number at the places the port sizes the heaps itself) are left out, with a comment line in the
   file: with mods on, the port gives those heaps more room than such a mod asks for (section 5). One large
   overhaul's xdelta is all such rows (the DEBUG heap 2 to 8 MB, CORERES 12.25 to 14.25 MB), so it needs nothing
-  more.
+  more. A patch file left with no rows doesn't make the mod a gameplay mod: on its own it doesn't keep a session
+  out of seamless co-op.
 - **An encrypted program:** setup has the player's RPCS3 decrypt it, the same way the RPCS3 route decrypts the
   game's own program (`rpcs3 --decrypt`, in setup's own folder; docs/90). Setup ships no keys, and the decrypted
   copy is deleted once its rows are written. Without an RPCS3 chosen in setup, it is refused by name.

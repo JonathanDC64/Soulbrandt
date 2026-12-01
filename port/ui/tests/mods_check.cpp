@@ -279,7 +279,7 @@ int main() {
     // A difference of the program (docs/184 stage 5d): "Fix it" until setup's patch file names it as it is now, then a
     // mod with a patch file; setup's reason when it couldn't, with "Fix it" to try again (a refusal can be
     // temporary); a patch file made from a program that is gone or changed is a leftover, not one of the mod's
-    // patch files
+    // patch files; one with no rows (the port already does all its changes) doesn't make the mod a gameplay mod
     run("program_difference", [](const fs::path& t) {
         write(t / "A" / "dl" / "mod.xdelta", "made-up difference");
         const Mod before = read(t / "A");
@@ -287,7 +287,11 @@ int main() {
         write(t / "A" / kEbootProblem, "# made-from: mod.xdelta " + sum + " 0123456789abcdef\r\n# by setup\r\nIt is "
                                        "for another version.\r\n");
         const Mod refused = read(t / "A");
-        write(t / "A" / kEbootPatch, "# made-from: mod.xdelta " + sum + " 0123456789abcdef\nVersion: 1.2\n");
+        write(t / "A" / kEbootPatch, "# made-from: mod.xdelta " + sum + " 0123456789abcdef\nVersion: 1.2\n# Nothing "
+                                     "left to change: the port already does all of it.\n");
+        const Mod empty = read(t / "A");
+        write(t / "A" / kEbootPatch, "# made-from: mod.xdelta " + sum + " 0123456789abcdef\nVersion: 1.2\nPPU-x:\n"
+                                     "  \"A: program data\":\n    Patch:\n      - [ be32, 0x00010000, 0x60000000 ]\n");
         const Mod after = read(t / "A");
         write(t / "A" / "dl" / "mod.xdelta", "a new version of the difference");
         const Mod changed = read(t / "A");
@@ -300,6 +304,8 @@ int main() {
                                refused.programFile == "dl/mod.xdelta" &&
                                refused.problem.find("It is for another version.") != std::string::npos,
                            "refused: " + refused.problem),
+                    expect(empty.usable() && empty.patches.size() == 1 && empty.kind == Kind::Look,
+                           "empty: " + empty.problem),
                     expect(after.usable() && after.patches.size() == 1 && after.kind == Kind::Gameplay,
                            "after: " + after.problem),
                     expect(changed.why == Problem::Program && changed.fixable() && changed.patches.empty(),

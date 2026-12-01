@@ -564,12 +564,29 @@ bool loose_files(const fs::path& folder) {
     return false;
 }
 
-// A mod with patch files changes the program, so it is a gameplay mod (its patches can change anything)
+// Whether setup's kEbootPatch has rows. One with none (the port already does all its program changes) changes
+// nothing; only that file's form is known here, so a mod's own patch files always count.
+bool converted_without_rows(const std::string& f) {
+    const fs::path p = from_utf8(f);
+    if (lower(utf8(p.filename())) != kEbootPatch) return false;
+    std::ifstream in(p);
+    if (!in) return false;
+    for (std::string line; std::getline(in, line);) {
+        const std::size_t at = line.find_first_not_of(" 	");
+        if (at != std::string::npos && line.compare(at, 3, "- [") == 0) return false;
+    }
+    return true;
+}
+
+// A mod with patch files changes the program, so it is a gameplay mod (its patches can change anything). Setup's
+// converted file with no rows doesn't count.
 void note_patches(Mod& m) {
-    if (m.patches.empty()) return;
+    if (std::all_of(m.patches.begin(), m.patches.end(), converted_without_rows)) return;
     m.kind = Kind::Gameplay;
     for (const std::string& f : m.patches) {
         if (m.gameplay.size() >= kGameplayShown) break;
+        if (converted_without_rows(f)) continue;
+        if (converted_without_rows(f)) continue;
         std::string rel = utf8(from_utf8(f).lexically_relative(m.folder));
         std::replace(rel.begin(), rel.end(), '\\', '/');
         if (std::find(m.gameplay.begin(), m.gameplay.end(), rel) == m.gameplay.end()) m.gameplay.push_back(rel);
