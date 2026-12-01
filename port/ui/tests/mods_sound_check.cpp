@@ -2,7 +2,8 @@
 // bank with a made-up WAV for one entry written again by make_bank: the stand-in (its fmt chunk, the new length at
 // the entry's rate, the loop, SBst naming the file, no audio), the bank's index, and the other entries as they were,
 // every file at a 16-byte boundary. No stand-in for a WAV the runtime doesn't play, or a FLAC without FFmpeg's readers.
-// A .loop file in another case. run() end to end: its own folder per process, a given folder that holds other files
+// A .loop file in another case. A file named by a cue (sound/<bank>/v111400100.wav), through a made-up .mosb: the
+// entry each cue plays, a bad .mosb, a mono entry (a voice line), and run() end to end with cues. run() end to end: its own folder per process, a given folder that holds other files
 // left alone, another game's banks kept while it runs and removed when it doesn't, nothing else removed. A movie's
 // name in a case the runtime won't find, on Linux.
 //
@@ -84,13 +85,13 @@ std::uint32_t rle(const Bytes& b, std::size_t at) {
     return b[at] | b[at + 1] << 8 | b[at + 2] << 16 | std::uint32_t(b[at + 3]) << 24;
 }
 
-// An ATRAC3plus track as the disc's: fmt (EXTENSIBLE, 48 kHz stereo), fact, smpl (one loop), data.
-Bytes track(std::uint32_t dataBytes, std::uint8_t fill) {
+// An ATRAC3plus track as the disc's: fmt (EXTENSIBLE, 48 kHz stereo, or mono), fact, smpl (one loop), data.
+Bytes track(std::uint32_t dataBytes, std::uint8_t fill, std::uint32_t channels = 2) {
     Bytes body;
     tag(body, "WAVE");
     tag(body, "fmt ");
     le(body, 52);
-    le16(body, 0xFFFE); le16(body, 2); le(body, 48000); le(body, 48000 * 4); le16(body, 0x230); le16(body, 0);
+    le16(body, 0xFFFE); le16(body, channels); le(body, 48000); le(body, 48000 * 4); le16(body, 0x230); le16(body, 0);
     le16(body, 34); le16(body, 0); le(body, 3);
     const std::uint8_t guid[16] = {0xBF, 0xAA, 0x23, 0xE9, 0x58, 0xCB, 0x71, 0x44,
                                    0xA1, 0x19, 0xFF, 0xFA, 0x01, 0xE4, 0xCE, 0x62};
@@ -141,17 +142,52 @@ Bytes bank(const std::vector<Bytes>& waves) {
     return out;
 }
 
-Bytes wav(std::uint32_t rate, std::uint32_t samples) {
+Bytes wav(std::uint32_t rate, std::uint32_t samples, std::uint32_t channels = 2) {
     Bytes w;
+    const std::uint32_t align = channels * 2;
     tag(w, "RIFF");
-    le(w, 36 + samples * 4);
+    le(w, 36 + samples * align);
     tag(w, "WAVE");
     tag(w, "fmt ");
-    le(w, 16); le16(w, 1); le16(w, 2); le(w, rate); le(w, rate * 4); le16(w, 4); le16(w, 16);
+    le(w, 16); le16(w, 1); le16(w, channels); le(w, rate); le(w, rate * align); le16(w, align); le16(w, 16);
     tag(w, "data");
-    le(w, samples * 4);
-    w.resize(w.size() + samples * 4, 0x11);
+    le(w, samples * align);
+    w.resize(w.size() + samples * align, 0x11);
     return w;
+}
+
+// A .mosb as the game's, made up: a header ("MOSB", the cue count at 0x0C, the twelve table offsets at 0x30), then the
+// tables. Cue i is named names[i], plays sound i, which plays wave waves[i] (the waves needn't be in cue order).
+Bytes mosb(const std::vector<std::string>& names, const std::vector<std::uint32_t>& waves) {
+    const std::uint32_t n = std::uint32_t(names.size());
+    Bytes nm;
+    std::vector<std::uint32_t> at;
+    for (const std::string& s : names) {
+        at.push_back(std::uint32_t(nm.size()));
+        nm.insert(nm.end(), s.begin(), s.end());
+        nm.push_back(0);
+    }
+    const std::uint32_t t0 = 0x60, t1 = t0 + 0x14 * n, t3 = t1 + 0x1C * n, t4 = t3 + 0x10 * n, t5 = t4 + 0x18 * n,
+                        t9 = t5 + 8 * n, t11 = t9 + 4 * n, end = t11 + std::uint32_t(nm.size());
+    Bytes b(end, 0);
+    std::memcpy(b.data(), "MOSB", 4);
+    auto put = [&](std::size_t o, std::uint32_t v) {
+        for (int i = 0; i < 4; i++) b[o + i] = std::uint8_t(v >> (24 - 8 * i));
+    };
+    put(0x0C, n);
+    const std::uint32_t t[12] = {t0, t1, end, t3, t4, t5, end, end, end, t9, end, t11};
+    for (int i = 0; i < 12; i++) put(0x30 + 4 * i, t[i]);
+    for (std::uint32_t i = 0; i < n; i++) {
+        put(t1 + 0x1C * i, at[i]);              // the name
+        put(t1 + 0x1C * i + 0x18, 4 * i);       // its tab9 row (the sound's number in its first two bytes)
+        b[t9 + 4 * i + 1] = std::uint8_t(i);
+        put(t0 + 0x14 * i + 0x10, 0x10 * i);    // the sound's t3 row
+        put(t3 + 0x10 * i + 8, 0x18 * i);       // its t4 row
+        put(t4 + 0x18 * i + 0x14, 8 * i);       // its t5 row
+        b[t5 + 8 * i + 5] = std::uint8_t(waves[i]);
+    }
+    std::copy(nm.begin(), nm.end(), b.begin() + t11);
+    return b;
 }
 
 // A WAV header and data of another kind: format tag, bits
@@ -224,6 +260,21 @@ int main() {
     check(music_file("Sound/DS_BGM_M01/12.FLAC", &b, &e) && b == "ds_bgm_m01" && e == 12, "any case, .flac");
     check(music_file("sound/x/3.ogg") && music_file("sound/x/3.opus") && music_file("sound/x/3.loop"),
           ".ogg, .opus and .loop");
+    {
+        std::string c = "x";
+        check(music_file("sound/ds_bgm_m01/v111400100.wav", &b, &e, &c) && b == "ds_bgm_m01" && e == 0 &&
+                  c == "v111400100",
+              "sound/<bank>/<cue>.wav is music: entry 0, the cue's name");
+        check(music_file("Sound/DS_BGM_M01/V111400100.LOOP", &b, &e, &c) && e == 0 && c == "v111400100" &&
+                  music_file("sound/b/m010000000.opus", &b, &e, &c) && c == "m010000000",
+              "a cue in any case (lowercased), .loop and .opus too");
+        check(music_file("sound/b/12.wav", &b, &e, &c) && e == 12 && c.empty(), "a number clears the cue");
+        check(!music_file("sound/b/v12345678.wav") && !music_file("sound/b/vv111400100.wav") &&
+                  !music_file("sound/b/1x11400100.wav") && !music_file("sound/b/v1114001000.wav") &&
+                  !music_file("sound/b/v11140010x.wav") && !music_file("sound/b/v111400100.mp3") &&
+                  !music_file("sound/b/x/v111400100.wav") && !music_file("sound/b/.wav"),
+              "8 digits, two letters, a digit first, 10 digits, a letter among the digits, other formats and folders are not");
+    }
     check(!music_file("sound/x/0.wav") && !music_file("sound/x/a.wav") && !music_file("sound/x/1.mp3") &&
               !music_file("sound/1.wav") && !music_file("sound/x/y/1.wav") && !music_file("menu/x/1.wav"),
           "entry 0, names, other formats and other folders are not");
@@ -317,10 +368,66 @@ int main() {
               lines.size() == 2 && !fs::exists(root / "out/b3.mowb"),
           "a file that isn't sound, or an entry the bank hasn't: a line each, no bank");
 
+    // A .mosb: the entry each cue plays (the waves are not in cue order), and files that aren't one
+    {
+        const Bytes m = mosb({"v111400100", "m010000000", "v111400200"}, {2, 0, 1});
+        std::map<std::string, unsigned> cues;
+        check(ui::mods_sound::cue_entries(m, cues) && cues.size() == 3 && cues["v111400100"] == 3 &&
+                  cues["m010000000"] == 1 && cues["v111400200"] == 2,
+              "cue_entries: each cue's wave and one, whatever the order");
+        const Bytes dup = mosb({"v111400100", "v111400100"}, {1, 0});
+        check(ui::mods_sound::cue_entries(dup, cues) && cues.size() == 1 && cues["v111400100"] == 2,
+              "a name twice: the first");
+        Bytes cut(m.begin(), m.begin() + 0x70);
+        cues["x"] = 1;
+        check(!ui::mods_sound::cue_entries(cut, cues) && cues.empty(), "a truncated file: no map");
+        cut = m;
+        cut.back() = 'x';   // (the last name has no end)
+        std::map<std::string, unsigned> some;
+        check(ui::mods_sound::cue_entries(cut, some) && some.size() == 2 && !some.count("v111400200"),
+              "a name that runs to the end of the file is not a cue");
+        Bytes bad = m;
+        bad[0] = 'X';
+        Bytes tall = m;
+        tall[0x0F] = 0xFF;   // (more cues than the file holds)
+        check(!ui::mods_sound::cue_entries(bad, cues) && !ui::mods_sound::cue_entries(tall, cues) &&
+                  !ui::mods_sound::cue_entries(Bytes(), cues) && !ui::mods_sound::cue_entries(Bytes(0x60, 0), cues),
+              "no MOSB magic, too many cues, an empty file: no map");
+        Bytes loose = m;
+        loose[0x30 + 1] = 0xFF;   // (table 0 past the end)
+        check(!ui::mods_sound::cue_entries(loose, cues) && cues.empty(), "a table past the end: no map");
+    }
+
+    // A mono entry is a voice line: its stand-in keeps one channel, its line says voice
+    {
+        const Bytes tm = track(3500, 0xC3, 1);
+        write(root / "disc/sound/v.mowb", bank({t1, tm}));
+        write(root / "mod/sound/v/2.wav", wav(44100, 44100 * 2, 1));
+        std::map<unsigned, std::pair<fs::path, std::string>> mono = {
+            {2, {root / "mod/sound/v/2.wav", "sound/v/v111400100.wav"}}};
+        lines.clear();
+        const std::size_t one = ui::mods_sound::make_bank(root / "disc/sound/v.mowb", mono, root / "out/v.mowb", lines);
+        for (const std::string& l : lines) std::printf("     (%s)\n", l.c_str());
+        const Bytes vs = entry(read(root / "out/v.mowb"), 2);
+        check(one == 1 && lines.size() == 1 && lines[0].compare(0, 7, "voice: ") == 0 &&
+                  lines[0].find("v111400100.wav") != std::string::npos,
+              "a mono entry: a line that says voice, and the file's name (the cue)");
+        const Bytes vf = chunk(vs, "fmt ");
+        check(vf == chunk(tm, "fmt ") && vf.size() > 3 && vf[2] == 1 && rle(chunk(vs, "fact"), 0) == 96000,
+              "its stand-in's fmt says one channel, the length is the WAV's at 48 kHz");
+        mono = {{1, {root / "mod/sound/v/2.wav", "sound/v/1.wav"}}};
+        lines.clear();
+        ui::mods_sound::make_bank(root / "disc/sound/v.mowb", mono, root / "out/v2.mowb", lines);
+        check(lines.size() == 1 && lines[0].compare(0, 7, "voice: ") != 0, "a stereo entry's line is not a voice's");
+    }
+
     // run(): the mods in use from PS3_VFS_MODS, the disc in PS3_VFS_ROOT, the folder DES_MODS_MUSIC_DIR
     {
         write(root / "game/USRDIR/sound/b.mowb", bank({t1, t2}));
         write(root / "game/USRDIR/movie/ds_title.pam", Bytes(16, 0));
+        const Bytes tv = track(3500, 0xC3, 1);
+        write(root / "game/USRDIR/sound/c.mowb", bank({t1, tv, t2}));   // (entry 2 is a voice)
+        write(root / "game/USRDIR/sound/c.mosb", mosb({"m010000000", "v111400100", "v111400300"}, {0, 1, 2}));
         ps3_setenv("PS3_VFS_ROOT", (root / "game").generic_string().c_str());
         const std::string modList = (root / "mod").generic_string();
         const fs::path music = root / "music";
@@ -371,6 +478,40 @@ int main() {
         const std::string l3 = start(music);
         ps3_setenv("DES_MODS_MUSIC", "");
         check(l3 == modList && !fs::exists(music / mine), "DES_MODS_MUSIC=0: the mods' banks as they are, none written");
+        // Files named by a cue: through the bank's .mosb, the number wins in one mod, a cue the bank hasn't is skipped
+        write(root / "cues/sound/c/V111400100.WAV", wav(44100, 44100 * 2, 1));
+        write(root / "cues/sound/c/v111400100.loop", Bytes{'n', 'o', 'n', 'e'});
+        write(root / "cues/sound/c/v111400300.wav", wav(44100, 44100));
+        write(root / "cues/sound/c/3.wav", wav(44100, 44100 * 4));
+        write(root / "cues/sound/c/v999999999.wav", wav(44100, 44100));
+        ps3_setenv("PS3_VFS_MODS", (root / "cues").generic_string().c_str());
+        ps3_setenv("DES_MODS_MUSIC_DIR", music.generic_string().c_str());
+        ui::mods::apply(fs::path());
+        ui::mods_sound::run();
+        const Bytes cb = read(music / mine / "sound/c.mowb");
+        check(cb.size() > 0x20 && rbe(cb, 0x10) == 4 && entry(cb, 1) == t1 && entry(cb, 3) != t2,
+              "cues: the bank is written; entry 1 is as it was, entry 3 is a stand-in");
+        const Bytes cs = entry(cb, 2), cn = entry(cb, 3);
+        const Bytes csb = chunk(cs, "SBst"), cnb = chunk(cn, "SBst");
+        check(chunk(cs, "fmt ").size() > 3 && chunk(cs, "fmt ")[2] == 1 && csb.size() > 8 &&
+                  std::string(reinterpret_cast<const char*>(csb.data() + 8)).find("sound/c/V111400100.WAV") !=
+                      std::string::npos &&
+                  chunk(cs, "smpl").empty(),
+              "cues: V111400100.WAV is entry 2, a voice, named as the file is, with its .loop file (none)");
+        check(rle(chunk(cn, "fact"), 0) == 4 * 48000 &&
+                  std::string(reinterpret_cast<const char*>(cnb.data() + 8)).find("sound/c/3.wav") != std::string::npos,
+              "cues: 3.wav and v111400300.wav are both entry 3: the number's is used");
+        // A bank with no .mosb of its own for the cue: the file is skipped, nothing else is lost
+        write(root / "cues2/sound/b/v111400100.wav", wav(44100, 44100));
+        write(root / "cues2/sound/b/1.wav", wav(44100, 44100));
+        ps3_setenv("PS3_VFS_MODS", (root / "cues2").generic_string().c_str());
+        ui::mods::apply(fs::path());
+        ui::mods_sound::run();
+        check(rbe(read(music / mine / "sound/b.mowb"), 0x10) == 3 &&
+                  entry(read(music / mine / "sound/b.mowb"), 1) != t1 && !fs::exists(music / mine / "sound/c.mowb"),
+              "cues: a bank with no .mosb: its cue file is skipped, its numbered file is made");
+        ps3_setenv("PS3_VFS_MODS", modList.c_str());
+
         // A movie's name in another case than the game's: on Linux the runtime doesn't find it
 #if defined(_WIN32) || defined(__APPLE__)
         const bool caseMatters = false;
