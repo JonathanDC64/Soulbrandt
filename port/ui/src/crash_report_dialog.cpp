@@ -134,8 +134,8 @@ std::string make_report(const Dialog& d) {
     // (What happened is the player's to write: what they were doing. The form asks for it, and for the zip.)
     std::string details = std::string(d.lost ? "## Graphics device lost\n" : d.hang ? "## Not responding\n" : "## Crash\n") +
                           d.what + "\n\n```\n" +
-                          (running ? top_of_stack(txt, 24, "--- guest threads") : top_of_stack(txt, 20)) +
-                          "```\n\n## System\n```\n" + system + report::redact(save_note) + "```\n\n";
+                          (running ? top_of_stack(txt, 8, "--- guest threads") : top_of_stack(txt, 8)) +
+                          "```\n\n## System\n```\n" + report::system_summary(system) + "```\n\n";
     const std::string name = report::narrow(zip.filename().wstring());
     const char* holds = running ? "what every thread was doing, your settings, the game's recent messages and your save"
                                 : "the full stack, your settings, the game's recent messages and your save";

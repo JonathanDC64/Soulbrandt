@@ -59,6 +59,9 @@ std::string version();
 // power, free disk space, gamepads, the keyboard layout and the other software loaded into the game (overlays and
 // the like), one fact per line.
 std::string system_info();
+// The lines of system_info() an issue link carries: the version (its first line), ps3recomp, mods, renderer, OS, CPU,
+// memory and GPU, each cut to 160 bytes. The report file has the rest.
+std::string system_summary(const std::string& system);
 // The renderer this process runs ("vulkan", "d3d12", ...), with in `why` the reason it is not the one asked for (or
 // nullptr); nullptr where none started (a second process such as the crash dialog, whose own route would be the
 // default, not the game's) or in a build without the route switch. Allocates nothing: the crash handler calls it.
