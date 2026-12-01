@@ -624,6 +624,9 @@ program, so **it loads only after the player allows that file**.
   code can change anything. The notices name it ("the plugin <file name>"); `DES_PLUGINS` set by hand does the same.
 - **Sample:** `port/plugin/sample/sample_plugin.c` logs each character sound bank the game loads (CMake target
   `des_sample_plugin`).
+- **Test:** `port/plugin/tests/` (CMake target `plugin_load_check_run`; CI runs it on Linux): the loader with Dobby
+  and the Allow step, the sample as a `.so`, on made-up game functions in a library of their own: not allowed, not
+  loaded; allowed, loaded and its hook called; unhook; a file the loader can't use passed over with its reason.
 - **The game's module is linked without identical-code folding** (`/OPT:NOICF` on Windows), so a hook on one
   function never lands on another with the same code.
 - **Limits:**

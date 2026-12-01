@@ -1030,6 +1030,12 @@ jobs:
           cmake --build build/host --target mods_sound_check
           build/host/ui/mods_sound_check
 
+      # Native plugins (docs/143 section 8), on Linux only: the loader (des_plugins.cpp) with Dobby, the Allow step and
+      # the sample plugin as a .so, on made-up game functions in a library of their own. A plugin that isn't allowed
+      # isn't loaded, one that is gets its hook called, and a file the loader can't use is passed over with its reason.
+      - name: Native plugins
+        run: cmake --build build/host --target plugin_load_check_run
+
       # The menus' keys, as on Windows above.
       - name: The menus' keys
         run: |
