@@ -302,6 +302,20 @@ the game's own files in place, or changes the program. That is the server's job:
   A texture mod with every map texture at twice the disc's size loads and draws in every world. A single file that
   needs more than about 600 MB unpacked still can't load; the log names it. Without mods, the game has a PS3's sizes.
 
+- **What the Mods screens check in a mod.** Two things in a mod that the game can't take are named on its card (in
+  the list, and in full below it when it's selected) and in the log. The mod can still be turned on.
+  - **An old NPC param.** A param archive (`param/gameparam/*.parambnd`, `*.parambnd.dcx`) whose `NpcParam.param`
+    is version 2 or less: the 16 bits at 0x08 of the param. The disc's is 3, and on the PS3 the game stops when it
+    loads an older one. Here it goes on, but it reads the NPCs' values with a layout they weren't written for. Save
+    the archive with a tool that keeps the disc's version.
+  - **A load list line too long.** Each line of a `.arealoadlist` names a file the game loads with the area
+    (`map:/MapStudio/m02_00_00_00.msb`). The game builds each one in a buffer of 64 wide characters, so a line can
+    be 63 characters at most; the disc's longest is 36. They are counted in characters, not bytes. A mod's other
+    files have the disc's names (the game makes each name from a number, and never lists a folder), so a load list
+    is the one place a mod names a file the game builds a path for.
+  - **Map layouts** (`.msb`) have no such limit: the game reads the parts, regions, events and models from the file
+    as they are, however many there are (the disc's largest map has 1,887 parts). A bigger layout needs only memory
+    (above).
 - **When a mod reaches a limit,** the player is told, the first time each limit is reached in a session: a toast
   over the game ("A mod reached one of the game's limits"), and the same line on the Mods screens until the game
   restarts, and in a problem report. It says which limit (a full heap, 512 point lights, 64 character types, the
