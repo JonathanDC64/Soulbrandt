@@ -292,7 +292,7 @@ endif()
 # platform; CI runs it on both (host.yml). Built on demand:
 #   cmake --build <build> --target mods_split_check, then mods_split_check
 add_executable(mods_split_check EXCLUDE_FROM_ALL tests/mods_split_check.cpp src/mods_split.cpp src/mods.cpp
-  src/stb_impl.cpp src/sha256.cpp)
+  src/stb_impl.cpp src/sha256.cpp src/mods_merge.cpp)
 target_include_directories(mods_split_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${stb_SOURCE_DIR})
 target_compile_definitions(mods_split_check PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
 if(MSVC)
