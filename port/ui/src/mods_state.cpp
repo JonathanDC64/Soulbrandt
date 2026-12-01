@@ -248,8 +248,7 @@ std::string read_program(const mods::Mod& m) {
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
-    std::fprintf(stderr, "[mods] %s: setup read its changed program: %s%s%s
-", m.name.c_str(), status.result.c_str(),
+    std::fprintf(stderr, "[mods] %s: setup read its changed program: %s%s%s\n", m.name.c_str(), status.result.c_str(),
                  status.errorText.empty() ? "" : ": ", status.errorText.c_str());
     if (status.result == "ok") return {};
     return status.errorText.empty() ? std::string("setup couldn't read it") : status.errorText;
