@@ -1174,6 +1174,8 @@ x.y = 1
                     expect(pm::minutes_text(5, 8) == "about 5 to 8 minutes" &&
                                pm::minutes_text(1, 1) == "about 1 minute",
                            "minutes_text")});
+    });
+
     run("areas.toml: a new world's banks, and the files that can't be used", [](const fs::path&) {
         using des_areas_file::Area;
         std::vector<Area> a;

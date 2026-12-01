@@ -18,6 +18,8 @@ target_include_directories(plugin_load_check BEFORE PRIVATE "${_pt}/stub")
 target_include_directories(plugin_load_check PRIVATE "${_pp}" "${_pp}/ui/src")
 target_compile_definitions(plugin_load_check PRIVATE DES_PLUGINS_HOOKS=1 PS3_GAME_SPLIT=1 NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(plugin_load_check PRIVATE dobby_static ${CMAKE_DL_LIBS})
+# mods.cpp asks program_mods.cpp whether a mod changes the program (the code patch check).
+target_sources(plugin_load_check PRIVATE "${_pp}/ui/src/program_mods.cpp")
 if(MSVC)
     target_compile_options(plugin_load_check PRIVATE /EHsc)
 endif()
