@@ -330,6 +330,8 @@ int main() {
     lines.clear();
     ui::mods_sound::make_bank(root / "disc/sound/b.mowb", tracks, root / "out/b4.mowb", lines);
     check(chunk(entry(read(root / "out/b4.mowb"), 1), "smpl").empty(), "1.LOOP is the track's .loop file too");
+    check(chunk(entry(read(root / "out/b4.mowb"), 1), "data").size() == frames * 0x230,
+          "a stand-in that doesn't loop (a voice line) has only its frames' bytes, not 512 KB");
     fs::remove(root / "mod/sound/b/1.LOOP", ec);
 
     // WAVs the runtime doesn't play, and a FLAC with and without FFmpeg's readers: a line each, the game's track

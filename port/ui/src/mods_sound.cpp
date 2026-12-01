@@ -10,9 +10,11 @@
 // PS3_VFS_MODS. The bank is the first mod's that has it, else the game update's, else the disc's. A stand-in is the
 // entry's own ATRAC3plus header (its fmt chunk: rate and channels) with the new track's length and loop, an "SBst"
 // chunk naming the file, and a data chunk of zero bytes that is never decoded: the runtime's ATRAC decoder (ps3recomp
-// cellAtrac.c) reads the file instead, at the entry's rate. The data chunk is as long as the track's frames, and never
-// under kStreamMin, because the game sets a loop count only on a track bigger than its first read (100 KB), one it
-// streams in as it plays. The bank's index (its entry 0) gets each stand-in's size.
+// cellAtrac.c) reads the file instead, at the entry's rate. The data chunk is as long as the track's frames; a track
+// that loops has at least kStreamMin, because the game sets a loop count only on a track bigger than its first read
+// (100 KB), one it streams in as it plays. One that doesn't loop (a voice line) has only its frames, as the game's
+// own lines do: a 1 s line is 4 KB, not 512 (751 lines in one bank would be 400 MB written at each start). The bank's
+// index (its entry 0) gets each stand-in's size.
 //
 // The loop: sound/<bank>/<entry>.loop (or <cue>.loop; any case), one line, "none" or "<start> <end>" (the file's own samples, the end
 // included). Without one, a track loops whole when the game's did.
@@ -72,7 +74,7 @@ namespace {
 
 constexpr std::uint32_t kFrame = 2048;   // ATRAC3plus samples a frame
 constexpr std::uint32_t kDelay = 0x170;  // its decoder's delay (cellAtrac.c)
-constexpr std::uint32_t kStreamMin = 512 * 1024;   // a stand-in's data chunk at least (see the top)
+constexpr std::uint32_t kStreamMin = 512 * 1024;   // a looping stand-in's data chunk at least (see the top)
 constexpr const char* kMarker = "mod_sound.txt";   // in the folder: it is this code's (see the top)
 
 std::uint32_t be32(const Bytes& b, std::size_t at) {
@@ -373,8 +375,8 @@ Bytes standin(const Bytes& entry, std::uint64_t samples, const Loop& loop, const
     const std::uint32_t frames = (off1 + kDelay + total + kFrame - 1) / kFrame;
     const std::uint32_t align = std::uint32_t(fmt->second[12] | fmt->second[13] << 8);
     if (!align) return {};
-    const std::uint64_t silent = std::max<std::uint64_t>(std::uint64_t(frames) * align,
-                                                         (kStreamMin + align - 1) / align * std::uint64_t(align));
+    const std::uint64_t least = loop.on ? (kStreamMin + align - 1) / align * std::uint64_t(align) : 0;
+    const std::uint64_t silent = std::max<std::uint64_t>(std::uint64_t(frames) * align, least);
     if (silent > 0x7FFFFFFFull) return {};
     Bytes body;
     add_tag(body, "WAVE");
