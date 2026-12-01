@@ -162,9 +162,9 @@ bool undcx(const Bytes& b, Bytes& out) {
     if (usize > (1u << 30) || data > b.size()) return false;
     // (deflate packs at most 1032 to 1: a larger size is made up, not memory to set aside)
     if (usize > std::uint64_t(b.size() - data) * 1032 + 0x10000) return false;
-    out.assign(usize, 0);
     if (std::memcmp(&b[0x28], "DFLT", 4) == 0) {
-        if (csize > b.size() - data) return false;
+        if (csize > b.size() - data || usize > std::uint64_t(csize) * 1032 + 0x10000) return false;
+        out.assign(usize, 0);
         const int got = stbi_zlib_decode_buffer(reinterpret_cast<char*>(out.data()), int(usize),
                                                 reinterpret_cast<const char*>(&b[data]), int(csize));
         return got == int(usize);
@@ -176,6 +176,13 @@ bool undcx(const Bytes& b, Bytes& out) {
     // (A chunk's entry is 16 bytes: a smaller size would read the same one again and again.)
     const std::uint32_t hsize = be32(b, 0x54), esize = be32(b, 0x58), chunk = be32(b, 0x5C), n = be32(b, 0x68);
     if (chunk == 0 || chunk > (1u << 24) || esize < 16) return false;
+    // (The table first: all of it in the file, and what its chunks can hold (n of them, deflate's 1032 to 1) no less
+    // than the unpacked size, so a made-up size sets no memory aside.)
+    if (0x4C + std::uint64_t(hsize) + std::uint64_t(n) * esize > b.size()) return false;
+    std::uint64_t held = 0;
+    for (std::uint32_t i = 0; i < n; i++) held += be32(b, 0x4C + std::size_t(hsize) + std::size_t(i) * esize + 8);
+    if (usize > std::uint64_t(n) * chunk || usize > held * 1032 + 0x10000) return false;
+    out.assign(usize, 0);
     Bytes one(chunk);
     std::size_t at = 0, total = 0;
     for (std::uint32_t i = 0; i < n && at < usize; i++) {
@@ -762,10 +769,15 @@ void run(const fs::path& merged) {
         }
         now[key] = std::move(l);
     };
+    // (Byte-wise by path: of two files whose paths differ only in case (Linux keeps both), the same one is split on
+    // every system, the one the merge takes.)
     auto each_file = [&](const fs::path& root) {
+        std::vector<std::pair<std::string, fs::path>> found;
         for (auto it = fs::recursive_directory_iterator(root, ec); !ec && it != fs::recursive_directory_iterator();
              it.increment(ec))
-            if (it->is_regular_file(ec)) one_file(root, it->path());
+            if (it->is_regular_file(ec)) found.emplace_back(utf8(fs::relative(it->path(), root, ec)), it->path());
+        std::sort(found.begin(), found.end());
+        for (const auto& [rel, path] : found) one_file(root, path);
     };
     // The merged files first (mods_merge.cpp, docs/184 stage 7): the game gets those ahead of the mods' own copies,
     // so the mods' copies of the same files are left alone below, and a merged file's textures are split like a mod's.

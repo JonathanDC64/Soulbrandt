@@ -164,9 +164,9 @@ bool undcx(const Bytes& b, Bytes& out) {
     if (usize > (1u << 30) || data > b.size()) return false;
     // (deflate packs at most 1032 to 1: a larger size is made up, not memory to set aside)
     if (usize > std::uint64_t(b.size() - data) * 1032 + 0x10000) return false;
-    out.assign(usize, 0);
     if (std::memcmp(&b[0x28], "DFLT", 4) == 0) {
-        if (csize > b.size() - data) return false;
+        if (csize > b.size() - data || usize > std::uint64_t(csize) * 1032 + 0x10000) return false;
+        out.assign(usize, 0);
         const int got = stbi_zlib_decode_buffer(reinterpret_cast<char*>(out.data()), int(usize),
                                                 reinterpret_cast<const char*>(&b[data]), int(csize));
         return got == int(usize);
@@ -178,6 +178,13 @@ bool undcx(const Bytes& b, Bytes& out) {
     // (A chunk's entry is 16 bytes: a smaller size would read the same one again and again.)
     const std::uint32_t hsize = be32(b, 0x54), esize = be32(b, 0x58), chunk = be32(b, 0x5C), n = be32(b, 0x68);
     if (chunk == 0 || chunk > (1u << 24) || esize < 16) return false;
+    // (The table first: all of it in the file, and what its chunks can hold (n of them, deflate's 1032 to 1) no less
+    // than the unpacked size, so a made-up size sets no memory aside.)
+    if (0x4C + std::uint64_t(hsize) + std::uint64_t(n) * esize > b.size()) return false;
+    std::uint64_t held = 0;
+    for (std::uint32_t i = 0; i < n; i++) held += be32(b, 0x4C + std::size_t(hsize) + std::size_t(i) * esize + 8);
+    if (usize > std::uint64_t(n) * chunk || usize > held * 1032 + 0x10000) return false;
+    out.assign(usize, 0);
     Bytes one(chunk);
     std::size_t at = 0, total = 0;
     for (std::uint32_t i = 0; i < n && at < usize; i++) {
@@ -1075,8 +1082,17 @@ Outcome merge_one(const std::string& rel, const fs::path& discFile, const std::v
         error = std::string(readAll ? "it can't be merged: " : "a file can't be read: ") + e.what();
         o.retry = true;
     }
-    for (const auto& [k, entry] : r.twice)
-        o.lines.push_back("[mods] " + rel + ": " + names[k] + "'s has " + entry + " twice: the first one is merged");
+    // (An entry's name is a mod's bytes: shown without control characters, which would break list.txt's lines.)
+    const auto shown_name = [](std::string s) {
+        for (char& c : s)
+            if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) c = '?';
+        return s;
+    };
+    for (std::size_t i = 0; i < r.twice.size() && i < 12; i++)
+        o.lines.push_back("[mods] " + rel + ": " + names[r.twice[i].first] + "'s has " + shown_name(r.twice[i].second) +
+                          " twice: the first one is merged");
+    if (r.twice.size() > 12)
+        o.lines.push_back("[mods]   ... and " + std::to_string(r.twice.size() - 12) + " more entries twice");
     // When the game gets the w-th mod's file whole: each other mod whose file changes something else lost to it,
     // once for the file (the Mods window's "replaced by" note).
     const auto lost_to = [&](std::size_t w) {
@@ -1157,13 +1173,16 @@ Outcome merge_one(const std::string& rel, const fs::path& discFile, const std::v
         const std::string where = x.what == "the whole file" ? std::string("(whole)")
                                   : x.what == "its text"     ? "text " + std::to_string(x.row)
                                                              : "row " + std::to_string(x.row) + " " + x.what;
-        o.lines.push_back("[mods]   " + x.file + (x.file.empty() ? "" : " ") + where + ": " + names[x.kept] +
+        o.lines.push_back("[mods]   " + shown_name(x.file) + (x.file.empty() ? "" : " ") + where + ": " + names[x.kept] +
                           "'s kept, " + names[x.lost] + "'s left out");
     }
     if (r.clashes.size() > shown)
         o.lines.push_back("[mods]   ... and " + std::to_string(r.clashes.size() - shown) + " more");
-    for (const auto& [m, entry] : r.leftOut)
-        o.lines.push_back("[mods]   " + entry + ": " + names[m] + "'s left out, as another entry has that ID");
+    for (std::size_t i = 0; i < r.leftOut.size() && i < shown; i++)
+        o.lines.push_back("[mods]   " + shown_name(r.leftOut[i].second) + ": " + names[r.leftOut[i].first] +
+                          "'s left out, as another entry has that ID");
+    if (r.leftOut.size() > shown)
+        o.lines.push_back("[mods]   ... and " + std::to_string(r.leftOut.size() - shown) + " more left out");
     std::map<std::pair<std::string, std::string>, std::size_t> pairs;
     for (const Clash& x : r.clashes) pairs[{names[x.lost], names[x.kept]}]++;
     o.pairs.assign(pairs.begin(), pairs.end());
