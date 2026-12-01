@@ -166,6 +166,29 @@ class Cave(unittest.TestCase):
         cave = be32(0x60000000) + be32(0x40490FDB)
         self.assertIn("to 0x00000FD8", self.caves([writes[0], (0x2040, cave)])[2])
 
+    def test_hook_next_to_its_cave(self):
+        # the hook (b 0x1100, the first function's last word) and its cave (nop; b 0x1010) are one span: the hook stays
+        # code once the span holds a cave, so the cave's start isn't lost
+        code = [(0x1000, 0x3000)]
+        writes = [(0x10FC, be32(0x48000004) + be32(0x60000000) + be32(0x48000000 | ((0x1010 - 0x1104) & 0x03FFFFFC)))]
+        self.assertEqual(self.caves(writes, None, code), ([0x1100], [(0x10FC, 0x1108)], ""))
+
+    def test_loop_in_a_cave(self):
+        # a cave in read-only data with a loop (bdnz back to 0x5804): one function, the loop head is no seed
+        funcs, code = [(0x1000, 0x1100), (0x2000, 0x8000)], [(0x1000, 0x3000)]
+        bdnz = (16 << 26) | (16 << 21) | 0xFFFC
+        cave = (be32(0x60000000) + be32(0x60000000) + be32(bdnz) +
+                be32(0x48000000 | ((0x1014 - 0x580C) & 0x03FFFFFC)))
+        writes = [(0x1010, be32(0x48000000 | (0x5800 - 0x1010))), (0x5800, cave)]
+        self.assertEqual(self.caves(writes, funcs, code), ([0x5800], [(0x5800, 0x5810)], ""))
+
+    def test_cave_range_is_whole_words(self):
+        # a byte written just after the cave: the range still ends on a word boundary
+        funcs, code = [(0x1000, 0x1100), (0x2000, 0x8000)], [(0x1000, 0x3000)]
+        cave = be32(0x60000000) + be32(0x48000000 | ((0x1050 - 0x5804) & 0x03FFFFFC))
+        writes = [(0x1010, be32(0x48000000 | (0x5800 - 0x1010))), (0x5800, cave), (0x5808, b"")]
+        self.assertEqual(self.caves(writes, funcs, code), ([0x5800], [(0x5800, 0x580C)], ""))
+
     def test_adjacent_writes_are_one_span(self):
         seeds, ranges, why = self.caves([(0x1010, be32(0x48000000 | (0x1800 - 0x1010))),
                                          (0x1800, be32(0x60000000)), (0x1804, be32(0x60000000))])

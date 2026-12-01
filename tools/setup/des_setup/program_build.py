@@ -216,7 +216,10 @@ def caves(patch, funcs, code=None) -> tuple:
 
     def is_seed(at, to):
         here, there = owner(at), owner(to)
-        return to in words and not (there is not None and (to == there[0] or there == here))
+        if to not in words or (there is not None and (to == there[0] or there == here)):
+            return False
+        # within a cave outside every function (a loop in it): the cave's own function
+        return not (here is None and there is None and span_of(at) is span_of(to))
 
     def walk(entry, out):
         """The cave's code from `entry`: each word in turn to an unconditional branch or return, and every place a
@@ -237,18 +240,25 @@ def caves(patch, funcs, code=None) -> tuple:
                     break
                 at += 4
     # The code among the written words: in a span no cave starts in, every word in the code sections (changes made
-    # in place); in a cave's span, what a walk from its starts reaches. A cave's start is a branch from that code into
-    # the written words (other than to a function's start or within one function). Again until the starts settle.
-    entries = set()
-    for _ in range(8):
+    # in place); in a cave's span, what a walk from its starts reaches, and the branches that started a cave (a hook
+    # written next to its cave stays code). A cave's start is a branch from that code into the written words (other
+    # than to a function's start or within one function). Again until the starts settle: a hook is never dropped, so
+    # they only grow.
+    entries, hooks = set(), set()
+    while True:
         caves_in = {span_of(e)[0] for e in entries}
-        code_words = {at for at in words if in_code(at) and span_of(at)[0] not in caves_in}
+        code_words = {at for at in words if in_code(at) and span_of(at)[0] not in caves_in} | hooks
         for e in entries:
             walk(e, code_words)
-        found = {to for at in code_words for to in [_target(words[at], at)] if to is not None and is_seed(at, to)}
-        if found == entries:
+        found = {}
+        for at in code_words:
+            to = _target(words[at], at)
+            if to is not None and is_seed(at, to):
+                found.setdefault(to, at)
+        hooks |= set(found.values())
+        if set(found) <= entries:
             break
-        entries = found
+        entries |= set(found)
     for at in sorted(code_words):
         to = _target(words[at], at)
         if to is not None and to not in words and owner(to) is None:
@@ -258,8 +268,8 @@ def caves(patch, funcs, code=None) -> tuple:
     ranges = set()
     for e in entries:
         if owner(e) is None:
-            hit = span_of(e)
-            ranges.add((hit[0], hit[0] + len(hit[1])))
+            hit = span_of(e)  # the lifter takes whole words
+            ranges.add((hit[0] & ~3, (hit[0] + len(hit[1]) + 3) & ~3))
     return sorted(seeds), sorted(ranges), ""
 
 
