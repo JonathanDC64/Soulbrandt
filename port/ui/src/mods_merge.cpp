@@ -694,6 +694,17 @@ std::string entry_label(const std::string& name, std::size_t index) {
 
 }  // namespace
 
+int npc_param_version(const Bytes& file) {
+    Bytes plain;
+    const Bytes& b = is_dcx(file) && undcx(file, plain) ? plain : file;
+    Bytes head;
+    std::vector<BndFile> files;
+    if (!bnd_read(b, head, files)) return -1;
+    for (const BndFile& f : files)
+        if (lower(base_name(f.name)) == "npcparam.param" && f.data.size() >= 0x0A) return be16(f.data, 0x08);
+    return -1;
+}
+
 bool read_layouts(const Bytes& file, Layouts& out) {
     Bytes plain;
     const Bytes& b = is_dcx(file) && undcx(file, plain) ? plain : file;
