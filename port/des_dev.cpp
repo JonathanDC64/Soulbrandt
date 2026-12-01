@@ -32,14 +32,19 @@
  *   the player.
  *   The same function, so souls, drops and the scripts' kill events work as
  *   for any kill.
+ * DES_WARP_NEAR=k[,m] — each new value lists the area's living characters by
+ *   distance from the player (up to 40, one log line each), then puts the
+ *   player m metres (default 1.5) from the k-th nearest, on the line towards
+ *   where the player stood and 0.3 m up. Test scripts use it to reach an
+ *   enemy without knowing the level's coordinates.
  * DES_AREA=w,b[,point] — each new value loads area mWW_BB once, the way the
  *   scripts' WarpNextStage does: w and b are the map name's numbers
  *   (m02_01: 2,1). The point is where the player arrives; by default the
  *   block's Archstone, as the Nexus's warps use (999 for block 0, then 997,
  *   996, 995), and the Nexus's own start (-1) for world 1. Worlds and
  *   blocks up to 99, for a mod's new areas (des_areas.cpp).
- * DES_KILLSELF, DES_KILLALL, DES_AREA and DES_GIVE wait for the player to be
- *   in a level (no cutscene) when set at start.
+ * DES_KILLSELF, DES_KILLALL, DES_WARP_NEAR, DES_AREA and DES_GIVE wait for the
+ *   player to be in a level (no cutscene) when set at start.
  * DES_FLAGWATCH=a,b,... — a log line with each of these event flags' value
  *   (up to 16) when first seen and whenever it changes. It only reads, so
  *   it is not a cheat and works in any session.
@@ -83,6 +88,7 @@
 #include "ps3emu/ps3_knob.h"   /* ps3_setenv: through the runtime's getenv cache */
 #include "ps3emu/ps3_net.h"    /* ps3_net_lock_offline */
 #include "des_dev_marker.h"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -90,6 +96,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 #if !DES_DEV
 #error "des_dev.cpp is only for developer builds (cmake -DDES_DEV=ON)"
@@ -390,7 +397,8 @@ extern "C" void des_dev_boot(void)
     const char* warp = getenv("DES_WARP");
     const char* give = getenv("DES_GIVE");
     const bool cheat = god_knob() || atk_knob() != 1.0f || speed_knob() != 1.0f || (warp && *warp) ||
-                       (give && *give) || env_on("DES_KILLSELF") || env_on("DES_KILLALL") || env_on("DES_AREA");
+                       (give && *give) || env_on("DES_KILLSELF") || env_on("DES_KILLALL") || env_on("DES_WARP_NEAR") ||
+                       env_on("DES_AREA");
     if (cheat) {
         s_session = kCheats;
         mark_used("set at start");
@@ -566,6 +574,12 @@ constexpr uint32_t kKillChr = 0x00272C28u;
 /* TOC - 0x788C: the area's characters = *(*(*this - 0x7FFC)), the count at +0x14 and the array at +0xC. */
 constexpr uint32_t kWorldSlot = 0x019AD7B4u;
 
+/* A living character of the area other than the player's: the ones DES_KILLALL and DES_WARP_NEAR act on. */
+static bool living_chr(uint32_t c, uint32_t me)
+{
+    return guest_ptr_ok(c) && c != me && vm_read32(c) == DES_AT(0x0185AF98u) && (int32_t)vm_read32(c + 0x3C4) > 0;
+}
+
 /* DES_KILLSELF and DES_KILLALL (see the top): each new value acts once, in a level. */
 static void kill_tick(ppu_context* ctx)
 {
@@ -600,8 +614,7 @@ static void kill_tick(ppu_context* ctx)
         for (uint32_t i = 0; i < cnt && i < 4096 && guest_ptr_ok(arr); i++) {
             const uint32_t c = vm_read32(arr + 4 * i);
             float q[3];
-            if (!guest_ptr_ok(c) || c == me || vm_read32(c) != DES_AT(0x0185AF98u) || (int32_t)vm_read32(c + 0x3C4) <= 0)
-                continue;
+            if (!living_chr(c, me)) continue;
             if (!all && (!here || !chr_pos(c, q) ||
                          std::sqrt((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) +
                                    (q[2] - p[2]) * (q[2] - p[2])) > r))
@@ -612,6 +625,59 @@ static void kill_tick(ppu_context* ctx)
         }
         fprintf(stderr, "[dev] DES_KILLALL %s: %d enem%s killed\n", a, n, n == 1 ? "y" : "ies");
     }
+}
+
+/* DES_WARP_NEAR (see the top): each new value acts once, in a level. */
+static void warp_near_tick(ppu_context* ctx)
+{
+    static char done[64] = "";
+    const char* a = knob_s("DES_WARP_NEAR");
+    if (!strcmp(a, done) || !level_ready()) return;
+    const uint32_t me = player_chr();
+    if (!me) return;
+    snprintf(done, sizeof done, "%s", a);
+    if (!*a) return;
+    int k = 0;
+    float m = 1.5f;
+    if (sscanf(a, "%d,%f", &k, &m) < 1 || k < 1) {
+        fprintf(stderr, "[dev] DES_WARP_NEAR: \"%s\" is not k[,m] with k from 1; ignored\n", a);
+        return;
+    }
+    if (refused("DES_WARP_NEAR")) return;
+    const uint32_t wl = rd(rd(rd(DES_AT(kWorldSlot)) - 0x7FFCu));
+    float p[3];
+    if (!guest_ptr_ok(wl) || !chr_pos(me, p)) return;
+    mark_used("DES_WARP_NEAR");
+    const uint32_t cnt = vm_read32(wl + 0x14), arr = vm_read32(wl + 0xC);
+    struct Near { float d; uint32_t c; float q[3]; };
+    std::vector<Near> v;
+    for (uint32_t i = 0; i < cnt && i < 4096 && guest_ptr_ok(arr); i++) {
+        const uint32_t c = vm_read32(arr + 4 * i);
+        Near e{};
+        if (!living_chr(c, me) || !chr_pos(c, e.q)) continue;
+        e.c = c;
+        e.d = std::sqrt((e.q[0] - p[0]) * (e.q[0] - p[0]) + (e.q[1] - p[1]) * (e.q[1] - p[1]) +
+                        (e.q[2] - p[2]) * (e.q[2] - p[2]));
+        v.push_back(e);
+    }
+    std::sort(v.begin(), v.end(), [](const Near& x, const Near& y) { return x.d < y.d; });
+    fprintf(stderr, "[dev] DES_WARP_NEAR %s: player at %.2f %.2f %.2f, %zu living character(s)\n", a, p[0], p[1], p[2],
+            v.size());
+    for (size_t i = 0; i < v.size() && i < 40; i++)
+        fprintf(stderr, "[dev] DES_WARP_NEAR %2zu: chr %08X hp %d at %.2f %.2f %.2f (%.1f m)\n", i + 1, v[i].c,
+                (int32_t)vm_read32(v[i].c + 0x3C4), v[i].q[0], v[i].q[1], v[i].q[2], v[i].d);
+    if ((size_t)k > v.size()) {
+        fprintf(stderr, "[dev] DES_WARP_NEAR: there are only %zu\n", v.size());
+        return;
+    }
+    const Near& t = v[k - 1];
+    float dx = p[0] - t.q[0], dz = p[2] - t.q[2];
+    const float h = std::sqrt(dx * dx + dz * dz);
+    if (h > 0.01f) { dx /= h; dz /= h; } else { dx = 1.0f; dz = 0.0f; }
+    const float to[3] = {t.q[0] + dx * m, t.q[1] + 0.3f, t.q[2] + dz * m};
+    warp_chr(ctx, me, to);
+    fprintf(stderr, "[dev] DES_WARP_NEAR: player put at %.2f %.2f %.2f, %.1f m from chr %08X\n", to[0], to[1], to[2], m,
+            t.c);
 }
 
 /* DES_AREA (see the top): the scripts' WarpNextStage(world, block, 0, 0, point) is 0x00451430 (r4 to r8). */
@@ -678,6 +744,7 @@ extern "C" void des_debug_tick(ppu_context* ctx)
     s_level_frames = level_pgd() ? (s_level_frames < 90 ? s_level_frames + 1 : 90) : 0;
     give_tick(ctx);
     kill_tick(ctx);
+    warp_near_tick(ctx);
     area_tick(ctx);
     flag_tick();
     const int before = gen;

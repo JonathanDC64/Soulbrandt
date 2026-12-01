@@ -5,6 +5,7 @@
 
 #include "input.hpp"
 #include "mods_merge.hpp"
+#include "program_mods.hpp"
 #include "prompts.hpp"
 #include "question.hpp"
 #include "report.hpp"
@@ -72,6 +73,15 @@ std::vector<std::string> mods_good_to_know() {
 }
 
 std::string mods_gameplay_line(const mods::Mod& m) {
+    if (m.program) {   // (docs/184 stage 5b: a patch of it changes the program's code)
+        const program_mods::Result& p = program_mods::last();
+        if (p.built)
+            return "Changes the game's program: the game is built with it. Online play is off while it's on "
+                   "(seamless co-op still works).";
+        return "Changes the game's program: the game is built again with it at the next start (" +
+               program_mods::minutes_text(p.low, p.high) + ", once). Online play is off while it's on (seamless co-op "
+               "still works).";
+    }
     if (!m.patches.empty())   // (docs/143 section 4c: which of them apply is known only once the game starts)
         return "Has patches for the game's program. Online play is off while it's on (seamless co-op still works).";
     return "Changes how the game plays. Online play is off while it's on (seamless co-op still works).";

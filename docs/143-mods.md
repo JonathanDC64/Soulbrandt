@@ -57,8 +57,8 @@ Everything is in one list, so Up and Down reach it all with a pad.
   | Fix it | Loose files, and the game's own files show where each goes | Press it |
   | No game files | None of the game's folders, and its files can't be put in place (the card names the file) | Lay its files out as its notes say, as below `PS3_GAME\USRDIR` |
   | Two versions | The game's folders in two places: usually two versions or options in one download | Keep one; move the other into a folder of its own, where it becomes a mod of its own |
-  | Fix it (changes the program) | A changed program (`EBOOT.BIN`), or an xdelta or bsdiff of it, that setup hasn't read yet (section 4f) | Press it: setup keeps what it changes as a patch file, in a few seconds |
-  | Changes the program | Setup read the mod's changed program and couldn't use it; the card gives setup's reason (section 4f) | A version of the mod without it may work |
+  | Fix it (changes the program) | A changed program (`EBOOT.BIN`), or an xdelta or bsdiff of it, that setup hasn't read yet (section 4g) | Press it: setup keeps what it changes as a patch file, in a few seconds |
+  | Changed program file | Setup read the mod's changed program and couldn't use it; the card gives setup's reason (section 4g) | A version of the mod without it may work |
   | Locked files | Files locked as on the PS3 (an `NPD` `.sdat` or `.edat`). Setup unlocks the game's own files, not a mod's. An unchanged copy of one of the game's files in that folder is fine: the runtime reads the game's file in its place | A copy of the mod with the files unlocked, if there is one |
   | Empty | Its folders hold no files | |
   | Too many files | More than 200,000 | Check it is one mod |
@@ -278,7 +278,7 @@ the game's own files in place, or changes the program. That is the server's job:
   parameters.
 - **Mods that change the game's program:** RPCS3 patches (`patch.yml`) work when they change only the program's data
   (section 4c). A changed `EBOOT.BIN`, or an xdelta or bsdiff of it, becomes such a patch file when **Fix it** is
-  pressed (section 4f).
+  pressed (section 4g).
 - **Script mods** (`.luabnd.dcx.sdat` and the talk scripts): a plain script file works. A published mod's
   replacement for the tutorial's script loaded and the level ran as usual. A script locked again for the PS3
   can't be read (section 1).
@@ -444,10 +444,10 @@ loose files in place and leaves the patch file where it is.
   that is on turns on all of its patches. Patches with the same `Group:` are alternatives, such as two aspect ratios:
   only one applies, the first in the file (one made for the disc's own version comes before one for `All`
   versions). The log names the others.
-- **What applies:** a patch that changes only the program's data (numbers, text, tables). A patch that changes its
-  code doesn't, because this PC version's program was translated from the original code once, at setup. The same
-  goes for the programs the game runs on the PS3's other processors (the SPUs), which sit among the program's data.
-  The log says so for each patch: `[patch] ... not applied: it changes the program's code at ...`.
+- **What applies:** a patch that changes the program's data (numbers, text, tables) at once. A patch that changes
+  its code needs the game built again with it, which the next start does (below). A patch for the programs the game
+  runs on the PS3's other processors (the SPUs), which sit among the program's data, doesn't apply. The log says so
+  for each patch: `[patch] ... not applied: it changes the program's code at ...`.
 - **Patches the port already does:** a patch that writes where the port's own code reads or changes the program is
   not applied either. RPCS3's aspect ratio patch is one: Settings > Display > Aspect ratio does the same.
 - **Gameplay:** a mod with a patch file counts as a gameplay mod (section 3), since a patch can change anything. That
@@ -458,7 +458,53 @@ loose files in place and leaves the patch file where it is.
 
 The log has a `[patch]` line for each patch: applied, with its number of writes, or not, and why.
 
-## 4f. Changed programs, xdelta and bsdiff files
+### Patches that change the program's code
+
+This PC version's program was translated from the game's code once, at setup, so a patch that changes the code
+(`be32`, `be16`, `bef32`... into an executable section, `.text`) needs that translation done again. When such a
+mod is on, the start finds it and setup builds the game again with the mod's code patches, the same way it built the
+game the first time, only the main processor's part:
+
+- **Once for each set of patches.** The game built with them is kept, under the setup folder's `program_mods/`,
+  named by a hash of the program, the game's build, setup's tools and every write of the patches. The next start
+  with the same mods on uses it at once. Turning the mods off starts the game as before; turning them on again uses
+  the kept build. A change to any of the patches, or a new version of the PC port, builds again.
+- **Old builds.** Each set is about 1 GB, and nothing removes one on its own. When `program_mods/` holds sets
+  other than the one this start uses, the Mods window shows "Delete old builds" with how many there are and how much
+  room they take ("3 old builds, 2.9 GB"). It removes only the folders named as setup names a set (16 lowercase hex
+  digits), never the set in use and never anything else in that folder; a link is removed itself, not what it points
+  to. A set it removes is built again if the mods that need it are turned on later.
+- **How long:** about as long as the main processor's part of the first setup (a few minutes on a fast PC). The
+  setup window shows the estimate for this PC, from its first setup's times.
+- **The Mods window** calls such a mod "Changes the program", once a start has found its code patches. It counts as
+  a gameplay mod (section 3): online play is off while it's on. Seamless co-op works, but every player in the party
+  needs the same code patches: the co-op mods warning lists them as `program changes <id>`, where `<id>` is a hash
+  of the program and the patches' writes. Players with the same code patches see the same id, whatever their PC.
+- **If the build fails,** setup's window says why and offers "Play without them": the game starts with its own build
+  and the mods' code patches left out (their data patches and files still apply).
+- **Data patches** in the same files still apply at start, as before.
+
+**For modders.** Write the patch as for RPCS3: its key is the `PPU-` hash RPCS3 shows for the program (the US
+disc's 1.00 is `PPU-83681f6110d33442329073b72b8dc88a2f677172`), with `Games:` naming the disc. Rules for code
+patches:
+
+- **Only the program's own code**, changed in place. A patch that needs new code somewhere else, a *code cave*, is
+  left out, with the reason in the log and in setup's window: the types `alloc`, `calloc`, `jump`, `jumpl` and
+  `jumpf`, and a written branch (`b`, `bl`, `bc`...) to anywhere but the start of a function or a place in the same
+  function. Caves are stage 5c of docs/184, not built yet.
+- **Not where the port has its own code.** The port hooks the program in some places and replaces some functions
+  whole (its own camera, frame rate and menu fixes). A patch that writes there, or at an address the port's code reads
+  or changes, is left out: `it changes the instruction at 0x00217E70, where the port hooks the program
+  (des_motion_blur)`. Often a setting already does what such a patch does.
+- **A patch is all or nothing**, as with data patches: one write left out leaves the whole patch out.
+- **Test it** with `run_setup.py program-mods --data <setup folder> --patches <list> --check`, where `<list>` is a
+  text file naming the patch files, one a line: it says, without building, which patches would be built in and
+  why each other one is left out. The game's log at start has the same, as `[mods]` lines.
+
+The European, Japanese and Asian discs' programs have their own keys, and the clash check uses the port's addresses
+for that disc.
+
+## 4g. Changed programs, xdelta and bsdiff files
 
 Some PS3 mods change the game's program itself: they ship a patched `EBOOT.BIN`, or a difference that makes one from
 the disc's (an xdelta file, or a bsdiff file). This PC version runs its own program, translated from the game's at
@@ -676,6 +722,9 @@ music = 1        # sound/ds_bgm_m01 (.mowb, .moib, .mosb)
 | `DES_MODS_SPLIT=0` | Mod textures go to the game as they are, full size (section 4e). |
 | `DES_MODS_SPLIT_DIR=<folder>` | The smaller textures and the store go there (a test's), not in `<data folder>\mod_textures`. |
 | `PS3_PATCHES=<file>\|<file>` | Patch files (section 4c), given directly, the one that wins last. The mods' patch files aren't read then, and the session stays offline as with a gameplay mod. |
+| `DES_PROGRAM_MODS=0` | Code patches don't build the game again (section 4c): the game starts with its own build, and the runtime leaves the code patches out, each with its log line. |
+| `PS3_GAME_MODULE=<file>` | That game module, as it is: the start doesn't look for code patches then. |
+| `PS3_PATCHES_BUILT=<file>` | The code patches the game module was built with (`<patch file>` TAB `<patch name>` a line; the start sets it from the build's `patches.txt`): their writes go into memory too, so the program's bytes match its translated code. |
 | `DES_MODS_MERGE=0` | Shared files aren't merged (section 4d): the higher mod gives the whole file, and the Mods window shows them as any other shared file (no "(merged)"; the lower mod's card says it's covered). |
 | `DES_MODS_MERGE_DIR=<folder>` | The merged files go there (a test's), not in `<data folder>\mod_merged`. |
 | `DES_VRAM_MB=<256-1024>` | Video memory of that size, with or without mods (256: a PS3's, to compare). |
