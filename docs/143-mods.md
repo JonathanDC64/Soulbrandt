@@ -297,7 +297,9 @@ the game's own files in place, or changes the program. That is the server's job:
   - **Twice the sound engine's limits** (800 cues, 60 bank sets and 800 emitters at once), and **sound for 46 kinds
     of character at once** in place of 16. In the game a 17th kind of character in an area has no sound effects, and
     a mod that adds enemies reaches that soon (1-3 has 11 with no mods). The port adds 30 slots past the game's 16,
-    used only when those are full; the log names each bank that takes one.
+    used only when those are full; the log names each bank that takes one. The game loads sound for character IDs up
+    to 8999 only; with mods, a character from 9000 to 9999 gets its bank too when a mod gives the file
+    (`sound/ds_se_cNNNN`, the log names it).
   - **128 kinds of character loaded at once** in place of 64 (a kind is one model: its files, textures and
     animations). In the game a 65th kind in an area isn't made, the game reports an error, and the area can stay on
     its loading screen (a test that fills the table does). The port adds 64
