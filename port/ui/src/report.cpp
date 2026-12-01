@@ -2230,14 +2230,17 @@ std::filesystem::path write_bundle(const std::string& stem, const std::vector<Fi
 }
 
 std::string issue_url(const std::string& title, const std::string& what, const std::string& details) {
-    // (GitHub refuses very long links, and browsers cut them: keep the encoded text under about 7000 bytes)
+    // (A player who is not signed in goes through GitHub's sign-in page with this link as its return_to, encoded
+    // again; that page fails with error 500 once the text is about 5000 bytes, measured 2026-12-01: 4000 loads.
+    // So the encoded text stays under 3000 bytes, and the report file has the rest.)
+    constexpr size_t kMax = 3000;
     std::string w = what, d = details;
     const auto size = [&] { return url_encode(w).size() + url_encode(d).size(); };
-    while (size() > 6400 && d.size() > 200) {
+    while (size() > kMax && d.size() > 200) {
         d.resize(d.size() * 9 / 10);
         d += "\n[...cut: the report file has the rest]";
     }
-    while (size() > 6400 && w.size() > 200) {
+    while (size() > kMax && w.size() > 200) {
         w.resize(w.size() * 9 / 10);
         w += "\n[...cut]";
     }
