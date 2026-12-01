@@ -15,6 +15,7 @@
 #include "mods.hpp"
 #include "osk_window.hpp"
 #include "platform.hpp"
+#include "program_mods.hpp"
 #include "report.hpp"
 #include "settings.hpp"
 #include "sound.hpp"
@@ -341,10 +342,18 @@ std::vector<std::string> mods_on_next() {
 // leaves co-op as it was.
 void with_mods_warning(void (*then)()) {
     sModsOk.clear();
-    const std::vector<std::string> names = mods_on_next();
+    std::vector<std::string> names = mods_on_next();
     if (names.empty()) {
         then();
         return;
+    }
+    // Mods whose patches change the program's code (docs/184 stage 5b): the set's name (a hash of the patches) is in
+    // the warning, and in its key, so the party can compare it and a different set asks again. Only while these are
+    // the mods this session started with: the set was checked for those.
+    if (const program_mods::Result& p = program_mods::last(); p.code > 0 && !p.set.empty()) {
+        std::vector<std::string> session;
+        for (const mods::Mod& m : mods::in_use()) session.push_back(m.name);
+        if (!menu::other_mods(session, names)) names.push_back("program changes " + p.set);
     }
     coop::open_mods_warning(names, then);
 }

@@ -64,6 +64,9 @@ struct Mod {
     std::vector<Move> moves;            // plan(): where each loose file goes, from the game's own files; place()
                                         // moves them
     bool enabled = false;               // "on" in the order file (or named in a test's DES_MODS)
+    bool program = false;               // a patch of it changes the program's code, so the game is built again with it
+                                        // (program_mods.hpp, docs/184 stage 5b); known once this start's check ran. It
+                                        // stays a gameplay mod.
 
     bool usable() const { return why == Problem::None; }
 };
@@ -222,8 +225,9 @@ std::string allow_plugin(const std::filesystem::path& dataDir, const Plugin& plu
 // The allowed list without its sum's lines: "" when done (or none was there), else why not.
 std::string disallow_plugin(const std::filesystem::path& dataDir, const Plugin& plugin);
 
-// The gameplay mods in use, by name, separated by ", ", then "PS3_PATCHES" when it was set by hand, "the plugin
-// <file name>" for each plugin that loads, and "DES_PLUGINS" when that was set by hand.
+// The gameplay mods in use, by name, separated by ", ", then "PS3_PATCHES" when it was set by hand, "program changes
+// <set>" when patches change the program's code (program_mods.hpp: the set's name is a hash of them, so two players
+// compare it), "the plugin <file name>" for each plugin that loads, and "DES_PLUGINS" when that was set by hand.
 std::string gameplay_names();
 // One line for reports: "none", or "2: Texture Pack (look, 120 files), Rebalance (gameplay, 3 files)".
 std::string summary();
@@ -233,6 +237,7 @@ std::uint64_t largest_load(std::string* which = nullptr);
 
 // Text and names for the screens.
 const char* kind_label(Kind kind);  // "Look only" / "Gameplay"
+const char* kind_label(const Mod& mod);  // the same, and "Changes the program" for a mod with Mod::program
 std::string join(const std::vector<std::string>& items, const char* sep);
 std::string utf8(const std::filesystem::path& path);
 std::filesystem::path from_utf8(const std::string& s);

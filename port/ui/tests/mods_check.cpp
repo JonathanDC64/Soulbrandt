@@ -7,6 +7,7 @@
 // Linux, host.yml). Built on demand: cmake --build <build> --target mods_check.
 #include "mods.hpp"
 #include "mods_profile.hpp"
+#include "program_mods.hpp"
 #include "sha256.hpp"
 
 #include <cstdio>
@@ -1056,6 +1057,45 @@ x.y = 1
                 "conflicts: " + join(c, " / ")),
             expect(o.size() == 1 && o[0].covered == "C" && o[0].by == "B" && o[0].files == 1,
                 "overlaps: " + std::to_string(o.size()))});
+    });
+
+    // ---- Patches that change the program's code (docs/184 stage 5b): the engine's check, and the mod it marks ----
+    run("program_mods", [](const fs::path& dir) {
+        namespace pm = ui::program_mods;
+        const pm::Result r = pm::parse("code=2\r\nset=de4774b983926f50\nbuilt=0\nmodule=C:/d/set/game/des_game.dll\n"
+                                       "list=C:/d/set/patches.txt\nminutes=5 8\npatch=C:/m/A/patch.yml\tFast\n"
+                                       "patch=C:/m/B/b_patch.yml\tSlow\nrefused=C:/m/C/patch.yml\tBad\tnot code\n");
+        const pm::Result none = pm::parse("code=0\nset=\nbuilt=0\nmodule=\nlist=\nminutes=10 30\n");
+        const pm::Result bad = pm::parse("error=Python for setup is not there\n");
+        const pm::Result nothing = pm::parse("");
+        write(dir / "mods" / "P" / "patch.yml");
+        write(dir / "mods" / "P" / "menu" / "menu.tpf.dcx");
+        pm::remember(pm::parse("code=1\nset=abc\nbuilt=1\nminutes=1 2\npatch=" + ui::mods::utf8(dir / "mods" / "P" /
+                                                                                              "patch.yml") +
+                               "\tFast\n"));
+        const std::vector<Mod> scanned = scan(dir / "mods", "P");
+        const bool marked = scanned.size() == 1 && scanned[0].program && scanned[0].kind == Kind::Gameplay;
+        const std::string label = scanned.empty() ? "" : kind_label(scanned[0]);
+        const bool others = pm::changes_program(ui::mods::utf8(dir / "mods" / "P" / "patch.yml")) &&
+                            !pm::changes_program(ui::mods::utf8(dir / "mods" / "Q" / "patch.yml")) &&
+                            !pm::changes_program("");
+        pm::remember(pm::Result{});
+        return all({expect(r.ran && r.error.empty() && r.code == 2 && r.set == "de4774b983926f50" && !r.built,
+                           "the answer's numbers: " + std::to_string(r.code) + " " + r.set),
+                    expect(r.module == fs::path("C:/d/set/game/des_game.dll") &&
+                               r.list == fs::path("C:/d/set/patches.txt") && r.low == 5 && r.high == 8,
+                           "the answer's paths and minutes"),
+                    expect(r.patches.size() == 2 && r.patches[1].second == "Slow" && r.refused.size() == 1 &&
+                               r.refused[0].patch == "Bad" && r.refused[0].why == "not code",
+                           "the patch lines"),
+                    expect(none.ran && none.code == 0 && none.set.empty() && none.patches.empty(), "no code patch"),
+                    expect(bad.ran && bad.error == "Python for setup is not there" && bad.code == 0, "an error line"),
+                    expect(!nothing.ran, "no answer at all"),
+                    expect(marked, "the mod with a code patch is not marked"),
+                    expect(label == "Changes the program", "kind label: " + label), expect(others, "changes_program"),
+                    expect(pm::minutes_text(5, 8) == "about 5 to 8 minutes" &&
+                               pm::minutes_text(1, 1) == "about 1 minute",
+                           "minutes_text")});
     });
 
     fs::remove_all(g_root, ec);

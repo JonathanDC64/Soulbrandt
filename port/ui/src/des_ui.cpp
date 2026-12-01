@@ -39,6 +39,7 @@
 #include "platform.hpp"
 #include "portable.hpp"
 #include "prelaunch.hpp"
+#include "program_mods.hpp"
 #include "stick_preview.hpp"
 #include "prework_modal.hpp"
 #include "privacy.hpp"
@@ -162,6 +163,7 @@ std::atomic<int> sBufferW{1280}, sBufferH{720};
 
 bool sStartScreen = false;
 bool sSetupOnly = false;  // setup's screens alone, no game (des_ui_launch)
+bool sProgramModsRun = false;  // setup alone, to build the game with the mods that change its program (docs/184 5b)
 bool sCrashDialog = false;  // off Windows, the crash dialog's process: setup's window alone, the dialog's window in it
 std::atomic<bool> sStartUp{false};
 // The window's close button (and Alt+F4) asks first, as Quit does; a test run's window closes at once.
@@ -572,9 +574,38 @@ void play_from_setup() {
     ui::app().quit();
 }
 
+// The build of the game with the mods that change its program (program_mods.hpp), on setup alone: Play starts the
+// game in a new process, which finds the set built; if the build fails, "Play without them" starts it with
+// DES_PROGRAM_MODS=0.
+// The new process is told which set was built (DES_PROGRAM_MODS_BUILT), so a build that left no module opens no second
+// one (program_mods_at_launch).
+void push_program_mods() {
+    const std::string set = ui::program_mods::last().set;
+    ui::push_document(std::make_unique<ui::SetupWindow>(ui::SetupWindow::Props{
+        .onPlay = [set] {
+            if (!ui::crash_report::start_again({"DES_PROGRAM_MODS_BUILT=" + set}, false))
+                std::fprintf(stderr, "[setup] play: the game could not be started\n");
+            else
+                std::fprintf(stderr, "[setup] play: the game starts in a new process, with the mods' program\n");
+            ui::app().quit();
+        },
+        .command = ui::program_mods::build_args(ui::setup::data_dir()),
+        .onSkip = [] {
+            if (!ui::crash_report::start_again({"DES_PROGRAM_MODS=0"}, false))
+                std::fprintf(stderr, "[setup] play: the game could not be started\n");
+            else
+                std::fprintf(stderr, "[setup] play: the game starts in a new process, without the mods' program\n");
+            ui::app().quit();
+        }}));
+}
+
 // Setup's screens: the start screen, or setup-run's build at once. On setup alone their Play starts the game; over a
 // running game (a runtime without the launch hook) it only closes them.
 void push_setup(const char* open) {
+    if (sProgramModsRun) {
+        push_program_mods();
+        return;
+    }
     const std::function<void()> onPlay = sSetupOnly ? std::function<void()>(play_from_setup) : nullptr;
     if (open && !std::strcmp(open, "setup-run")) {
         ui::push_document(std::make_unique<ui::SetupWindow>(
@@ -1561,6 +1592,47 @@ void note_game_folder() {
         std::fprintf(stderr, "[setup] launch: this game folder is not noted (%s)\n", why.c_str());
 }
 
+// Mods whose patches change the program's code (docs/184 stage 5b): the game's module is one built with them, kept for
+// each set of patches (program_mods.hpp). Asks the engine only when there are patch files (PS3_PATCHES: the mods' or
+// one given by hand), with the mods applied first (the same step des_vram_choose does right after, which runs once).
+// True when setup must open to build the set (sProgramModsRun). Sets PS3_GAME_MODULE and PS3_PATCHES_BUILT when it is
+// built. Nothing changes without code patches, when the check fails (the runtime then refuses them, with a log line),
+// when DES_PROGRAM_MODS=0, or when PS3_GAME_MODULE is given by hand.
+bool program_mods_at_launch() {
+    if (const char* off = std::getenv("DES_PROGRAM_MODS"); off && !std::strcmp(off, "0")) return false;
+    if (std::getenv("PS3_GAME_MODULE")) return false;
+    ui::settings::apply_mods_early();
+    const char* given = std::getenv("PS3_PATCHES");
+    if (!given || !*given) return false;
+    std::vector<std::string> files;
+    for (size_t from = 0; from <= std::strlen(given);) {
+        const char* bar = std::strchr(given + from, '|');
+        const size_t end = bar ? size_t(bar - given) : std::strlen(given);
+        if (end > from) files.emplace_back(given + from, end - from);
+        from = end + 1;
+    }
+    if (files.empty()) return false;
+    const ui::program_mods::Result r = ui::program_mods::check(ui::setup::data_dir(), files);
+    if (!r.error.empty() || r.code == 0) return false;
+    if (r.built) {
+        ps3_setenv("PS3_GAME_MODULE", ui::path_utf8(r.module).c_str());
+        ps3_setenv("PS3_PATCHES_BUILT", ui::path_utf8(r.list).c_str());
+        std::fprintf(stderr, "[mods] the game is built with the mods' program changes (set %s): %s\n", r.set.c_str(),
+                     ui::path_utf8(r.module).c_str());
+        return false;
+    }
+    // (the build just ran for this set, and its module is still not there: no second build, the game starts as it was)
+    if (const char* tried = std::getenv("DES_PROGRAM_MODS_BUILT"); tried && r.set == tried) {
+        std::fprintf(stderr, "[mods] the build for set %s ran, but its module is not there: the game starts without "
+                             "the mods' program changes\n", r.set.c_str());
+        return false;
+    }
+    std::fprintf(stderr, "[mods] set %s is not built yet: setup opens to build it (%s)\n", r.set.c_str(),
+                 ui::program_mods::minutes_text(r.low, r.high).c_str());
+    sProgramModsRun = true;
+    return true;
+}
+
 }  // namespace
 
 extern "C" int des_ui_launch(int* argc, char*** argv) {
@@ -1591,6 +1663,8 @@ extern "C" int des_ui_launch(int* argc, char*** argv) {
     note_game_folder();
     // Saves the start screen's offer asked to copy (save_offer.hpp), before this game boots and reads them.
     ui::saves::copy_at_launch();
+    // Mods that change the program's code: their set's module in place of the game's, or setup opens to build it.
+    if (program_mods_at_launch()) return -2;
     // What setup found of the disc copy, and whether the player went on anyway (tools/setup/des_setup/disc.py): a copy
     // that lacks files the game reads crashes later, far from the cause (issue #418).
     {

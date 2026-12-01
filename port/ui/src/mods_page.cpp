@@ -256,7 +256,9 @@ void ModsPage::render_summary() {
             detail = "Some of its changes are replaced by " + quoted(by) +
                      ", which is higher in the list. Move this mod up to use its own.";
         else if (m.kind == mods::Kind::Gameplay)
-            detail = "It changes how the game plays, so you play offline while it's on.";
+            detail = m.program ? "It changes the game's program, so you play offline while it's on. The game is built "
+                                 "again with it when the mods change, which takes a few minutes."
+                               : "It changes how the game plays, so you play offline while it's on.";
         if (const std::string note = mods::unused_note(m); m.usable() && !note.empty())
             detail += (detail.empty() ? "" : " ") + escape(note);
     } else if (const int j = focused_plugin(); j >= 0) {

@@ -282,7 +282,24 @@ def check(data, files, title=lift.US, app_ver="01.00", src=lift.SRC) -> dict:
     if d and out["built"]:
         b = json.loads((d / BUILT).read_text(encoding="utf-8"))
         out["module"] = str(d / b["module"])
+        # The set is its writes: the same writes from a file moved or renamed, or a patch renamed, use the same build,
+        # and the runtime's list (PS3_PATCHES_BUILT) names them as they are now.
+        listed = _list_text(p)
+        try:
+            same = (d / BUILT_LIST).read_text(encoding="utf-8") == listed
+        except OSError:
+            same = False
+        if not same:
+            try:
+                (d / BUILT_LIST).write_text(listed, encoding="utf-8", newline="\n")
+            except OSError:
+                pass                                     # (the runtime then leaves the code's bytes as they were)
     return out
+
+
+def _list_text(p: Plan) -> str:
+    """The runtime's list of the code patches in a set's module: "<file>TAB<patch name>" a line."""
+    return "".join(f"{x.file}\t{x.name}\n" for x in p.code)
 
 
 def check_lines(out: dict) -> str:
@@ -365,7 +382,7 @@ def build(data, p: Plan, title=lift.US, src=lift.SRC, jobs=0, progress=None, mem
     cc_, ld_ = compile_step.toolchain(data, cc, ld)
     module = _SetCompile(d, data, jr, cc_, ld_, src=src, jobs=jobs, progress=progress, memory=memory,
                          libsre=libsre).run_all()
-    (d / BUILT_LIST).write_text("".join(f"{x.file}\t{x.name}\n" for x in p.code), encoding="utf-8")
+    (d / BUILT_LIST).write_text(_list_text(p), encoding="utf-8", newline="\n")
     rec = {"format": FORMAT, "set": p.set, "program": p.prog.key, "base_module": p.base_module,
            "module": Path(os.path.relpath(module, d)).as_posix(), "size": Path(module).stat().st_size,
            "patches": [{"file": x.file, "patch": x.name, "writes": len(x.writes)} for x in p.code]}
