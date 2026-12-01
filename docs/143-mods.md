@@ -299,7 +299,8 @@ the game's own files in place, or changes the program. That is the server's job:
     a mod that adds enemies reaches that soon (1-3 has 11 with no mods). The port adds 30 slots past the game's 16,
     used only when those are full; the log names each bank that takes one.
   - **128 kinds of character loaded at once** in place of 64 (a kind is one model: its files, textures and
-    animations). In the game a 65th kind in an area isn't made, and the game reports an error. The port adds 64
+    animations). In the game a 65th kind in an area isn't made, the game reports an error, and the area can stay on
+    its loading screen (a test that fills the table does). The port adds 64
     slots past the game's 64, used only when those are full (the log says when a kind takes one); what bounds the
     count after that is the heaps above, which the kinds' files go in. Only with the heaps at these sizes
     (`DES_MODS_HEAPS=0` keeps the game's 64).
@@ -537,7 +538,7 @@ Tested with published mods:
 | `DES_SYSMEM_MB=<256-511>` | The game's memory window of that size, with or without mods (256: a PS3's). |
 | `DES_MODS_HEAPS=0` | The game's own heap sizes with mods on (the window, video memory and the file loader's heap still grow). The sound engine's limits and the 64 kinds of character stay the game's too. |
 | `DES_MODS_SOUND=0` | The sound engine's own limits with mods on (400 cues, 30 bank sets, 400 emitters at once, not twice that), and 16 kinds of character with sound. |
-| `DES_CHR_TYPES_FILL=<1-63>` | Tests: that many of the game's 64 character type slots (the last ones) count as taken, so the slots past 64 are used with fewer kinds of character (with them off, it shows what a full table does: the game's error report and the limit's line). |
+| `DES_CHR_TYPES_FILL=<1-63>` | Tests: that many of the game's 64 character type slots (the last ones) count as taken, so the slots past 64 are used with fewer kinds of character, and each kind that moves past 64 is logged (`[chrtypes]`). With mods off it shows what a full table does: the game's error report, the limit's line, and an area that stays on its loading screen. |
 | `DES_SOUND_BANKS_FILL=<1-16>` | Tests: stand-ins take that many of the game's 16 character sound bank slots at the first load, so the slots past 16 are used with fewer characters (with them off, it shows what a full table does). |
 | `DES_CORERES_MB=<12-...>` | The file loader's heap of that size, with or without mods (12: the game's own; the most is what the window has left). |
 | `DES_MEMSTAT=1` | Logs how full the game's heaps get, the video memory heap (LOCAL) and the file loader's (CORERES) among them. |
