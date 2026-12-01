@@ -968,11 +968,12 @@ std::vector<std::string> split_on(const std::string& s, char c) {
     }
 }
 
+}  // namespace
+
 // The disc's own spelling of a path below USRDIR ('/'): a mod's may differ in case, which Linux tells apart. The
-// disc's file and the merged one are named so. Each folder is listed once a start (`listed`: the disc's folder, '/',
-// -> its names by their lowercase). "" when the disc has no such file.
-std::string disc_spelling(const fs::path& usr, const std::string& rel,
-                          std::map<std::string, std::map<std::string, std::string>>& listed) {
+// disc's file and the merged one are named so (and mods_split.cpp's derived ones). Each folder is listed once a start
+// (`listed`: the disc's folder, '/', -> its names by their lowercase). "" when the disc has no such file.
+std::string disc_spelling(const fs::path& usr, const std::string& rel, Listed& listed) {
     std::string at;
     for (const std::string& part : split_on(rel, '/')) {
         const auto [names, isNew] = listed.try_emplace(at);
@@ -990,6 +991,8 @@ std::string disc_spelling(const fs::path& usr, const std::string& rel,
     }
     return at;
 }
+
+namespace {
 
 std::map<std::string, Outcome> read_list(const fs::path& p) {
     std::map<std::string, Outcome> out;
@@ -1175,7 +1178,7 @@ void run() {
     std::size_t merged = 0, read = 0;
     std::vector<std::string> asBefore;   // files the first mod gives whole, as without merging: one line for all
     std::map<std::string, std::vector<std::string>> under;   // a mod's files used under copies of the disc's
-    std::map<std::string, std::map<std::string, std::string>> listed;   // (disc_spelling's)
+    Listed listed;   // (disc_spelling's)
     for (const auto& [low, have] : owners) {
         if (have.size() < 2) continue;
         const std::string rel = disc_spelling(usr, have[0].rel, listed);

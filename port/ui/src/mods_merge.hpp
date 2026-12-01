@@ -64,6 +64,11 @@ struct Result {
 // found by name, and a mod's entry under another name with the ID of one of the disc's it lacks is that one, renamed.
 bool merge(const Bytes& disc, const std::vector<Bytes>& mods, const Layouts& layouts, Result& r);
 
+// The disc's own spelling of a path below USRDIR ('/', a mod's spelling, any case), or "" when the disc has no such
+// file. listed: the disc's folders read so far (one for a whole start, so each is listed once).
+using Listed = std::map<std::string, std::map<std::string, std::string>>;
+std::string disc_spelling(const std::filesystem::path& usr, const std::string& rel, Listed& listed);
+
 // The pairs of mods whose values clashed at the last start (from folder()\clashes.txt): the mod that lost some,
 // the one that kept them, how many. For the Mods window's "replaced by" note.
 struct Pair {
