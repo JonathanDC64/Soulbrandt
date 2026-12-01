@@ -65,7 +65,7 @@ import time
 from pathlib import Path
 
 from . import compile as compile_step, fetch, gamefiles, journal, lift
-from . import pipeline, rpcs3, rpcs3_import, rpcs3_library, update
+from . import pipeline, protocol, rpcs3, rpcs3_import, rpcs3_library, update
 from .pipeline import stage  # noqa: F401 (the copy step; the tests import it from here)
 
 # The earlier versions' shared folder's name (setup_folder.hpp kFolderName): still the usual folder where it holds a
@@ -303,6 +303,82 @@ def cmd_run(a) -> int:
                         disc_anyway=a.disc_anyway)
 
 
+def cmd_program_mods(a) -> int:
+    """Mods that change the program's code (program_build.py, docs/184 stage 5b). --check: one JSON line, what the
+    launcher needs (is the patch set's module built, where, what was left out and why). Without it: build the set's
+    module, with the setup screens' protocol (one phase, "program-mods")."""
+    import json
+    from . import program_build, sfo
+    data = Path(a.data)
+    files = program_build.read_list(a.patches)
+    title, app_ver = program_build.title_of(data, sfo)
+    if a.check:
+        try:
+            out = program_build.check(data, files, title, app_ver)
+        except (OSError, ValueError) as e:
+            out = {"error": str(e)}
+        if a.json:
+            print(json.dumps(out), flush=True)
+        else:
+            print(program_build.check_lines(out), end="", flush=True)
+        return 0 if "error" not in out else 1
+    emit = protocol.Emitter()
+    held = pipeline.lock(data / "setup" / "run.lock")
+    if held is None:
+        emit.setup()
+        emit.error("busy", "-", "Setup is already running.")
+        emit.done("failed")
+        return 1
+    try:
+        emit.open_log(data / "setup" / "logs" / "program-mods.log")
+        emit.setup()
+        emit.plan(["program-mods"])
+        emit.step("program-mods", "start")
+        p = program_build.plan(data, files, title, app_ver)
+        for x in p.refused:
+            emit.text(f"note {Path(x.file).name}: \"{x.name}\" left out: {x.why}")
+        if not p.set:
+            emit.text("ok   no patch changes the program's code: nothing to build")
+            emit.step("program-mods", "skip")
+            emit.overall(1.0)
+            emit.done("ok")
+            return 0
+        # The lift's PPU steps are about a fifth of the time, the compile the rest.
+        parts = {"ppu": (0.0, 0.2), "compile": (0.2, 1.0)}
+
+        def prog(step, done, total):
+            lo, hi = parts.get(step, (None, None))
+            if lo is None or not total:
+                return
+            f = lo + (hi - lo) * done / total
+            emit.progress("program-mods", round(f * 1000), 1000)
+            emit.overall(f)
+        emit.text(f"note building the game with {len(p.code)} patch(es) that change its program (set {p.set})")
+        module = program_build.build(data, p, title, jobs=a.jobs, progress=prog, memory=emit.memory, cc=a.cc,
+                                     ld=a.ld)
+        emit.step("program-mods", "done")
+        emit.overall(1.0)
+        emit.text(f"ok   the game with the mods' program changes: {module}")
+        emit.done("ok")
+        return 0
+    except fetch.FetchError as e:
+        emit.error("download", "program-mods", str(e))
+    except journal.StepFailed as e:
+        emit.text(f"FIX  {e}")
+        if e.log:
+            emit.log_path(e.log)
+        emit.error("step", "program-mods", str(e))
+    except Exception:                                    # (the engine's own)
+        import traceback
+        emit.text(traceback.format_exc())
+        emit.error("internal", "program-mods", "Setup stopped on an unexpected error.")
+    finally:
+        emit.close()
+        held.close()
+    emit.done("failed")
+    return 1
+
+
 def import_items(text) -> list:
     """--import's comma list: save, trophies and/or settings."""
     items = [w.strip() for w in str(text).split(",") if w.strip()]
@@ -470,6 +546,17 @@ def main(argv=None) -> int:
                     help="compiler jobs at a time, whatever the memory (default: as many as the memory holds)")
     toolchain_args(sp)
     sp.set_defaults(fn=cmd_compile)
+    sp = sub.add_parser("program-mods", help="build the game with the mods' changes to its program's code "
+                        "(docs/184 stage 5b; resumes where it stopped)")
+    data_arg(sp)
+    sp.add_argument("--patches", required=True, metavar="FILE",
+                    help="a file listing the enabled mods' patch files, one path a line, lowest mod first")
+    sp.add_argument("--check", action="store_true",
+                    help="only say whether that build is there (key=value lines, what the launcher reads)")
+    sp.add_argument("--json", action="store_true", help="with --check: one JSON line instead")
+    sp.add_argument("-j", "--jobs", type=int, default=0, help="workers for the lift and the compile (default: auto)")
+    toolchain_args(sp)
+    sp.set_defaults(fn=cmd_program_mods)
     sp = sub.add_parser("status", help="show the journal")
     data_arg(sp)
     sp.add_argument("--json", action="store_true", help="the state and the journal as JSON (docs/88)")
