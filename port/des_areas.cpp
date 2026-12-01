@@ -17,14 +17,26 @@
  *   path through the game's own file layers, with the mods in use (ps3_vfs_ps3game_fallback). A file only the disc has is not changed: the
  *   disc has none of these for the worlds the tests leave out (world 7 has no effects bank or talk scripts).
  *
+ * A mod's soulbrandt/areas.toml (port/des_areas_file.hpp) can instead give a new world the banks of another world:
+ * its effects bank, its sound effects bank (sound/ds_se_mWW) and its music bank (sound/ds_bgm_mWW). des_area_hook
+ * changes the world number where the game puts it into those names (func_00515728 for the effects;
+ * func_003DDF38 loads the two sound banks and func_003DDD28 releases them, each by name), so the game loads, plays
+ * and releases that world's bank. The world's other files keep its own number.
+ *
  * A world past 99 doesn't fit the file names' two digits. The area name in the game's menus and the HUD comes from
  * the message files, which a mod edits as for any area. */
 #include "ps3emu/ppu_lift.h"   /* ppu_context */
 
+#include "des_areas_file.hpp"
+
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <map>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <unordered_map>
 
@@ -76,6 +88,58 @@ bool has_talk(unsigned world)
     return game_has(rel);
 }
 
+/* The areas the mods in use give in soulbrandt/areas.toml, by world: read once, at the first area load (the mods
+ * don't change while the game runs). The mods are in PS3_VFS_MODS, the first one first (ps3recomp sys_fs.c); where
+ * two give the same world, the first one's is used, as with files. */
+const std::map<int, des_areas_file::Area>& registered()
+{
+    static std::map<int, des_areas_file::Area> areas;
+    static std::once_flag once;
+    std::call_once(once, [] {
+        const char* env = std::getenv("PS3_VFS_MODS");
+        std::string list = env ? env : "";
+        for (std::size_t at = 0; at <= list.size();) {
+            std::size_t bar = list.find('|', at);
+            if (bar == std::string::npos) bar = list.size();
+            const std::string mod = list.substr(at, bar - at);
+            at = bar + 1;
+            if (mod.empty()) continue;
+            const std::filesystem::path file = std::filesystem::u8path(mod) / des_areas_file::kFile;
+            std::ifstream in(file, std::ios::binary);
+            if (!in) continue;
+            std::stringstream text;
+            text << in.rdbuf();
+            std::vector<des_areas_file::Area> got;
+            std::string why;
+            if (!des_areas_file::parse(text.str(), got, why)) {
+                std::fprintf(stderr, "[des] areas.toml of %s not used: %s\n", mod.c_str(), why.c_str());
+                continue;
+            }
+            for (const des_areas_file::Area& a : got) {
+                if (!areas.emplace(a.world, a).second) {
+                    std::fprintf(stderr, "[des] areas.toml of %s: world %d is given by a mod above it\n", mod.c_str(),
+                                 a.world);
+                    continue;
+                }
+                std::fprintf(stderr, "[des] areas.toml: world %d's effects bank m%02d, sound effects m%02d, music "
+                             "m%02d\n", a.world, a.effects ? a.effects : a.world, a.sounds ? a.sounds : a.world,
+                             a.music ? a.music : a.world);
+            }
+        }
+    });
+    return areas;
+}
+
+/* The world whose bank a world loads: what areas.toml gives (`pick` an Area's field), else the world itself */
+uint32_t bank_world(uint32_t world, int des_areas_file::Area::*pick)
+{
+    const auto& areas = registered();
+    if (areas.empty() || world < uint32_t(des_areas_file::kFirst) || world > uint32_t(des_areas_file::kLast))
+        return world;
+    const auto it = areas.find(int(world));
+    return it != areas.end() && it->second.*pick ? uint32_t(it->second.*pick) : world;
+}
+
 constexpr uint8_t kLess = 8;      /* a compare's "less than" in a condition field (crf) */
 constexpr uint8_t kGreater = 4;   /* its "greater than" */
 
@@ -85,7 +149,23 @@ constexpr uint8_t kGreater = 4;   /* its "greater than" */
  * and only when the game's test fails, so the disc's worlds are untouched. */
 extern "C" void des_area_hook(ppu_context* ctx, uint32_t addr)
 {
+    using des_areas_file::Area;
     switch (addr) {
+    case 0x0051574Cu:   /* func_00515728, mr r31,r3: r31 the world whose effects bank loads (its tests and name) */
+        ctx->gpr[31] = bank_world(uint32_t(ctx->gpr[31]), &Area::effects);
+        break;
+    case 0x003DDFF4u:   /* func_003DDF38, extsw r29,r28: r29 the world in ds_se_m%02d (r28 the world) */
+        ctx->gpr[29] = bank_world(uint32_t(ctx->gpr[28]), &Area::sounds);
+        break;
+    case 0x003DE04Cu:   /* func_003DDF38, mr r5,r29: r5 the world in ds_bgm_m%02d */
+        ctx->gpr[5] = bank_world(uint32_t(ctx->gpr[28]), &Area::music);
+        break;
+    case 0x003DDE08u:   /* func_003DDD28, extsw r5,r5: the world in ds_se_m%02d, the bank released */
+        ctx->gpr[5] = bank_world(uint32_t(ctx->gpr[5]), &Area::sounds);
+        break;
+    case 0x003DDE5Cu:   /* func_003DDD28, extsw r5,r5: the world in ds_bgm_m%02d, the bank released */
+        ctx->gpr[5] = bank_world(uint32_t(ctx->gpr[5]), &Area::music);
+        break;
     case 0x005157F8u:   /* func_00515728, cmplwi r31,8 (bgt: no effects bank): r31 the world */
         if ((ctx->crf[7] & kGreater) && uint32_t(ctx->gpr[31]) <= 99u && has_effects(unsigned(ctx->gpr[31])))
             ctx->crf[7] = kLess;

@@ -408,6 +408,12 @@
 0x0034E588=des_area_hook   # cmplwi r11,5 in func_0034E338: the NPC talk scripts only for worlds 1 to 6
 0x005157F8=des_area_hook   # cmplwi r31,8 in func_00515728: the effects bank only for worlds up to 8
 0x00515810=des_area_hook   # and r9,r0,r9 in func_00515728: and only for the worlds in the mask 0x17E
+# With a mod's soulbrandt/areas.toml, a new world (9 to 97) loads another world's banks: the world number in their names
+0x003DDE08=des_area_hook   # extsw r5,r5 in func_003DDD28: the world in ds_se_m%02d, the sound effects bank released
+0x003DDE5C=des_area_hook   # extsw r5,r5 in func_003DDD28: the world in ds_bgm_m%02d, the music bank released
+0x003DDFF4=des_area_hook   # extsw r29,r28 in func_003DDF38: the world in ds_se_m%02d, the sound effects bank loaded
+0x003DE04C=des_area_hook   # mr r5,r29 in func_003DDF38: the world in ds_bgm_m%02d, the music bank loaded
+0x0051574C=des_area_hook   # mr r31,r3 in func_00515728: the world whose effects bank loads
 
 # des_limit_hook (port/des_limits.cpp): the game's fixed limits, named when a mod fills one (docs/184 stage 1a). Each
 # only reads registers after its instruction; the game does what it did, except that the two sound bank lines call
