@@ -235,6 +235,28 @@ int main() {
         return expect(m.why == Problem::Program && m.problem.find("EBOOT.BIN") != std::string::npos,
             "no EBOOT.BIN problem: " + m.problem);
     });
+    // A difference of the program (docs/184 stage 5d): "Fix it" until setup's patch file names it as it is now, then a
+    // mod with a patch file; setup's reason when it couldn't
+    run("program_difference", [](const fs::path& t) {
+        write(t / "A" / "dl" / "mod.xdelta", "made-up difference");
+        const Mod before = read(t / "A");
+        const std::string sum = ui::sha256_file(t / "A" / "dl" / "mod.xdelta").substr(0, 16);
+        write(t / "A" / kEbootProblem, "# made-from: mod.xdelta " + sum + " 0123456789abcdef\r\n# by setup\r\nIt is "
+                                       "for another version.\r\n");
+        const Mod refused = read(t / "A");
+        write(t / "A" / kEbootPatch, "# made-from: mod.xdelta " + sum + " 0123456789abcdef\nVersion: 1.2\n");
+        const Mod after = read(t / "A");
+        write(t / "A" / "dl" / "mod.xdelta", "a new version of the difference");
+        const Mod changed = read(t / "A");
+        return all({expect(before.why == Problem::Program && before.fixable() && before.programFile == "dl/mod.xdelta",
+                           "before: " + before.problem),
+                    expect(refused.why == Problem::Program && !refused.fixable() &&
+                               refused.problem.find("It is for another version.") != std::string::npos,
+                           "refused: " + refused.problem),
+                    expect(after.usable() && after.patches.size() == 1 && after.kind == Kind::Gameplay,
+                           "after: " + after.problem),
+                    expect(changed.why == Problem::Program && changed.fixable(), "changed: " + changed.problem)});
+    });
     run("two_copies", [](const fs::path& t) {
         write(t / "A" / "v1" / "menu" / "m.tpf");
         write(t / "A" / "v2" / "menu" / "m.tpf");
