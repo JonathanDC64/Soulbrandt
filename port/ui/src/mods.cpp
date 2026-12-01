@@ -448,11 +448,83 @@ bool unused_file(const std::string& low) {
     return !game_opens(low);
 }
 
-// Patch files into m.patches, sorted (a folder's listing has no set order on Linux), each once
+// The mod's changed program (program_file), at the top of its folder or one folder down: the first by its path below
+// the folder ('/'), which *rel gets. Empty when it has none.
+fs::path find_program(const Mod& m, std::string* rel) {
+    std::error_code ec;
+    fs::path found;
+    std::string best;
+    for (fs::recursive_directory_iterator it(m.folder, fs::directory_options::skip_permission_denied, ec), end;
+         !ec && it != end; it.increment(ec)) {
+        if (it.depth() >= 1) it.disable_recursion_pending();   // (the top, and one folder down)
+        std::error_code e2;
+        if (!it->is_regular_file(e2) || !program_file(utf8(it->path().filename()))) continue;
+        std::string r = utf8(it->path().lexically_relative(m.folder));
+        std::replace(r.begin(), r.end(), '\\', '/');
+        if (found.empty() || r < best) {
+            found = it->path();
+            best = r;
+        }
+    }
+    if (rel) *rel = best;
+    return found;
+}
+
+// The first line of setup's kEbootPatch or kEbootProblem: "# made-from: <file's name> <its SHA-256, 16 digits> ..."
+std::string made_from(const fs::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    std::string line;
+    for (int i = 0; i < 4 && std::getline(f, line); ++i) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("# made-from: ", 0) == 0) return line.substr(13);
+    }
+    return {};
+}
+
+// Whether setup's made-from line is for this file as it is now
+bool made_from_this(const std::string& stamp, const fs::path& file) {
+    // (a program can be 20 MB and the list is read again at every refresh: its sum is kept while the file is as it was)
+    struct Seen {
+        std::uintmax_t size = 0;
+        fs::file_time_type time;
+        std::string sum;
+    };
+    static std::map<fs::path, Seen> sSums;
+    static std::mutex sSumsLock;
+    std::error_code ec;
+    const std::uintmax_t size = fs::file_size(file, ec);
+    const fs::file_time_type time = ec ? fs::file_time_type() : fs::last_write_time(file, ec);
+    std::string sum;
+    {
+        std::lock_guard<std::mutex> lock(sSumsLock);
+        const auto it = sSums.find(file);
+        if (!ec && it != sSums.end() && it->second.size == size && it->second.time == time) sum = it->second.sum;
+    }
+    if (sum.empty()) {
+        sum = ui::sha256_file(file).substr(0, 16);
+        if (!ec && !sum.empty()) {
+            std::lock_guard<std::mutex> lock(sSumsLock);
+            sSums[file] = {size, time, sum};
+        }
+    }
+    return stamp.rfind(utf8(file.filename()) + " " + sum + " ", 0) == 0;
+}
+
+// Whether the mod's kEbootPatch is for the program it has now. One that isn't (the program was deleted or changed
+// since) is a leftover: not one of the mod's patch files.
+bool eboot_patch_current(const Mod& m) {
+    const fs::path found = find_program(m, nullptr);
+    return !found.empty() && made_from_this(made_from(m.folder / kEbootPatch), found);
+}
+
+// Patch files into m.patches, sorted (a folder's listing has no set order on Linux), each once. Setup's kEbootPatch
+// only while it is for the program the mod still has: a leftover is not applied.
 void add_patches(Mod& m, std::vector<std::string> found) {
     std::sort(found.begin(), found.end());
-    for (const std::string& f : found)
+    for (const std::string& f : found) {
+        if (lower(utf8(from_utf8(f).filename())) == kEbootPatch && !eboot_patch_current(m)) continue;
         if (std::find(m.patches.begin(), m.patches.end(), f) == m.patches.end()) m.patches.push_back(f);
+    }
 }
 
 // The patch files at the top of dir, into m.patches
@@ -465,6 +537,13 @@ void find_patches(Mod& m, const fs::path& dir) {
         if (it->is_regular_file(e2) && patch_file(utf8(it->path().filename()))) found.push_back(utf8(it->path()));
     }
     add_patches(m, std::move(found));
+}
+
+// Where a mod's changed program can be (below its folder, lowercase, '/'): at the top, or one folder down (a
+// download's own folder)
+bool program_place(const std::string& low) {
+    const std::size_t slash = low.find('/');
+    return slash == std::string::npos || low.find('/', slash + 1) == std::string::npos;
 }
 
 // Whether a folder with no game folders has files besides its patch files at the top, notes and leftovers: loose
@@ -480,22 +559,70 @@ bool loose_files(const fs::path& folder) {
         const std::string low = lower(rel), name = lower(utf8(it->path().filename()));
         if (junk_file(low, name) || note_file(low)) continue;
         if (low.find('/') == std::string::npos && patch_file(name)) continue;
+        if (program_place(low) && program_file(name)) continue;   // (setup reads it: note_program)
         return true;
     }
     return false;
 }
 
-// A mod with patch files changes the program, so it is a gameplay mod (its patches can change anything)
+// Whether setup's kEbootPatch has rows. One with none (the port already does all its program changes) changes
+// nothing; only that file's form is known here, so a mod's own patch files always count.
+bool converted_without_rows(const std::string& f) {
+    const fs::path p = from_utf8(f);
+    if (lower(utf8(p.filename())) != kEbootPatch) return false;
+    std::ifstream in(p);
+    if (!in) return false;
+    for (std::string line; std::getline(in, line);) {
+        const std::size_t at = line.find_first_not_of(" 	");
+        if (at != std::string::npos && line.compare(at, 3, "- [") == 0) return false;
+    }
+    return true;
+}
+
+// A mod with patch files changes the program, so it is a gameplay mod (its patches can change anything). Setup's
+// converted file with no rows doesn't count.
 void note_patches(Mod& m) {
-    if (m.patches.empty()) return;
+    if (std::all_of(m.patches.begin(), m.patches.end(), converted_without_rows)) return;
     m.kind = Kind::Gameplay;
     // (this start's check, program_mods.hpp: known once des_ui_launch has asked, so for a scan after the start)
     for (const std::string& f : m.patches) m.program = m.program || program_mods::changes_program(f);
     for (const std::string& f : m.patches) {
         if (m.gameplay.size() >= kGameplayShown) break;
+        if (converted_without_rows(f)) continue;
+        if (converted_without_rows(f)) continue;
         std::string rel = utf8(from_utf8(f).lexically_relative(m.folder));
         std::replace(rel.begin(), rel.end(), '\\', '/');
         if (std::find(m.gameplay.begin(), m.gameplay.end(), rel) == m.gameplay.end()) m.gameplay.push_back(rel);
+    }
+}
+
+// A changed program the mod brings (program_file; docs/184 stage 5d): fine once setup has turned it into kEbootPatch
+// (a patch file, found with the others), else Problem::Program, which "Fix it" asks setup to do; or what setup said
+// it couldn't. Over a mod that would otherwise be fine or have no game files: its program comes first.
+void note_program(Mod& m) {
+    if (m.why != Problem::None && m.why != Problem::NoGameFiles && m.why != Problem::NotInPlace) return;
+    std::string rel;
+    const fs::path found = find_program(m, &rel);
+    if (found.empty()) return;
+    if (made_from_this(made_from(m.folder / kEbootPatch), found)) return;
+    m.why = Problem::Program;
+    m.loose = false;
+    m.programFile = rel;
+    m.problem = "It changes the game's program (" + rel + "), which this PC version can't use as it is. Select it to "
+                "have setup turn it into changes this version can make.";
+    // (a refusal can be temporary, such as RPCS3 being open: programFile stays, so Fix it asks setup again)
+    if (const fs::path why = m.folder / kEbootProblem; made_from_this(made_from(why), found)) {
+        std::ifstream f(why, std::ios::binary);
+        std::string line, text;
+        while (std::getline(f, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (line.rfind("#", 0) == 0 || line.empty()) continue;
+            text += (text.empty() ? "" : " ") + line;
+        }
+        if (!text.empty() && std::strchr(".!?", text.back()) == nullptr) text += ".";
+        m.problem = "It changes the game's program (" + rel + "), and setup couldn't turn that into changes this "
+                    "version can make: " + (text.empty() ? std::string("it gave no reason.") : text) +
+                    " Select it to try again.";
     }
 }
 
@@ -520,14 +647,7 @@ void walk(Mod& m) {
             beside.push_back(utf8(it->path()));
             continue;
         }
-        if (top) {
-            if (low == "eboot.bin") {
-                m.why = Problem::Program;
-                m.problem = "It replaces the game's program (EBOOT.BIN). This PC version runs its own program "
-                            "instead, so a mod like this can't work here.";
-                continue;
-            }
-        }
+        if (top && program_file(name)) continue;   // (setup reads it: note_program)
         if (m.files + m.unusedFiles >= kMaxFiles) {
             m.why = Problem::TooManyFiles;
             m.problem = "It has more than 200,000 files, far more than the game itself has.";
@@ -615,7 +735,7 @@ const char* problem_label(Problem p) {
     case Problem::TwoCopies: return "Two versions";
     case Problem::NoGameFiles: return "No game files";
     case Problem::NotInPlace: return "Not in place";
-    case Problem::Program: return "Replaces the program (can't be used)";
+    case Problem::Program: return "Changed program file";
     case Problem::TooManyFiles: return "Too many files";
     case Problem::Empty: return "Empty";
     case Problem::Locked: return "Locked files";
@@ -637,7 +757,9 @@ const char* problem_advice(Problem p) {
         return "Select it to move its files into the right folders (inside this mod's folder). Then you can turn it "
                "on.";
     case Problem::Program:
-        return "Nothing to do here. If the mod also comes without an EBOOT.BIN, try that version.";
+        return "Select it: setup compares it with your copy of the game and keeps what it changes as a patch file in "
+               "the mod's folder (a few seconds). If setup can't, the reason shows here; a version of the mod "
+               "without the program may work.";
     case Problem::TooManyFiles: return "Check that this folder holds one mod, not several or a copy of the game.";
     case Problem::Empty: return "Put the mod's files in it, or delete the folder.";
     case Problem::Locked:
@@ -678,6 +800,14 @@ bool gameplay_file(const std::string& relIn) {
 bool patch_file(const std::string& name) {
     const std::string low = lower(name);
     return low == "patch.yml" || (ends_with(low, "_patch.yml") && low.find('/') == std::string::npos);
+}
+
+bool program_file(const std::string& name) {
+    const std::string low = lower(name);
+    if (low == "eboot.bin" || low == "eboot.elf" || low == "eboot.self") return true;
+    for (const char* ext : {".xdelta", ".xdelta3", ".vcdiff", ".bsdiff", ".bsdiff4", ".bsdiff40", ".bsdiff43"})
+        if (ends_with(low, ext)) return true;
+    return false;
 }
 
 bool music_file(const std::string& relIn, std::string* bank, unsigned* entry, std::string* cue) {
@@ -790,9 +920,11 @@ Mod read(const fs::path& modFolder) {
             m.loose = false;
         }
         note_patches(m);
+        note_program(m);
         return m;
     }
     walk(m);
+    note_program(m);
     return m;
 }
 
@@ -1178,6 +1310,9 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
             if (!there) std::fprintf(stderr, "[mods] %s is on, but the mods folder has no such folder\n", name.c_str());
         }
         if (!roots.empty()) ps3_setenv("PS3_VFS_MODS", join(roots, "|").c_str());
+        /* A mod is on even with no files of its own (only patch files, such as a changed program's rows, docs/143
+         * 4g): the port's sizes for mods (des_vram.cpp) and the meter go by this as well as PS3_VFS_MODS. */
+        if (!sInUse.empty()) ps3_setenv("DES_MODS_ON", "1");
         /* The profile's plugins that the player allowed, for the plugin loader (des_plugins.cpp), unless a test named
          * its own. A plugin is native code: it loads only when this exact file (its SHA-256) is in the allowed list. */
         if (const char* given = std::getenv("DES_PLUGINS"); !given || !*given) {

@@ -277,6 +277,43 @@ int main() {
         return expect(m.why == Problem::Program && m.problem.find("EBOOT.BIN") != std::string::npos,
             "no EBOOT.BIN problem: " + m.problem);
     });
+    // A difference of the program (docs/184 stage 5d): "Fix it" until setup's patch file names it as it is now, then a
+    // mod with a patch file; setup's reason when it couldn't, with "Fix it" to try again (a refusal can be
+    // temporary); a patch file made from a program that is gone or changed is a leftover, not one of the mod's
+    // patch files; one with no rows (the port already does all its changes) doesn't make the mod a gameplay mod
+    run("program_difference", [](const fs::path& t) {
+        write(t / "A" / "dl" / "mod.xdelta", "made-up difference");
+        const Mod before = read(t / "A");
+        const std::string sum = ui::sha256_file(t / "A" / "dl" / "mod.xdelta").substr(0, 16);
+        write(t / "A" / kEbootProblem, "# made-from: mod.xdelta " + sum + " 0123456789abcdef\r\n# by setup\r\nIt is "
+                                       "for another version.\r\n");
+        const Mod refused = read(t / "A");
+        write(t / "A" / kEbootPatch, "# made-from: mod.xdelta " + sum + " 0123456789abcdef\nVersion: 1.2\n# Nothing "
+                                     "left to change: the port already does all of it.\n");
+        const Mod empty = read(t / "A");
+        write(t / "A" / kEbootPatch, "# made-from: mod.xdelta " + sum + " 0123456789abcdef\nVersion: 1.2\nPPU-x:\n"
+                                     "  \"A: program data\":\n    Patch:\n      - [ be32, 0x00010000, 0x60000000 ]\n");
+        const Mod after = read(t / "A");
+        write(t / "A" / "dl" / "mod.xdelta", "a new version of the difference");
+        const Mod changed = read(t / "A");
+        write(t / "B" / "menu" / "m.tpf");
+        write(t / "B" / kEbootPatch, "# made-from: gone.xdelta 0123456789abcdef 0123456789abcdef\nVersion: 1.2\n");
+        const Mod leftover = read(t / "B");
+        return all({expect(before.why == Problem::Program && before.fixable() && before.programFile == "dl/mod.xdelta",
+                           "before: " + before.problem),
+                    expect(refused.why == Problem::Program && refused.fixable() &&
+                               refused.programFile == "dl/mod.xdelta" &&
+                               refused.problem.find("It is for another version.") != std::string::npos,
+                           "refused: " + refused.problem),
+                    expect(empty.usable() && empty.patches.size() == 1 && empty.kind == Kind::Look,
+                           "empty: " + empty.problem),
+                    expect(after.usable() && after.patches.size() == 1 && after.kind == Kind::Gameplay,
+                           "after: " + after.problem),
+                    expect(changed.why == Problem::Program && changed.fixable() && changed.patches.empty(),
+                           "changed: " + changed.problem + " patches " + std::to_string(changed.patches.size())),
+                    expect(leftover.usable() && leftover.patches.empty() && leftover.kind == Kind::Look,
+                           "leftover: " + leftover.problem + " patches " + std::to_string(leftover.patches.size()))});
+    });
     run("two_copies", [](const fs::path& t) {
         write(t / "A" / "v1" / "menu" / "m.tpf");
         write(t / "A" / "v2" / "menu" / "m.tpf");
@@ -376,7 +413,7 @@ int main() {
             if (!*problem_label(p) || !*problem_advice(p)) bad += std::to_string(int(p)) + " ";
         return all({expect(bad.empty(), "no label or advice: " + bad),
             expect(!*problem_label(Problem::None) && Mod{}.usable(), "a new Mod is not usable"),
-            expect(std::string(problem_label(Problem::Program)) == "Replaces the program (can't be used)",
+            expect(std::string(problem_label(Problem::Program)) == "Changed program file",
                    "the EBOOT.BIN refusal's label")});
     });
 

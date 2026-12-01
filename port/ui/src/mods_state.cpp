@@ -10,11 +10,13 @@
 #include "question.hpp"
 #include "report.hpp"
 #include "settings.hpp"
+#include "setup_engine.hpp"
 #include "sound.hpp"
 #include "ui.hpp"
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <system_error>
 #include <utility>
 
@@ -94,6 +96,22 @@ std::string mods_gameplay_note(bool* offline) {
                "): everyone in the party should have the same mods.";
     return "Playing offline: a mod that changes how the game plays is on (" + mods::gameplay_names() +
            "). Seamless co-op still works.";
+}
+
+// Setup's `eboot-mods` on one mod's folder (docs/184 stage 5d), run beside the screens: update_program reads it. Setup
+// writes the reason beside the mod's file too (mods::kEbootProblem), which the list then shows.
+struct ModsState::Reading {
+    setup::Engine engine;
+    setup::Status status;
+    std::string name;   // the mod's folder name
+    std::chrono::steady_clock::time_point until = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+};
+
+ModsState::ModsState() = default;
+
+// (a run that is going stops with the state: the screen is gone, and so is its answer)
+ModsState::~ModsState() {
+    if (mReading) mReading->engine.stop();
 }
 
 bool ModsState::fixed() {
@@ -238,8 +256,30 @@ bool ModsState::toggle(std::size_t i) {
 }
 
 std::string ModsState::fix(std::size_t i) {
-    if (i >= all.size() || all[i].why != mods::Problem::NotInPlace) return "it has no files to put in place";
+    if (i >= all.size() || !all[i].fixable()) return "it has no files to put in place";
     const mods::Mod& m = all[i];
+    if (m.why == mods::Problem::Program) {
+        if (mReading) {   // (setup runs for one mod at a time, and a press on the same one doesn't start it twice)
+            const std::string err = reading(m.name) ? "setup is still reading it"
+                                                    : "setup is reading the program of " + mReading->name;
+            push_toast({.type = "warning", .title = "Mod not fixed", .content = m.name + ": " + err + ".",
+                        .duration = std::chrono::seconds(4)});
+            return err;
+        }
+        auto run = std::make_unique<Reading>();
+        run->name = m.name;
+        std::string err;
+        if (!run->engine.start_command({"eboot-mods", mods::utf8(m.folder), "--data", mods::utf8(setup::data_dir())}))
+            err = run->engine.why().empty() ? std::string("setup could not start") : run->engine.why();
+        if (!err.empty()) {
+            push_toast({.type = "warning", .title = "Mod not fixed", .content = m.name + ": " + err,
+                        .duration = std::chrono::seconds(6)});
+            return err;
+        }
+        mReading = std::move(run);
+        generation++;   // (the card shows it busy)
+        return {};
+    }
     const std::string err = mods::place(m);
     push_toast({
         .type = err.empty() ? "" : "warning",
@@ -250,6 +290,39 @@ std::string ModsState::fix(std::size_t i) {
     });
     lookAgain = true;
     return err;
+}
+
+bool ModsState::reading(const std::string& name) const {
+    return mReading && mReading->name == name;
+}
+
+void ModsState::update_program() {
+    if (!mReading) return;
+    Reading& run = *mReading;
+    run.engine.poll(run.status);
+    std::string err;
+    if (run.status.finished()) {
+        const setup::Status& status = run.status;
+        std::fprintf(stderr, "[mods] %s: setup read its changed program: %s%s%s\n", run.name.c_str(),
+                     status.result.c_str(), status.errorText.empty() ? "" : ": ", status.errorText.c_str());
+        if (status.result != "ok")
+            err = status.errorText.empty() ? std::string("setup couldn't read it") : status.errorText;
+    } else if (std::chrono::steady_clock::now() > run.until) {
+        run.engine.stop();
+        err = "setup took more than two minutes";
+    } else {
+        return;
+    }
+    const std::string name = run.name;
+    mReading.reset();
+    push_toast({
+        .type = err.empty() ? "" : "warning",
+        .title = err.empty() ? "Mod fixed" : "Mod not fixed",
+        .content = err.empty() ? name + ": setup kept its program's changes as a patch file. Select it to turn it on."
+                               : name + ": " + err,
+        .duration = std::chrono::seconds(6),
+    });
+    lookAgain = true;
 }
 
 void ModsState::ask_plugin(std::size_t j) {

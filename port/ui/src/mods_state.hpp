@@ -9,12 +9,18 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace ui {
 
 struct ModsState {
+    ModsState();
+    ~ModsState();   // (ends setup's run, if one is going)
+    ModsState(const ModsState&) = delete;
+    ModsState& operator=(const ModsState&) = delete;
+
     std::filesystem::path dir;           // the mods folder; empty when this run keeps no data folder
     std::vector<mods::Mod> all;          // as read, in its order (the order file's), on or off
     std::vector<mods::Overlap> overlaps;  // among the mods that are on
@@ -63,7 +69,14 @@ struct ModsState {
     bool toggle(std::size_t i);
     // all[i]'s loose files put in place (Problem::NotInPlace): "" when done, else why not. The folder is read again
     // after (lookAgain), and a note over the game says how it went.
+    // Or its changed program turned into a patch file by setup (Problem::Program: `eboot-mods`, up to two minutes,
+    // longer than a press can wait): "" once the run has started, else why not (setup runs for one mod at a time).
+    // The screens' update() ends it (update_program): the note and lookAgain come then.
     std::string fix(std::size_t i);
+    // The screens' update, once a frame: reads what setup said of a program being read, and ends the run.
+    void update_program();
+    // setup is reading the changed program of the mod of that name (the screens show it busy).
+    bool reading(const std::string& name) const;
     // plugins[j] selected: the question that allows it (it says what a plugin can do; allowing is the answer that
     // says "I understand"), or the one that stops allowing it. The allowed list changes after the answer.
     void ask_plugin(std::size_t j);
@@ -77,6 +90,8 @@ struct ModsState {
     std::string plugin_note(std::size_t j) const;
 
 private:
+    struct Reading;   // setup's run on one mod's program (mods_state.cpp)
+    std::unique_ptr<Reading> mReading;
     unsigned mConsentSeen = 0;
 };
 

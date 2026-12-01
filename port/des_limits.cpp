@@ -69,7 +69,8 @@ std::atomic<unsigned> s_lights{0}, s_lights_most{0};   /* in use now, the most i
 bool modded()
 {
     const char* m = std::getenv("PS3_VFS_MODS");
-    return m && *m;
+    const char* on = std::getenv("DES_MODS_ON");   /* (a mod with only patch files: mods.cpp) */
+    return (m && *m) || (on && *on);
 }
 
 void hit(Limit k, const char* detail)

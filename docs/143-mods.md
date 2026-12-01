@@ -57,7 +57,8 @@ Everything is in one list, so Up and Down reach it all with a pad.
   | Fix it | Loose files, and the game's own files show where each goes | Press it |
   | No game files | None of the game's folders, and its files can't be put in place (the card names the file) | Lay its files out as its notes say, as below `PS3_GAME\USRDIR` |
   | Two versions | The game's folders in two places: usually two versions or options in one download | Keep one; move the other into a folder of its own, where it becomes a mod of its own |
-  | Replaces the program (can't be used) | An `EBOOT.BIN`. This version runs its own program, built from the game's, so a changed one has nothing to change | Nothing; a version of the mod without it may work |
+  | Fix it (changes the program) | A changed program (`EBOOT.BIN`), or an xdelta or bsdiff of it, that setup hasn't read yet (section 4g) | Press it: setup keeps what it changes as a patch file, in a few seconds |
+  | Changed program file | Setup read the mod's changed program and couldn't use it; the card gives setup's reason (section 4g) | A version of the mod without it may work |
   | Locked files | Files locked as on the PS3 (an `NPD` `.sdat` or `.edat`). Setup unlocks the game's own files, not a mod's. An unchanged copy of one of the game's files in that folder is fine: the runtime reads the game's file in its place | A copy of the mod with the files unlocked, if there is one |
   | Empty | Its folders hold no files | |
   | Too many files | More than 200,000 | Check it is one mod |
@@ -275,8 +276,9 @@ the game's own files in place, or changes the program. That is the server's job:
 
 - **Mods for the PS3 game or for RPCS3 that replace the game's files** work as they are: textures, fonts, text, models,
   parameters.
-- **Mods that change the game's program:** an `EBOOT.BIN` doesn't work. RPCS3 patches (`patch.yml`) work when
-  they change only the program's data (section 4c).
+- **Mods that change the game's program:** RPCS3 patches (`patch.yml`) work when they change only the program's data
+  (section 4c). A changed `EBOOT.BIN`, or an xdelta or bsdiff of it, becomes such a patch file when **Fix it** is
+  pressed (section 4g).
 - **Script mods** (`.luabnd.dcx.sdat` and the talk scripts): a plain script file works. A published mod's
   replacement for the tutorial's script loaded and the level ran as usual. A script locked again for the PS3
   can't be read (section 1).
@@ -506,6 +508,47 @@ patches:
 
 The European, Japanese and Asian discs' programs have their own keys, and the clash check uses the port's addresses
 for that disc.
+
+## 4g. Changed programs, xdelta and bsdiff files
+
+Some PS3 mods change the game's program itself: they ship a patched `EBOOT.BIN`, or a difference that makes one from
+the disc's (an xdelta file, or a bsdiff file). This PC version runs its own program, translated from the game's at
+setup, so it can't run a changed one. It can make the same changes, though, the way it makes a patch file's
+(section 4c).
+
+- **What setup reads:** `EBOOT.BIN`, `EBOOT.ELF` or `EBOOT.SELF`, or a file ending in `.xdelta`, `.xdelta3`,
+  `.vcdiff`, `.bsdiff`, `.bsdiff4`, `.bsdiff40` or `.bsdiff43`, at the top of the mod's folder or one folder down.
+  One per mod.
+- **How:** the card shows **Fix it**. Pressing it runs setup's `eboot-mods` step on that mod (a few seconds, longer when
+  RPCS3 decrypts; the card says "Reading the mod's program..." meanwhile, and the window stays usable). Setup
+  makes the mod's program (an xdelta is checked against both your disc's `EBOOT.BIN` and the decrypted program
+  setup made, by xdelta's own checksums), compares it with your decrypted program, and writes each changed 4-byte
+  word as a row of `soulbrandt_eboot_patch.yml` at the top of the mod's folder. From then on the mod is a mod with
+  a patch file (section 4c): its card says "Has patches for the game's program", and the rows apply at start.
+- **Which rows apply:** rows in the program's data apply. Rows in its code are kept in a patch of their own, which
+  the runtime leaves out with a log line, as it does any code patch (section 4c).
+- **Rows the port already does:** rows that only change how big one of the game's memory heaps is (a `lis`
+  instruction's number at the places the port sizes the heaps itself) are left out, with a comment line in the
+  file: with mods on, the port gives those heaps more room than such a mod asks for (section 5). One large
+  overhaul's xdelta is all such rows (the DEBUG heap 2 to 8 MB, CORERES 12.25 to 14.25 MB), so it needs nothing
+  more. A patch file left with no rows doesn't make the mod a gameplay mod: on its own it doesn't keep a session
+  out of seamless co-op.
+- **An encrypted program:** setup has the player's RPCS3 decrypt it, the same way the RPCS3 route decrypts the
+  game's own program (`rpcs3 --decrypt`, in setup's own folder; docs/90). Setup ships no keys, and the decrypted
+  copy is deleted once its rows are written. Without an RPCS3 chosen in setup, it is refused by name.
+- **What setup refuses, by name:** an encrypted program with no RPCS3 to decrypt it, a difference made from another
+  version of the game or from an already changed program, a program laid out differently (segments moved or
+  grown), a damaged file, and more than 256 KB of changes. The reason goes in `soulbrandt_eboot_problem.txt` beside
+  it, and the card shows it with **Fix it** still there (some reasons pass, such as RPCS3 being open).
+- **When the mod changes:** the patch file's first lines name the mod's file, its checksum, your program's and the
+  port's heap-size places. A new version of the file makes the card show **Fix it** again. A patch file whose
+  program is gone or changed is not applied.
+- **Mods on:** a mod that is only such a patch file still counts as a mod in use, so the port's sizes for mods
+  (section 5: heaps, video memory, the file loader's heap) apply with it as with any other.
+- **From the command line:** `python -m des_setup eboot-mods [MOD]... [--mods DIR] [--rpcs3 PATH] [--data DIR]` (in
+  `tools/setup`) reads every mod in the mods folder, or the ones named.
+
+Nothing of the game is kept beyond the rows themselves, which are the mod's own changes; setup needs no keys.
 
 ## 4e. Textures bigger than the disc's
 

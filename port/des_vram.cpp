@@ -197,7 +197,8 @@ extern "C" void des_vram_choose(void)
                             *  stand-in textures) */
     des_ui_mods_sound();   /* (before the game opens a file: its banks go first in PS3_VFS_MODS) */
     const char* mods = std::getenv("PS3_VFS_MODS");
-    const bool modded = mods && *mods;
+    const char* on = std::getenv("DES_MODS_ON");   /* (a mod with only patch files, such as a changed program's rows) */
+    const bool modded = (mods && *mods) || (on && *on);
     s_modded = modded;
 
     const char* vram = std::getenv("DES_VRAM_MB");

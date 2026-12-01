@@ -409,9 +409,11 @@ extern "C" void des_memstat_init(void)
     }
     const char* mods = std::getenv("PS3_VFS_MODS");
     if (mods && *mods) ps3_vfs_set_mod_hook(vfs_seen);   /* (with no mods it would never be called) */
+    const char* on = std::getenv("DES_MODS_ON");          /* (also a mod with only patch files: mods.cpp) */
+    const bool modsOn = (mods && *mods) || (on && *on);
     const char* v = std::getenv("DES_MEMSTAT");
     if (!v || (s_level = std::atoi(v)) <= 0) {
-        if (!mods || !*mods) return;
+        if (!modsOn) return;
         set_globals();   /* the meter's quiet reads (mods on) */
         s_meter = true;
         std::thread(run, 0, true).detach();
