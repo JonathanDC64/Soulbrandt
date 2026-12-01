@@ -8,6 +8,7 @@
 // opened when the dialog is first asked for, as SDL opens it: nothing to build against, and every desktop with a
 // portal has it. SDL3's folder dialog (SDL_ShowOpenFolderDialog) works the same way; this one came first.
 // Where there is no portal: zenity, then kdialog, as SDL3 falls back to them.
+// macOS: the system's folder panel through osascript's `choose folder` (dialog_tools).
 #include "folder_picker.hpp"
 #include "path_utf8.hpp"
 
@@ -353,15 +354,37 @@ bool portal_dialog(const std::filesystem::path& start, const std::string& title,
     return asked;
 }
 
-// zenity (GNOME's), then kdialog (KDE's): each prints the folder chosen and exits 0, or exits 1 when closed. False if
-// neither could start.
-bool tool_dialog(const std::filesystem::path& start, const std::string& title, PickedFolder& out) {
+// The programs that show a folder dialog, in the order tried. Each prints the folder chosen and exits 0, or exits 1
+// when closed.
+// macOS: AppleScript's `choose folder` through osascript (in /usr/bin on every Mac), the system's own folder panel.
+// It prints the folder's POSIX path ("/Users/x/Game/"); closed, it prints "User canceled. (-128)" and exits 1. It
+// opens in `start` when that is a folder (an alias needs one that exists), else in the home folder.
+// Elsewhere: zenity (GNOME's), then kdialog (KDE's).
+std::vector<std::pair<std::string, std::vector<std::string>>> dialog_tools(const std::filesystem::path& start,
+                                                                           const std::string& title) {
+#ifdef __APPLE__
+    std::error_code ec;
+    const char* home = std::getenv("HOME");
+    const std::string from = !start.empty() && std::filesystem::is_directory(start, ec) ? start.string()
+                             : home && *home                                          ? std::string(home)
+                                                                                      : std::string("/");
+    return {{"/usr/bin/osascript",
+             {"-e", "on run argv", "-e", "activate", "-e",
+              "set f to choose folder with prompt (item 1 of argv) default location ((POSIX file (item 2 of argv)) as "
+              "alias)",
+              "-e", "return POSIX path of f", "-e", "end run", title, from}}};
+#else
     const std::string from = start.empty() ? std::string(".") : start.string();
-    const std::pair<const char*, std::vector<std::string>> tools[] = {
+    return {
         {"zenity", {"--file-selection", "--directory", "--title=" + title, "--filename=" + from + "/"}},
         {"kdialog", {"--getexistingdirectory", from, "--title", title}},
     };
-    for (const auto& [name, args] : tools) {
+#endif
+}
+
+// The first of dialog_tools that starts. False if none could start.
+bool tool_dialog(const std::filesystem::path& start, const std::string& title, PickedFolder& out) {
+    for (const auto& [name, args] : dialog_tools(start, title)) {
         std::mutex lock;
         std::condition_variable ended;
         bool done = false;
@@ -387,7 +410,9 @@ bool tool_dialog(const std::filesystem::path& start, const std::string& title, P
         std::error_code ec;
         for (auto it = lines.rbegin(); status == 0 && it != lines.rend(); ++it) {
             if (!it->empty() && (*it)[0] == '/' && std::filesystem::is_directory(*it, ec)) {
-                out.folder = *it;
+                std::string folder = *it;
+                if (folder.size() > 1 && folder.back() == '/') folder.pop_back();  // (osascript ends it with one)
+                out.folder = folder;
                 break;
             }
         }
@@ -398,10 +423,18 @@ bool tool_dialog(const std::filesystem::path& start, const std::string& title, P
 
 PickedFolder os_pick(const std::filesystem::path& start, const std::string& title, void*) {
     PickedFolder out;
+#ifdef __APPLE__
+    // (No desktop portal on a Mac: the folder panel through osascript.)
+    if (!tool_dialog(start, title, out)) {
+        out.failed = true;
+        out.why = "osascript could not start";
+    }
+#else
     if (!portal_dialog(start, title, out) && !tool_dialog(start, title, out)) {
         out.failed = true;
         out.why = "no desktop portal, zenity or kdialog";
     }
+#endif
     return out;
 }
 
