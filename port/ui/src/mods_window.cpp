@@ -102,7 +102,7 @@ private:
             else play_sound(m.enabled ? kSoundItemEnable : kSoundItemDisable);
             return true;
         }
-        if (m.why != mods::Problem::NotInPlace) {
+        if (!m.fixable()) {
             play_sound(kSoundWarning);
             return true;
         }
@@ -145,7 +145,7 @@ private:
             if (pending) rml += "<state-note>after a restart</state-note>";
             rml += "</mod-state>";
         } else {
-            const bool fixable = m.why == mods::Problem::NotInPlace;
+            const bool fixable = m.fixable();
             mRoot->SetClass("problem", true);
             mRoot->SetClass("fixable", fixable);
             rml = "<mod-check><icon class=\"" + std::string(fixable ? "warning" : "error") +

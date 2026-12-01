@@ -417,6 +417,13 @@ void find_patches(Mod& m, const fs::path& dir) {
     add_patches(m, std::move(found));
 }
 
+// Where a mod's changed program can be (below its folder, lowercase, '/'): at the top, or one folder down (a
+// download's own folder)
+bool program_place(const std::string& low) {
+    const std::size_t slash = low.find('/');
+    return slash == std::string::npos || low.find('/', slash + 1) == std::string::npos;
+}
+
 // Whether a folder with no game folders has files besides its patch files at the top, notes and leftovers: loose
 // files, which plan() may put in place
 bool loose_files(const fs::path& folder) {
@@ -430,6 +437,7 @@ bool loose_files(const fs::path& folder) {
         const std::string low = lower(rel), name = lower(utf8(it->path().filename()));
         if (junk_file(low, name) || note_file(low)) continue;
         if (low.find('/') == std::string::npos && patch_file(name)) continue;
+        if (program_place(low) && program_file(name)) continue;   // (setup reads it: note_program)
         return true;
     }
     return false;
@@ -444,6 +452,64 @@ void note_patches(Mod& m) {
         std::string rel = utf8(from_utf8(f).lexically_relative(m.folder));
         std::replace(rel.begin(), rel.end(), '\\', '/');
         if (std::find(m.gameplay.begin(), m.gameplay.end(), rel) == m.gameplay.end()) m.gameplay.push_back(rel);
+    }
+}
+
+// The first line of setup's kEbootPatch or kEbootProblem: "# made-from: <file's name> <its SHA-256, 16 digits> ..."
+std::string made_from(const fs::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    std::string line;
+    for (int i = 0; i < 4 && std::getline(f, line); ++i) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("# made-from: ", 0) == 0) return line.substr(13);
+    }
+    return {};
+}
+
+// Whether setup's made-from line is for this file as it is now
+bool made_from_this(const std::string& stamp, const fs::path& file) {
+    const std::string want = utf8(file.filename()) + " " + ui::sha256_file(file).substr(0, 16) + " ";
+    return stamp.rfind(want, 0) == 0;
+}
+
+// A changed program the mod brings (program_file; docs/184 stage 5d): fine once setup has turned it into kEbootPatch
+// (a patch file, found with the others), else Problem::Program, which "Fix it" asks setup to do; or what setup said
+// it couldn't. Over a mod that would otherwise be fine or have no game files: its program comes first.
+void note_program(Mod& m) {
+    if (m.why != Problem::None && m.why != Problem::NoGameFiles && m.why != Problem::NotInPlace) return;
+    std::error_code ec;
+    fs::path found;
+    std::string rel;
+    for (fs::recursive_directory_iterator it(m.folder, fs::directory_options::skip_permission_denied, ec), end;
+         !ec && it != end; it.increment(ec)) {
+        if (it.depth() >= 1) it.disable_recursion_pending();   // (the top, and one folder down)
+        std::error_code e2;
+        if (!it->is_regular_file(e2) || !program_file(utf8(it->path().filename()))) continue;
+        std::string r = utf8(it->path().lexically_relative(m.folder));
+        std::replace(r.begin(), r.end(), '\\', '/');
+        if (found.empty() || r < rel) {
+            found = it->path();
+            rel = r;
+        }
+    }
+    if (found.empty()) return;
+    if (made_from_this(made_from(m.folder / kEbootPatch), found)) return;
+    m.why = Problem::Program;
+    m.loose = false;
+    m.programFile = rel;
+    m.problem = "It changes the game's program (" + rel + "), which this PC version can't use as it is. Select it to "
+                "have setup turn it into changes this version can make.";
+    if (const fs::path why = m.folder / kEbootProblem; made_from_this(made_from(why), found)) {
+        std::ifstream f(why, std::ios::binary);
+        std::string line, text;
+        while (std::getline(f, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (line.rfind("#", 0) == 0 || line.empty()) continue;
+            text += (text.empty() ? "" : " ") + line;
+        }
+        m.programFile.clear();
+        m.problem = "It changes the game's program (" + rel + "), and setup couldn't turn that into changes this "
+                    "version can make: " + (text.empty() ? std::string("it gave no reason.") : text);
     }
 }
 
@@ -468,14 +534,7 @@ void walk(Mod& m) {
             beside.push_back(utf8(it->path()));
             continue;
         }
-        if (top) {
-            if (low == "eboot.bin") {
-                m.why = Problem::Program;
-                m.problem = "It replaces the game's program (EBOOT.BIN). This PC version runs its own program "
-                            "instead, so a mod like this can't work here.";
-                continue;
-            }
-        }
+        if (top && program_file(name)) continue;   // (setup reads it: note_program)
         if (m.files + m.unusedFiles >= kMaxFiles) {
             m.why = Problem::TooManyFiles;
             m.problem = "It has more than 200,000 files, far more than the game itself has.";
@@ -575,7 +634,9 @@ const char* problem_advice(Problem p) {
         return "Select it to move its files into the right folders (inside this mod's folder). Then you can turn it "
                "on.";
     case Problem::Program:
-        return "Nothing to do here. If the mod also comes without an EBOOT.BIN, try that version.";
+        return "Select it: setup compares it with your copy of the game and keeps what it changes as a patch file in "
+               "the mod's folder (a few seconds). If setup can't, the reason shows here; a version of the mod "
+               "without the program may work.";
     case Problem::TooManyFiles: return "Check that this folder holds one mod, not several or a copy of the game.";
     case Problem::Empty: return "Put the mod's files in it, or delete the folder.";
     case Problem::Locked:
@@ -616,6 +677,14 @@ bool gameplay_file(const std::string& relIn) {
 bool patch_file(const std::string& name) {
     const std::string low = lower(name);
     return low == "patch.yml" || (ends_with(low, "_patch.yml") && low.find('/') == std::string::npos);
+}
+
+bool program_file(const std::string& name) {
+    const std::string low = lower(name);
+    if (low == "eboot.bin" || low == "eboot.elf" || low == "eboot.self") return true;
+    for (const char* ext : {".xdelta", ".xdelta3", ".vcdiff", ".bsdiff", ".bsdiff4", ".bsdiff40", ".bsdiff43"})
+        if (ends_with(low, ext)) return true;
+    return false;
 }
 
 bool music_file(const std::string& relIn, std::string* bank, unsigned* entry) {
@@ -717,9 +786,11 @@ Mod read(const fs::path& modFolder) {
             m.loose = false;
         }
         note_patches(m);
+        note_program(m);
         return m;
     }
     walk(m);
+    note_program(m);
     return m;
 }
 

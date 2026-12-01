@@ -29,7 +29,8 @@ enum class Problem {
     TwoCopies,    // the game's folders in two places: usually two versions of the mod in one download
     NoGameFiles,  // none of the game's folders, and its files can't be put in place
     NotInPlace,   // loose files that plan() found a place for: "Put its files in place" fixes it
-    Program,      // an EBOOT.BIN
+    Program,      // a changed program (an EBOOT.BIN, or an xdelta or bsdiff of it) that setup hasn't turned into a
+                  // patch file (program_file); "Fix it" asks setup to (eboot-mods, docs/184 stage 5d)
     TooManyFiles,
     Empty,
     Locked,       // files locked as on the PS3 (NPD .sdat/.edat)
@@ -64,8 +65,14 @@ struct Mod {
     std::vector<Move> moves;            // plan(): where each loose file goes, from the game's own files; place()
                                         // moves them
     bool enabled = false;               // "on" in the order file (or named in a test's DES_MODS)
+    std::string programFile;            // Problem::Program: its changed program or the difference (below its folder,
+                                        // '/'), when setup can still try to read it; empty when setup said why not
 
     bool usable() const { return why == Problem::None; }
+    // "Fix it" does something: loose files to put in place, or a changed program for setup to read
+    bool fixable() const {
+        return why == Problem::NotInPlace || (why == Problem::Program && !programFile.empty());
+    }
 };
 
 // DES_MODS's names, in its order ('|' between them).
@@ -112,6 +119,15 @@ bool gameplay_file(const std::string& rel);
 // A patch file for the program, in RPCS3's format (docs/143 section 4c): "patch.yml", or a name ending in
 // "_patch.yml", at the top of the mod's folder or beside its game folders. True for such a file's name, any case.
 bool patch_file(const std::string& name);
+
+// A changed program a mod brings (docs/184 stage 5d): EBOOT.BIN, EBOOT.ELF or EBOOT.SELF, or a difference of it
+// (.xdelta, .xdelta3, .vcdiff, .bsdiff, .bsdiff4, .bsdiff40, .bsdiff43), at the top of its folder or one folder down.
+// The game can't use it; setup (`eboot-mods`) turns it into kEbootPatch at the top of the mod's folder, whose first
+// lines name the file and its SHA-256's first 16 digits ("# made-from: <name> <sha> <program's sha>"), or into
+// kEbootProblem, the same line then why it couldn't. True for such a file's name, any case.
+bool program_file(const std::string& name);
+constexpr const char* kEbootPatch = "soulbrandt_eboot_patch.yml";
+constexpr const char* kEbootProblem = "soulbrandt_eboot_problem.txt";
 
 // Whether the game could ever open a mod's file (below its root, '/'). The runtime gives the game a mod's file only
 // when the game opens that path, so a file at a path the game never opens changes nothing, whatever it holds. No: a

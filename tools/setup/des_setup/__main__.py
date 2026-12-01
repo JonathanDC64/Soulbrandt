@@ -13,6 +13,7 @@
   python -m des_setup update-check --app VERSION [--data DIR]
   python -m des_setup update-apply --app VERSION --to VERSION --install DIR [--data DIR]
   python -m des_setup update-back --app VERSION --install DIR [--data DIR]
+  python -m des_setup eboot-mods [MOD]... [--mods DIR] [--game DIR] [--data DIR]
 
 Run from tools/setup (or with it on PYTHONPATH; the host runs run_setup.py,
 docs/88). GAME is the folder of the disc dump that holds PS3_GAME. `run` does
@@ -64,8 +65,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import compile as compile_step, fetch, gamefiles, journal, lift
-from . import pipeline, rpcs3, rpcs3_import, rpcs3_library, update
+from . import compile as compile_step, eboot_mods, fetch, gamefiles, journal, lift
+from . import pipeline, protocol, rpcs3, rpcs3_import, rpcs3_library, update
 from .pipeline import stage  # noqa: F401 (the copy step; the tests import it from here)
 
 # The earlier versions' shared folder's name (setup_folder.hpp kFolderName): still the usual folder where it holds a
@@ -393,6 +394,12 @@ def cmd_fetch(a) -> int:
     return 0
 
 
+def _eboot_mods(a) -> int:
+    data = Path(a.data)
+    game = a.game or (pipeline.load_request(data) or {}).get("game")
+    return 1 if eboot_mods.run(a.targets, data, lift.SRC, game, a.mods, emit=protocol.Emitter()) else 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="des_setup", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -496,6 +503,13 @@ def main(argv=None) -> int:
     sp.add_argument("--install", required=True, metavar="DIR", help="the folder the player's zip was unpacked in")
     data_arg(sp)
     sp.set_defaults(fn=update.main_back)
+    sp = sub.add_parser("eboot-mods", help="turn mods' patched programs (EBOOT.BIN, .xdelta, .bsdiff) into patch "
+                        "files (docs/184 stage 5d)")
+    sp.add_argument("targets", nargs="*", metavar="MOD", help="a mod's folder or file (default: every mod in --mods)")
+    sp.add_argument("--mods", default=str(system_base() / ONE_NAME / "mods"), help="the mods folder")
+    sp.add_argument("--game", help="the disc dump that holds PS3_GAME (default: the one setup last used)")
+    data_arg(sp)
+    sp.set_defaults(fn=_eboot_mods)
     a = absolute_paths(p.parse_args(argv))
     if a.cmd == "run":
         _check_run_args(p, a)

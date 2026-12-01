@@ -61,8 +61,9 @@ struct ModsState {
     std::size_t move(std::size_t i, int step);
     // all[i] on or off: whether it changed (not when the mods are fixed). Saves.
     bool toggle(std::size_t i);
-    // all[i]'s loose files put in place (Problem::NotInPlace): "" when done, else why not. The folder is read again
-    // after (lookAgain), and a note over the game says how it went.
+    // all[i]'s loose files put in place (Problem::NotInPlace), or its changed program turned into a patch file by
+    // setup (Problem::Program: `eboot-mods`, a few seconds, waited for): "" when done, else why not. The folder is
+    // read again after (lookAgain), and a note over the game says how it went.
     std::string fix(std::size_t i);
     // plugins[j] selected: the question that allows it (it says what a plugin can do; allowing is the answer that
     // says "I understand"), or the one that stops allowing it. The allowed list changes after the answer.

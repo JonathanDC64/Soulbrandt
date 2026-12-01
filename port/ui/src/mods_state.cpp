@@ -9,12 +9,15 @@
 #include "question.hpp"
 #include "report.hpp"
 #include "settings.hpp"
+#include "setup_engine.hpp"
 #include "sound.hpp"
 #include "ui.hpp"
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 namespace ui {
@@ -227,9 +230,48 @@ bool ModsState::toggle(std::size_t i) {
     return true;
 }
 
+namespace {
+// Setup's `eboot-mods` on one mod's folder (docs/184 stage 5d), waited for: "" when it wrote the patch file, else
+// why not. Setup writes the reason beside the mod's file too (mods::kEbootProblem), which the list then shows.
+std::string read_program(const mods::Mod& m) {
+    setup::Engine engine;
+    if (!engine.start_command({"eboot-mods", mods::utf8(m.folder), "--data", mods::utf8(setup::data_dir())}))
+        return engine.why().empty() ? std::string("setup could not start") : engine.why();
+    setup::Status status;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+    while (!status.finished()) {
+        engine.poll(status);
+        if (status.finished()) break;
+        if (std::chrono::steady_clock::now() > until) {
+            engine.stop();
+            return "setup took more than two minutes";
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    std::fprintf(stderr, "[mods] %s: setup read its changed program: %s%s%s
+", m.name.c_str(), status.result.c_str(),
+                 status.errorText.empty() ? "" : ": ", status.errorText.c_str());
+    if (status.result == "ok") return {};
+    return status.errorText.empty() ? std::string("setup couldn't read it") : status.errorText;
+}
+}  // namespace
+
 std::string ModsState::fix(std::size_t i) {
-    if (i >= all.size() || all[i].why != mods::Problem::NotInPlace) return "it has no files to put in place";
+    if (i >= all.size() || !all[i].fixable()) return "it has no files to put in place";
     const mods::Mod& m = all[i];
+    if (m.why == mods::Problem::Program) {
+        const std::string err = read_program(m);
+        push_toast({
+            .type = err.empty() ? "" : "warning",
+            .title = err.empty() ? "Mod fixed" : "Mod not fixed",
+            .content = err.empty() ? m.name + ": setup kept its program's changes as a patch file. Select it to turn "
+                                     "it on."
+                                   : m.name + ": " + err,
+            .duration = std::chrono::seconds(6),
+        });
+        lookAgain = true;
+        return err;
+    }
     const std::string err = mods::place(m);
     push_toast({
         .type = err.empty() ? "" : "warning",

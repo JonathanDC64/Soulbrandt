@@ -196,7 +196,7 @@ void ModsPage::render() {
                        "\"/><move-down class=\"" + (bottom ? "none" : "") + "\"/></mod-move>";
             rml += "</mod-side>";
         } else {
-            const bool fixable = m.why == mods::Problem::NotInPlace;
+            const bool fixable = m.fixable();
             set_class(row, "problem", true);
             set_class(row, "fixable", fixable);
             rml = "<mod-check><icon class=\"" + std::string(fixable ? "warning" : "error") +
@@ -364,7 +364,7 @@ void ModsPage::confirm() {
         else play_sound(m.enabled ? kSoundItemEnable : kSoundItemDisable);
         return;
     }
-    if (m.why != mods::Problem::NotInPlace) {
+    if (!m.fixable()) {
         play_sound(kSoundWarning);
         return;
     }
@@ -463,7 +463,7 @@ std::vector<prompts::Prompt> ModsPage::prompts(const std::string& backLabel) con
                 out.push_back({Key::Confirm, m.enabled ? "Turn off" : "Turn on"});
                 out.push_back({Key::PrevTab, ""});
                 out.push_back({Key::NextTab, "Move"});
-            } else if (m.why == mods::Problem::NotInPlace) {
+            } else if (m.fixable()) {
                 out.push_back({Key::Confirm, "Fix it"});
             }
         } else if (const int j = focused_plugin(); j >= 0) {
