@@ -13,7 +13,7 @@ add_library(plugin_check_noinit MODULE EXCLUDE_FROM_ALL "${_pt}/probe_plugin.c")
 target_compile_definitions(plugin_check_noinit PRIVATE PROBE_NO_INIT=1)
 set_target_properties(plugin_check_probe plugin_check_noinit plugin_check_game PROPERTIES PREFIX "")
 add_executable(plugin_load_check EXCLUDE_FROM_ALL "${_pt}/plugin_load_check.cpp" "${_pp}/des_plugins.cpp"
-    "${_pp}/ui/src/mods.cpp" "${_pp}/ui/src/sha256.cpp")
+    "${_pp}/ui/src/mods.cpp" "${_pp}/ui/src/sha256.cpp" "${_pt}/stub/mods_merge_stub.cpp")
 target_include_directories(plugin_load_check BEFORE PRIVATE "${_pt}/stub")
 target_include_directories(plugin_load_check PRIVATE "${_pp}" "${_pp}/ui/src")
 target_compile_definitions(plugin_load_check PRIVATE DES_PLUGINS_HOOKS=1 PS3_GAME_SPLIT=1 NOMINMAX _CRT_SECURE_NO_WARNINGS)
