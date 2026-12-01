@@ -38,6 +38,7 @@
  * 512 - n aren't made, to see what a full pool does. */
 #include "ps3emu/ppu_lift.h"
 #include "des_region.h"   /* DES_AT: the running disc's addresses */
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -73,6 +74,7 @@ struct Shadow {
 };
 
 std::mutex s_mtx;                 /* the shadows; never held across a call into the game */
+std::atomic<bool> s_no_room{false};   /* the heap had no room for a shadow: not tried again until a new pool */
 std::vector<Shadow*> s_shadows;   /* (few: one per pool that ever filled) */
 int s_most = 0;                   /* the most lights here in use at once, this run */
 unsigned s_made = 0;              /* lights made here, this run (for the log's pace) */
@@ -169,11 +171,13 @@ Shadow* get(ppu_context* ctx, uint32_t pool)
         if (s) s->pool = pool;   /* (taken now, so no other thread takes it) */
     }
     if (!s) {
+        if (s_no_room.load()) return nullptr;   /* (an adder runs for each light, each frame: no retry, no log flood) */
         ctx->gpr[3] = 16;
         ctx->gpr[4] = kShadowSize;
         ds_memalign(ctx);
         const uint32_t b = uint32_t(ctx->gpr[3]);
         if (!b) {
+            s_no_room = true;
             std::fprintf(stderr, "[lights] no room in the heap for %u more point lights' pool\n", unsigned(kMore));
             return nullptr;
         }
@@ -343,6 +347,7 @@ extern "C" void des_point_lights_hook(ppu_context* ctx, uint32_t addr)
     case 0x005E3DD4u:   /* func_005E3D70, stw r0,0x6414(r27): a new pool (r27) */
     case 0x005E423Cu: { /* func_005E41D8, the same */
         std::lock_guard<std::mutex> lock(s_mtx);
+        s_no_room = false;   /* (a new area: the heap may have room again) */
         if (Shadow* s = find(uint32_t(ctx->gpr[27]))) {   /* (an old pool's, never taken down: its lights are gone) */
             std::memset(s->used, 0, sizeof s->used);
             s->n = 0;
