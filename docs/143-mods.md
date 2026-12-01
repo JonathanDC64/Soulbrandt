@@ -336,6 +336,14 @@ the game's own files in place, or changes the program. That is the server's job:
   loader's heap, video memory and the point lights. An area is a world: it begins when the game opens another
   world's map files. A problem report lists every one of them. Modders can watch it to see a limit coming before a
   player reaches it.
+- **Frame rate follows the draw count.** The game prepares every draw on one CPU thread, so a map's frame rate depends
+  more on how many draws a frame has than on its textures or vertices. The disc's Boletaria (1-1) has about 800 draws
+  a frame: 476 for the scene and 304 for the shadow map. An overhaul's 1-1 with 2,300 scene draws ran at 135 fps where
+  the disc's runs near 300 (on a fast desktop CPU). Its draw params (`param/drawparam/`) also made the shadow map draw
+  almost all of them again (2,331 draws), which took it to 110 fps. Each scene draw costs that thread about 2 µs, a
+  shadow draw about 1 µs. The GPU isn't the limit there: a lower render scale gave the same frame rate. To see a map's
+  count, set the environment variable `RSX_TITLE_STATS=1` before starting the game: the window's title (in a window,
+  not full screen) shows the frame rate and the draws.
 
 ## 4a. Music in an open format
 
