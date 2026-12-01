@@ -1,17 +1,22 @@
-// Written for Demon's Souls. A mod's music in an open format (docs/184 stage 4a, docs/185 8.6): a mod ships
+// Written for Demon's Souls. A mod's music and voices in an open format (docs/184 stage 4a, docs/185 8.6): a mod ships
 // sound/<bank>/<entry>.wav (or .flac, .ogg, .opus), and it plays in place of that entry of sound/<bank>.mowb, the
-// game's ATRAC3plus music.
+// game's ATRAC3plus music. The game's voice lines are mono entries of the same banks. A file may be named by its cue
+// instead of the entry's number (sound/<bank>/v111400100.wav): the cues are named in the bank's companion
+// sound/<bank>.mosb, read from the same place as the .mowb, and a cue gives the entry it plays. Two files for one
+// entry: the first mod's, and within one mod the number's.
 //
 // At each start, for the mods in use (mods.cpp's in_use; the first mod that has a file gives it): each bank with such
 // files is written again with a stand-in for each one, in <data folder>\mod_sound\files-<process id>, first in
 // PS3_VFS_MODS. The bank is the first mod's that has it, else the game update's, else the disc's. A stand-in is the
 // entry's own ATRAC3plus header (its fmt chunk: rate and channels) with the new track's length and loop, an "SBst"
 // chunk naming the file, and a data chunk of zero bytes that is never decoded: the runtime's ATRAC decoder (ps3recomp
-// cellAtrac.c) reads the file instead, at the entry's rate. The data chunk is as long as the track's frames, and never
-// under kStreamMin, because the game sets a loop count only on a track bigger than its first read (100 KB), one it
-// streams in as it plays. The bank's index (its entry 0) gets each stand-in's size.
+// cellAtrac.c) reads the file instead, at the entry's rate. The data chunk is as long as the track's frames; a track
+// that loops has at least kStreamMin, because the game sets a loop count only on a track bigger than its first read
+// (100 KB), one it streams in as it plays. One that doesn't loop (a voice line) has only its frames, as the game's
+// own lines do: a 1 s line is 4 KB, not 512 (751 lines in one bank would be 400 MB written at each start). The bank's
+// index (its entry 0) gets each stand-in's size.
 //
-// The loop: sound/<bank>/<entry>.loop (any case), one line, "none" or "<start> <end>" (the file's own samples, the end
+// The loop: sound/<bank>/<entry>.loop (or <cue>.loop; any case), one line, "none" or "<start> <end>" (the file's own samples, the end
 // included). Without one, a track loops whole when the game's did.
 //
 // The length is read from the file's header: WAV, FLAC, Ogg Vorbis, Opus. The runtime reads a WAV itself (16-, 24- or
@@ -69,7 +74,7 @@ namespace {
 
 constexpr std::uint32_t kFrame = 2048;   // ATRAC3plus samples a frame
 constexpr std::uint32_t kDelay = 0x170;  // its decoder's delay (cellAtrac.c)
-constexpr std::uint32_t kStreamMin = 512 * 1024;   // a stand-in's data chunk at least (see the top)
+constexpr std::uint32_t kStreamMin = 512 * 1024;   // a looping stand-in's data chunk at least (see the top)
 constexpr const char* kMarker = "mod_sound.txt";   // in the folder: it is this code's (see the top)
 
 std::uint32_t be32(const Bytes& b, std::size_t at) {
@@ -370,8 +375,8 @@ Bytes standin(const Bytes& entry, std::uint64_t samples, const Loop& loop, const
     const std::uint32_t frames = (off1 + kDelay + total + kFrame - 1) / kFrame;
     const std::uint32_t align = std::uint32_t(fmt->second[12] | fmt->second[13] << 8);
     if (!align) return {};
-    const std::uint64_t silent = std::max<std::uint64_t>(std::uint64_t(frames) * align,
-                                                         (kStreamMin + align - 1) / align * std::uint64_t(align));
+    const std::uint64_t least = loop.on ? (kStreamMin + align - 1) / align * std::uint64_t(align) : 0;
+    const std::uint64_t silent = std::max<std::uint64_t>(std::uint64_t(frames) * align, least);
     if (silent > 0x7FFFFFFFull) return {};
     Bytes body;
     add_tag(body, "WAVE");
@@ -531,6 +536,50 @@ fs::path folder() {
     return data.empty() ? fs::path() : data / "mod_sound";
 }
 
+bool cue_entries(const Bytes& mosb, std::map<std::string, unsigned>& out) {
+    out.clear();
+    const std::uint64_t size = mosb.size();
+    if (size < 0x60 || std::memcmp(mosb.data(), "MOSB", 4)) return false;
+    const std::uint32_t count = be32(mosb, 0x0C);
+    if (count > 100000) return false;
+    std::uint64_t t[12];
+    for (int i = 0; i < 12; i++) {
+        t[i] = be32(mosb, 0x30 + 4 * std::size_t(i));
+        if (t[i] > size) return false;
+    }
+    if (t[1] + 0x1C * std::uint64_t(count) > size) return false;
+    // A read at an offset; ok goes false when it passes the end
+    bool ok = true;
+    auto u32 = [&](std::uint64_t at) -> std::uint64_t {
+        if (at + 4 > size) return ok = false, 0;
+        return be32(mosb, std::size_t(at));
+    };
+    auto u16 = [&](std::uint64_t at) -> std::uint64_t {
+        if (at + 2 > size) return ok = false, 0;
+        return std::uint64_t(mosb[std::size_t(at)]) << 8 | mosb[std::size_t(at) + 1];
+    };
+    std::map<std::string, unsigned> found;
+    for (std::uint32_t i = 0; i < count; i++) {
+        ok = true;
+        const std::uint64_t row = t[1] + 0x1C * std::uint64_t(i);
+        const std::uint64_t nameAt = t[11] + u32(row);
+        const std::uint64_t sound = u16(t[9] + u32(row + 0x18));
+        const std::uint64_t soundRow = t[0] + 0x14 * sound;
+        const std::uint64_t t3 = t[3] + u32(soundRow + 0x10);
+        const std::uint64_t t4 = t[4] + u32(t3 + 8);
+        const std::uint64_t t5 = t[5] + u32(t4 + 0x14);
+        const std::uint64_t wave = u16(t5 + 4);
+        if (!ok || nameAt >= size) continue;   // (a cue whose chain goes past the file: not one to name)
+        std::string name;
+        std::uint64_t at = nameAt;
+        for (; at < size && mosb[std::size_t(at)]; at++) name += char(mosb[std::size_t(at)]);
+        if (at >= size || name.empty()) continue;   // (a name with no end)
+        found.emplace(lower(name), unsigned(wave + 1));
+    }
+    out = std::move(found);
+    return true;
+}
+
 std::size_t make_bank(const fs::path& bankFile, const std::map<unsigned, std::pair<fs::path, std::string>>& tracks,
                       const fs::path& out, std::vector<std::string>& lines) {
     Bytes raw;
@@ -560,17 +609,19 @@ std::size_t make_bank(const fs::path& bankFile, const std::map<unsigned, std::pa
             continue;
         }
         const std::uint32_t rate = le32(fmt->second.data() + 4);
+        const std::string voice = fmt->second.size() >= 4 && le16(fmt->second.data() + 2) == 1 ? "voice: " : "";
         std::uint64_t srcSamples = 0;
         std::uint32_t srcRate = 0;
         std::string kind, why;
         if (!sound_length(path, srcSamples, srcRate, kind, why) || !rate || !srcRate) {
-            lines.push_back(name + ": " + (why.empty() ? "not a WAV, FLAC, Ogg Vorbis or Opus file this reads" : why) +
+            lines.push_back(voice + name + ": " +
+                            (why.empty() ? "not a WAV, FLAC, Ogg Vorbis or Opus file this reads" : why) +
                             "; the game's track plays");
             continue;
         }
         if (kind != "WAV" && !ps3_ffmpeg_readers()) {
-            lines.push_back(name + ": " + kind + " plays through FFmpeg's readers (libavformat and libswresample "
-                            "beside the game), which aren't there; the game's track plays");
+            lines.push_back(voice + name + ": " + kind + " plays through FFmpeg's readers (libavformat and "
+                            "libswresample beside the game), which aren't there; the game's track plays");
             continue;
         }
         const std::uint64_t length = srcSamples * rate / srcRate;
@@ -582,15 +633,15 @@ std::size_t make_bank(const fs::path& bankFile, const std::map<unsigned, std::pa
         }
         const Bytes s = standin(bank.files[entry], length, loop, "/dev_bdvd/PS3_GAME/USRDIR/" + rel);
         if (s.empty()) {
-            lines.push_back(name + ": entry " + std::to_string(entry) + " isn't an ATRAC3plus track");
+            lines.push_back(voice + name + ": entry " + std::to_string(entry) + " isn't an ATRAC3plus track");
             continue;
         }
         bank.files[entry] = s;
         put_be32(index, at, std::uint32_t(s.size()));
         made++;
         char d[200];
-        std::snprintf(d, sizeof d, "%s, %s, %.1f s%s", name.c_str(), kind.c_str(), double(srcSamples) / srcRate,
-                      loop.on ? ", loops" : "");
+        std::snprintf(d, sizeof d, "%s%s, %s, %.1f s%s", voice.c_str(), name.c_str(), kind.c_str(),
+                      double(srcSamples) / srcRate, loop.on ? ", loops" : "");
         lines.push_back(d);
     }
     if (made && !write_file(out, bank_write(bank))) {
@@ -616,10 +667,28 @@ void run() {
     const fs::path usr = disc_usrdir();
     if (usr.empty()) return;
 
-    // The tracks by bank ("ds_bgm_m01" -> entry -> (file, its path below USRDIR)), the first mod's
-    std::map<std::string, std::map<unsigned, std::pair<fs::path, std::string>>> banks;
-    std::set<std::string> seen;
+    // The bank the game would open, or its .mosb: the first mod's, else the update's (its USRDIR), else the disc's
+    const char* update = std::getenv("PS3_VFS_UPDATE");
+    auto source = [&](const std::string& rel) {
+        for (const ui::mods::Mod& m : mods)
+            if (!m.root.empty() && fs::is_regular_file(m.root / from_utf8(rel), ec)) return m.root / from_utf8(rel);
+        if (update && *update && fs::is_regular_file(from_utf8(update) / "USRDIR" / from_utf8(rel), ec))
+            return from_utf8(update) / "USRDIR" / from_utf8(rel);
+        return usr / from_utf8(rel);
+    };
+
+    // The files by bank ("ds_bgm_m01"), in the mods' order: the file, its path below USRDIR, its entry (0 for one
+    // named by a cue) or its cue, and its mod's place in the list
+    struct Found {
+        fs::path path;
+        std::string rel, cue;
+        unsigned entry = 0;
+        std::size_t mod = 0;
+    };
+    std::map<std::string, std::vector<Found>> banks;
+    std::size_t place = 0;
     for (const ui::mods::Mod& m : mods) {
+        place++;
         if (m.root.empty()) continue;
         const fs::path sound = m.root / "sound";
         if (!fs::is_directory(sound, ec)) continue;
@@ -627,11 +696,10 @@ void run() {
              it.increment(ec)) {
             if (!it->is_regular_file(ec)) continue;
             const std::string rel = utf8(fs::relative(it->path(), m.root, ec));
-            std::string bank;
+            std::string bank, cue;
             unsigned entry = 0;
-            if (!ui::mods::music_file(rel, &bank, &entry) || ends_with(lower(rel), ".loop")) continue;
-            if (!seen.insert(bank + "/" + std::to_string(entry)).second) continue;
-            banks[bank][entry] = {it->path(), rel};
+            if (!ui::mods::music_file(rel, &bank, &entry, &cue) || ends_with(lower(rel), ".loop")) continue;
+            banks[bank].push_back({it->path(), rel, cue, entry, place});
         }
     }
     const bool ours = own_folder(dir, given, !banks.empty());
@@ -639,19 +707,50 @@ void run() {
     std::set<std::string> keep;   // (bank files' names in mine/sound)
     std::size_t tracks = 0;
     std::vector<std::string> lines;
-    const char* update = std::getenv("PS3_VFS_UPDATE");
-    for (const auto& [bank, entries] : banks) {
-        // The bank the game would open: the first mod's, else the update's (its USRDIR), else the disc's
-        const std::string rel = "sound/" + bank + ".mowb";
-        fs::path src;
-        for (const ui::mods::Mod& m : mods)
-            if (!m.root.empty() && fs::is_regular_file(m.root / from_utf8(rel), ec)) {
-                src = m.root / from_utf8(rel);
-                break;
+    for (const auto& [bank, files] : banks) {
+        // A cue's entry is the .mosb's say
+        std::map<std::string, unsigned> cues;
+        const bool named = std::any_of(files.begin(), files.end(), [](const Found& f) { return !f.cue.empty(); });
+        bool cuesRead = false;
+        if (named) {
+            Bytes mosb;
+            cuesRead = read_file(source("sound/" + bank + ".mosb"), mosb, std::size_t(1) << 26) &&
+                       cue_entries(mosb, cues);
+            if (!cuesRead)
+                lines.push_back("sound/" + bank + ".mosb: not a cue file this reads; the files named by a cue are "
+                                "skipped");
+        }
+        // The file for each entry: the first mod's, and in one mod the number's, else the first found
+        std::map<unsigned, const Found*> won;
+        for (const Found& f : files) {
+            unsigned entry = f.entry;
+            if (!f.cue.empty()) {
+                if (!cuesRead) continue;
+                const auto c = cues.find(f.cue);
+                if (c == cues.end()) {
+                    lines.push_back("sound/" + bank + "/" + f.cue + ": the bank has no cue " + f.cue);
+                    continue;
+                }
+                entry = c->second;
             }
-        if (src.empty() && update && *update && fs::is_regular_file(from_utf8(update) / "USRDIR" / from_utf8(rel), ec))
-            src = from_utf8(update) / "USRDIR" / from_utf8(rel);
-        if (src.empty()) src = usr / from_utf8(rel);
+            const auto at = won.find(entry);
+            if (at != won.end()) {
+                const Found& was = *at->second;
+                if (f.mod > was.mod) continue;
+                if (f.mod == was.mod) {
+                    const bool number = f.cue.empty() && !was.cue.empty();
+                    lines.push_back((number ? f.rel : was.rel) + " is used for entry " + std::to_string(entry) +
+                                    ", not " + (number ? was.rel : f.rel));
+                    if (!number) continue;
+                }
+            }
+            won[entry] = &f;
+        }
+        std::map<unsigned, std::pair<fs::path, std::string>> entries;
+        for (const auto& [entry, f] : won) entries[entry] = {f->path, f->rel};
+        if (entries.empty()) continue;
+        const std::string rel = "sound/" + bank + ".mowb";
+        const fs::path src = source(rel);
         if (!fs::is_regular_file(src, ec)) {
             lines.push_back(rel + ": the game has no such bank");
             continue;
@@ -662,7 +761,10 @@ void run() {
         }
     }
     prune(dir, mine, keep);
-    for (const std::string& l : lines) std::fprintf(stderr, "[mods] music: %s\n", l.c_str());
+    for (const std::string& l : lines) {   // (make_bank starts a voice's line with "voice: ")
+        const bool voice = l.compare(0, 7, "voice: ") == 0;
+        std::fprintf(stderr, "[mods] %s: %s\n", voice ? "voice" : "music", l.c_str() + (voice ? 7 : 0));
+    }
     if (!tracks) return;
     const char* given2 = std::getenv("PS3_VFS_MODS");
     const std::string list = utf8(mine) + (given2 && *given2 ? std::string("|") + given2 : std::string());
