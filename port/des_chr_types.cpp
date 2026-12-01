@@ -121,10 +121,11 @@ struct Regs {
     }
 };
 
-/* (s_mtx held) A manager the slots here don't belong to: they start empty for it. */
-void own(uint32_t mgr)
+/* (s_mtx held) A manager the slots here don't belong to, or a new one (`fresh`, maybe at the old one's address):
+ * they start empty for it. */
+void own(uint32_t mgr, bool fresh = false)
 {
-    if (s_owner == mgr) return;
+    if (s_owner == mgr && !fresh) return;
     int n = 0;
     for (uint32_t& t : s_x) {
         n += t != 0;
@@ -211,8 +212,7 @@ extern "C" void des_chr_types_hook(ppu_context* ctx, uint32_t addr)
     }
     case 0x002BE430u: { /* func_002BE3A0, bdnz: the new manager's 64 slots are empty (r31 the manager) */
         std::lock_guard<std::mutex> lock(s_mtx);
-        s_owner = 0;
-        own(uint32_t(ctx->gpr[31]));
+        own(uint32_t(ctx->gpr[31]), true);
         break;
     }
     default:
