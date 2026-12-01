@@ -66,10 +66,10 @@ struct Mod {
                                         // moves them
     bool enabled = false;               // "on" in the order file (or named in a test's DES_MODS)
     std::string programFile;            // Problem::Program: its changed program or the difference (below its folder,
-                                        // '/'), when setup can still try to read it; empty when setup said why not
+                                        // '/'); setup can try again, also after it refused (problem says why)
 
     bool usable() const { return why == Problem::None; }
-    // "Fix it" does something: loose files to put in place, or a changed program for setup to read
+    // "Fix it" does something: loose files to put in place, or a changed program for setup to read (again)
     bool fixable() const {
         return why == Problem::NotInPlace || (why == Problem::Program && !programFile.empty());
     }

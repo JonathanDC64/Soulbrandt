@@ -196,13 +196,14 @@ void ModsPage::render() {
                        "\"/><move-down class=\"" + (bottom ? "none" : "") + "\"/></mod-move>";
             rml += "</mod-side>";
         } else {
-            const bool fixable = m.fixable();
+            const bool fixable = m.fixable(), busy = mState.reading(m.name);
             set_class(row, "problem", true);
             set_class(row, "fixable", fixable);
             rml = "<mod-check><icon class=\"" + std::string(fixable ? "warning" : "error") +
                   "\"/></mod-check><mod-text><mod-name>" + escape(m.name) + "</mod-name><mod-line>" +
-                  escape(m.problem) + "</mod-line></mod-text><mod-side><state-word>" +
-                  (fixable ? std::string("Fix it") : escape(mods::problem_label(m.why))) +
+                  escape(busy ? std::string("Reading the mod's program...") : m.problem) +
+                  "</mod-line></mod-text><mod-side><state-word>" +
+                  (busy ? std::string("Reading") : fixable ? std::string("Fix it") : escape(mods::problem_label(m.why))) +
                   "</state-word></mod-side>";
         }
         row->SetInnerRML(rml);
@@ -269,6 +270,7 @@ void ModsPage::render_summary() {
 }
 
 void ModsPage::update() {
+    mState.update_program();
     if (mState.lookAgain || mState.consent_changed()) {  // (read again here, not inside the press or the answer)
         mState.lookAgain = false;
         mState.load();

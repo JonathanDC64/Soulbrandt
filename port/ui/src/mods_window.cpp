@@ -145,14 +145,16 @@ private:
             if (pending) rml += "<state-note>after a restart</state-note>";
             rml += "</mod-state>";
         } else {
-            const bool fixable = m.fixable();
+            const bool fixable = m.fixable(), busy = mState->reading(m.name);
             mRoot->SetClass("problem", true);
             mRoot->SetClass("fixable", fixable);
             rml = "<mod-check><icon class=\"" + std::string(fixable ? "warning" : "error") +
                   "\"/></mod-check><mod-text><mod-name>" + escape(m.name) + "</mod-name><mod-line>" +
-                  escape(m.problem) + "</mod-line><mod-line class=\"todo\">" + escape(mods::problem_advice(m.why)) +
+                  escape(busy ? std::string("Reading the mod's program...") : m.problem) +
+                  "</mod-line><mod-line class=\"todo\">" + escape(mods::problem_advice(m.why)) +
                   "</mod-line></mod-text><mod-state><state-word>" +
-                  (fixable ? Rml::String("Fix it") : escape(mods::problem_label(m.why))) + "</state-word></mod-state>";
+                  (busy ? Rml::String("Reading") : fixable ? Rml::String("Fix it") : escape(mods::problem_label(m.why))) +
+                  "</state-word></mod-state>";
         }
         mRoot->SetInnerRML(rml);
     }
@@ -325,6 +327,7 @@ void ModsWindow::render_summary() {
 }
 
 void ModsWindow::update() {
+    mState->update_program();
     if (mState->lookAgain || mState->consent_changed()) {  // (read again here, not inside the press or the answer)
         mState->lookAgain = false;
         mState->load();

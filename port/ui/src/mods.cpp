@@ -398,11 +398,83 @@ bool unused_file(const std::string& low) {
     return !game_opens(low);
 }
 
-// Patch files into m.patches, sorted (a folder's listing has no set order on Linux), each once
+// The mod's changed program (program_file), at the top of its folder or one folder down: the first by its path below
+// the folder ('/'), which *rel gets. Empty when it has none.
+fs::path find_program(const Mod& m, std::string* rel) {
+    std::error_code ec;
+    fs::path found;
+    std::string best;
+    for (fs::recursive_directory_iterator it(m.folder, fs::directory_options::skip_permission_denied, ec), end;
+         !ec && it != end; it.increment(ec)) {
+        if (it.depth() >= 1) it.disable_recursion_pending();   // (the top, and one folder down)
+        std::error_code e2;
+        if (!it->is_regular_file(e2) || !program_file(utf8(it->path().filename()))) continue;
+        std::string r = utf8(it->path().lexically_relative(m.folder));
+        std::replace(r.begin(), r.end(), '\\', '/');
+        if (found.empty() || r < best) {
+            found = it->path();
+            best = r;
+        }
+    }
+    if (rel) *rel = best;
+    return found;
+}
+
+// The first line of setup's kEbootPatch or kEbootProblem: "# made-from: <file's name> <its SHA-256, 16 digits> ..."
+std::string made_from(const fs::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    std::string line;
+    for (int i = 0; i < 4 && std::getline(f, line); ++i) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("# made-from: ", 0) == 0) return line.substr(13);
+    }
+    return {};
+}
+
+// Whether setup's made-from line is for this file as it is now
+bool made_from_this(const std::string& stamp, const fs::path& file) {
+    // (a program can be 20 MB and the list is read again at every refresh: its sum is kept while the file is as it was)
+    struct Seen {
+        std::uintmax_t size = 0;
+        fs::file_time_type time;
+        std::string sum;
+    };
+    static std::map<fs::path, Seen> sSums;
+    static std::mutex sSumsLock;
+    std::error_code ec;
+    const std::uintmax_t size = fs::file_size(file, ec);
+    const fs::file_time_type time = ec ? fs::file_time_type() : fs::last_write_time(file, ec);
+    std::string sum;
+    {
+        std::lock_guard<std::mutex> lock(sSumsLock);
+        const auto it = sSums.find(file);
+        if (!ec && it != sSums.end() && it->second.size == size && it->second.time == time) sum = it->second.sum;
+    }
+    if (sum.empty()) {
+        sum = ui::sha256_file(file).substr(0, 16);
+        if (!ec && !sum.empty()) {
+            std::lock_guard<std::mutex> lock(sSumsLock);
+            sSums[file] = {size, time, sum};
+        }
+    }
+    return stamp.rfind(utf8(file.filename()) + " " + sum + " ", 0) == 0;
+}
+
+// Whether the mod's kEbootPatch is for the program it has now. One that isn't (the program was deleted or changed
+// since) is a leftover: not one of the mod's patch files.
+bool eboot_patch_current(const Mod& m) {
+    const fs::path found = find_program(m, nullptr);
+    return !found.empty() && made_from_this(made_from(m.folder / kEbootPatch), found);
+}
+
+// Patch files into m.patches, sorted (a folder's listing has no set order on Linux), each once. Setup's kEbootPatch
+// only while it is for the program the mod still has: a leftover is not applied.
 void add_patches(Mod& m, std::vector<std::string> found) {
     std::sort(found.begin(), found.end());
-    for (const std::string& f : found)
+    for (const std::string& f : found) {
+        if (lower(utf8(from_utf8(f).filename())) == kEbootPatch && !eboot_patch_current(m)) continue;
         if (std::find(m.patches.begin(), m.patches.end(), f) == m.patches.end()) m.patches.push_back(f);
+    }
 }
 
 // The patch files at the top of dir, into m.patches
@@ -455,43 +527,13 @@ void note_patches(Mod& m) {
     }
 }
 
-// The first line of setup's kEbootPatch or kEbootProblem: "# made-from: <file's name> <its SHA-256, 16 digits> ..."
-std::string made_from(const fs::path& p) {
-    std::ifstream f(p, std::ios::binary);
-    std::string line;
-    for (int i = 0; i < 4 && std::getline(f, line); ++i) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.rfind("# made-from: ", 0) == 0) return line.substr(13);
-    }
-    return {};
-}
-
-// Whether setup's made-from line is for this file as it is now
-bool made_from_this(const std::string& stamp, const fs::path& file) {
-    const std::string want = utf8(file.filename()) + " " + ui::sha256_file(file).substr(0, 16) + " ";
-    return stamp.rfind(want, 0) == 0;
-}
-
 // A changed program the mod brings (program_file; docs/184 stage 5d): fine once setup has turned it into kEbootPatch
 // (a patch file, found with the others), else Problem::Program, which "Fix it" asks setup to do; or what setup said
 // it couldn't. Over a mod that would otherwise be fine or have no game files: its program comes first.
 void note_program(Mod& m) {
     if (m.why != Problem::None && m.why != Problem::NoGameFiles && m.why != Problem::NotInPlace) return;
-    std::error_code ec;
-    fs::path found;
     std::string rel;
-    for (fs::recursive_directory_iterator it(m.folder, fs::directory_options::skip_permission_denied, ec), end;
-         !ec && it != end; it.increment(ec)) {
-        if (it.depth() >= 1) it.disable_recursion_pending();   // (the top, and one folder down)
-        std::error_code e2;
-        if (!it->is_regular_file(e2) || !program_file(utf8(it->path().filename()))) continue;
-        std::string r = utf8(it->path().lexically_relative(m.folder));
-        std::replace(r.begin(), r.end(), '\\', '/');
-        if (found.empty() || r < rel) {
-            found = it->path();
-            rel = r;
-        }
-    }
+    const fs::path found = find_program(m, &rel);
     if (found.empty()) return;
     if (made_from_this(made_from(m.folder / kEbootPatch), found)) return;
     m.why = Problem::Program;
@@ -499,6 +541,7 @@ void note_program(Mod& m) {
     m.programFile = rel;
     m.problem = "It changes the game's program (" + rel + "), which this PC version can't use as it is. Select it to "
                 "have setup turn it into changes this version can make.";
+    // (a refusal can be temporary, such as RPCS3 being open: programFile stays, so Fix it asks setup again)
     if (const fs::path why = m.folder / kEbootProblem; made_from_this(made_from(why), found)) {
         std::ifstream f(why, std::ios::binary);
         std::string line, text;
@@ -507,9 +550,10 @@ void note_program(Mod& m) {
             if (line.rfind("#", 0) == 0 || line.empty()) continue;
             text += (text.empty() ? "" : " ") + line;
         }
-        m.programFile.clear();
+        if (!text.empty() && std::strchr(".!?", text.back()) == nullptr) text += ".";
         m.problem = "It changes the game's program (" + rel + "), and setup couldn't turn that into changes this "
-                    "version can make: " + (text.empty() ? std::string("it gave no reason.") : text);
+                    "version can make: " + (text.empty() ? std::string("it gave no reason.") : text) +
+                    " Select it to try again.";
     }
 }
 

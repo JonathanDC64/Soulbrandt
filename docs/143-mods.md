@@ -409,7 +409,8 @@ setup, so it can't run a changed one. It can make the same changes, though, the 
 - **What setup reads:** `EBOOT.BIN`, `EBOOT.ELF` or `EBOOT.SELF`, or a file ending in `.xdelta`, `.xdelta3`,
   `.vcdiff`, `.bsdiff`, `.bsdiff4`, `.bsdiff40` or `.bsdiff43`, at the top of the mod's folder or one folder down.
   One per mod.
-- **How:** the card shows **Fix it**. Pressing it runs setup's `eboot-mods` step on that mod, in a few seconds. Setup
+- **How:** the card shows **Fix it**. Pressing it runs setup's `eboot-mods` step on that mod (a few seconds, longer when
+  RPCS3 decrypts; the card says "Reading the mod's program..." meanwhile, and the window stays usable). Setup
   makes the mod's program (an xdelta is checked against both your disc's `EBOOT.BIN` and the decrypted program
   setup made, by xdelta's own checksums), compares it with your decrypted program, and writes each changed 4-byte
   word as a row of `soulbrandt_eboot_patch.yml` at the top of the mod's folder. From then on the mod is a mod with
@@ -425,10 +426,14 @@ setup, so it can't run a changed one. It can make the same changes, though, the 
   game's own program (`rpcs3 --decrypt`, in setup's own folder; docs/90). Setup ships no keys, and the decrypted
   copy is deleted once its rows are written. Without an RPCS3 chosen in setup, it is refused by name.
 - **What setup refuses, by name:** an encrypted program with no RPCS3 to decrypt it, a difference made from another
-  version of the game or from an already changed program, a program laid out differently (segments moved or grown), and more than 256 KB of changes. The reason goes in
-  `soulbrandt_eboot_problem.txt` beside it, and the card shows it.
-- **When the mod changes:** the patch file's first lines name the mod's file and its checksum. A new version of the
-  file makes the card show **Fix it** again.
+  version of the game or from an already changed program, a program laid out differently (segments moved or
+  grown), a damaged file, and more than 256 KB of changes. The reason goes in `soulbrandt_eboot_problem.txt` beside
+  it, and the card shows it with **Fix it** still there (some reasons pass, such as RPCS3 being open).
+- **When the mod changes:** the patch file's first lines name the mod's file, its checksum, your program's and the
+  port's heap-size places. A new version of the file makes the card show **Fix it** again. A patch file whose
+  program is gone or changed is not applied.
+- **Mods on:** a mod that is only such a patch file still counts as a mod in use, so the port's sizes for mods
+  (section 5: heaps, video memory, the file loader's heap) apply with it as with any other.
 - **From the command line:** `python -m des_setup eboot-mods [MOD]... [--mods DIR] [--rpcs3 PATH] [--data DIR]` (in
   `tools/setup`) reads every mod in the mods folder, or the ones named.
 
