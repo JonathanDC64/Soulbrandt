@@ -103,6 +103,30 @@ class Cave(unittest.TestCase):
     def test_no_function_list(self):
         self.assertEqual(pb.cave(patch([(0x1010, be32(0x48001000))]), []), "")
 
+    def test_data_that_looks_like_a_branch(self):
+        # a table value 0x48001000 written outside the code ranges is data, not a branch
+        code = [(0x1000, 0x3000)]
+        self.assertEqual(pb.cave(patch([(0x8010, be32(0x48001000))]), self.FUNCS, code), "")
+        self.assertIn("code cave", pb.cave(patch([(0x1010, be32(0x48001000))]), self.FUNCS, code))
+
+
+class BaseModule(unittest.TestCase):
+    """_base_module(): ready.txt's sum, else the module file's own."""
+
+    def test_sum_or_file(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "setup").mkdir()
+            (d / "game").mkdir()
+            (d / "game" / "m.dll").write_bytes(b"module")
+            (d / "setup" / "ready.txt").write_text("module=game/m.dll\n", encoding="utf-8")
+            self.assertEqual(pb._base_module(d), hashlib.sha256(b"module").hexdigest())
+            (d / "setup" / "ready.txt").write_text("module=game/m.dll\nmodule_sha256=abc\n", encoding="utf-8")
+            self.assertEqual(pb._base_module(d), "abc")
+            (d / "setup" / "ready.txt").write_text("module=game/none.dll\n", encoding="utf-8")
+            self.assertEqual(pb._base_module(d), "")
+
 
 class Answer(unittest.TestCase):
     """check_lines(): what the launcher reads (port/ui/src/program_mods.cpp)."""

@@ -181,6 +181,9 @@ void apply(const std::filesystem::path& dataDir, const std::optional<std::string
 
 // This session's mods, as apply found them, in their order.
 const std::vector<Mod>& in_use();
+// Marks this session's mods whose patches change the program (Mod::program), from the check that has just run
+// (program_mods::last()): apply runs before it. At start only, before anything draws.
+void note_program_changes();
 // A gameplay mod is in use, or PS3_PATCHES was set by hand (its patches can change anything): this session stays
 // offline.
 bool gameplay_in_use();

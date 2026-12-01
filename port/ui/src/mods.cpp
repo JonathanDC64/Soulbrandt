@@ -1185,6 +1185,11 @@ const std::vector<Mod>& in_use() {
     return sInUse;
 }
 
+void note_program_changes() {
+    for (Mod& m : sInUse)
+        for (const std::string& f : m.patches) m.program = m.program || program_mods::changes_program(f);
+}
+
 bool gameplay_in_use() {
     return sGameplay;
 }

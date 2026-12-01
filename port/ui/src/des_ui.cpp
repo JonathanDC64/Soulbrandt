@@ -1613,12 +1613,30 @@ bool program_mods_at_launch() {
     }
     if (files.empty()) return false;
     const ui::program_mods::Result r = ui::program_mods::check(ui::setup::data_dir(), files);
+    ui::mods::note_program_changes();
     if (!r.error.empty() || r.code == 0) return false;
     if (r.built) {
-        ps3_setenv("PS3_GAME_MODULE", ui::path_utf8(r.module).c_str());
-        ps3_setenv("PS3_PATCHES_BUILT", ui::path_utf8(r.list).c_str());
+        // The runtime opens both with getenv + fopen (game_host.c, ppu_patch.cpp): the system code page, as the
+        // module's own path below (launch.module.string()). A path that page can't hold starts without them.
+        std::string module, list;
+        try {
+            module = r.module.string();
+            list = r.list.string();
+        } catch (const std::exception&) {
+            std::fprintf(stderr, "[mods] set %s is built, but its path (%s) can't be given to the game: it starts "
+                                 "without the mods' program changes\n", r.set.c_str(), ui::path_utf8(r.module).c_str());
+            return false;
+        }
+        ps3_setenv("PS3_GAME_MODULE", module.c_str());
+        ps3_setenv("PS3_PATCHES_BUILT", list.c_str());
         std::fprintf(stderr, "[mods] the game is built with the mods' program changes (set %s): %s\n", r.set.c_str(),
                      ui::path_utf8(r.module).c_str());
+        return false;
+    }
+    // (a run nobody watches, a test's or a script's: no build window that waits for a click)
+    if (ui::settings::unattended_run()) {
+        std::fprintf(stderr, "[mods] set %s is not built, and this run is unattended: the game starts without the "
+                             "mods' program changes\n", r.set.c_str());
         return false;
     }
     // (the build just ran for this set, and its module is still not there: no second build, the game starts as it was)

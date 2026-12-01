@@ -171,7 +171,8 @@ class Reader(unittest.TestCase):
         self.assertIn("not read: line 1: no anchor named nothing", out[0].why)
 
     def test_nothing_for_the_program(self):
-        text = "Version: 1.2\nPPU-1111111111111111111111111111111111111111:\n  X:\n    Patch:\n      - [ be32, 0x20000, 1 ]\n"
+        text = ("Version: 1.2\nPPU-1111111111111111111111111111111111111111:\n  X:\n    Patch:\n"
+                "      - [ be32, 0x20000, 1 ]\n")
         self.assertEqual(run(text)[0], [])
 
 
@@ -323,7 +324,8 @@ class PatchedCopy(unittest.TestCase):
 
     def test_write_past_the_file_bytes_is_left_out(self):
         patches = pm.pick([("t.yml", with_key(
-            "Version: 1.2\nKEY:\n  Bss:\n    G\n    Patch:\n      - [ be32, 0x20010, 1 ]\n      - [ be32, 0x20180, 7 ]\n"
+            "Version: 1.2\nKEY:\n  Bss:\n    G\n    Patch:\n      - [ be32, 0x20010, 1 ]\n"
+            "      - [ be32, 0x20180, 7 ]\n"
             "  Edge:\n    G\n    Patch:\n      - [ be32, 0x200FE, 7 ]\n"
             "  Fine:\n    G\n    Patch:\n      - [ be32, 0x20020, 7 ]\n"))], PROG, TITLE, VER)
         self.assertEqual(fine(patches), ["Bss", "Edge", "Fine"])   # (fine until written)
@@ -379,8 +381,8 @@ class Picking(unittest.TestCase):
         patches, m = run(with_key(self.PICKS), title="", ver="")
         self.assertEqual(fine(patches), ["Every game"])
         self.assertEqual((rd32(m, 0x20068), rd32(m, 0x20060)), (5, 0x60616263))
-        self.assertIn("this is a game whose title ID isn't known", {p.name: p.why for p in patches}["This game"].replace(
-            "it is for ABCD12345 01.00, and ", ""))
+        why = {p.name: p.why for p in patches}["This game"]
+        self.assertIn("this is a game whose title ID isn't known", why.replace("it is for ABCD12345 01.00, and ", ""))
 
     def test_loads_anchors_configurable_values_and_the_title_key(self):
         patches, m = run(with_key(
@@ -470,7 +472,8 @@ class Picking(unittest.TestCase):
         self.assertEqual(rd32(m, 0x200A0), 0xA0A1A2A3)
 
     def test_non_ascii_names(self):
-        patches, _ = run(with_key("Version: 1.2\nKEY:\n  Größe \"é\":\n    G\n    Patch:\n      - [ be32, 0x20050, 1 ]\n"))
+        patches, _ = run(with_key("Version: 1.2\nKEY:\n  Größe \"é\":\n    G\n    Patch:\n"
+                                  "      - [ be32, 0x20050, 1 ]\n"))
         self.assertEqual(patches[0].name, "Größe \"é\"")
 
     def test_two_files_in_order(self):

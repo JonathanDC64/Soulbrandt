@@ -347,9 +347,9 @@ void with_mods_warning(void (*then)()) {
         then();
         return;
     }
-    // Mods whose patches change the program's code (docs/184 stage 5b): the patches' id (a hash of them, the same on every
-    // PC) is in the warning, and in its key, so the party can compare it and different patches ask again. Only while these are
-    // the mods this session started with: the set was checked for those.
+    // Mods whose patches change the program's code (docs/184 stage 5b): the patches' id (a hash of them, the same
+    // on every PC) is in the warning, and in its key, so the party can compare it and different patches ask again.
+    // Only while these are the mods this session started with: the set was checked for those.
     if (const program_mods::Result& p = program_mods::last(); p.code > 0 && !p.id.empty()) {
         std::vector<std::string> session;
         for (const mods::Mod& m : mods::in_use()) session.push_back(m.name);

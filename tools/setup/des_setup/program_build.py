@@ -147,10 +147,11 @@ def _starts(functions) -> list:
     return sorted(out)
 
 
-def cave(patch, funcs) -> str:
+def cave(patch, funcs, code=None) -> str:
     """Why a code patch is a code cave the lift can't follow (stage 5c), or "": a branch it writes that goes into
     the middle of another function. The lifter starts from the functions the loader finds, so code reached that way
-    (the usual cave: new code written over a function nothing calls, and a branch to it) isn't lifted."""
+    (the usual cave: new code written over a function nothing calls, and a branch to it) isn't lifted. `code`: the
+    program's code ranges (start, end); a write outside them is data, whatever its bytes look like."""
     if not funcs:
         return ""
     import bisect
@@ -162,7 +163,7 @@ def cave(patch, funcs) -> str:
     for addr, b in patch.writes:
         for k in range(0, len(b) - 3):
             at = addr + k
-            if at % 4:
+            if at % 4 or (code and not any(lo <= at < hi for lo, hi in code)):
                 continue
             w = int.from_bytes(b[k:k + 4], "big")
             op = w >> 26
@@ -218,6 +219,23 @@ def title_of(data, sfo) -> tuple:
     return title, ver
 
 
+def _base_module(data: Path) -> str:
+    """The game's own module's SHA-256: ready.txt's, else the file's own (a ready.txt from before it had the sum),
+    so that a new build of the game always names a new set."""
+    r = _ready(data)
+    if r.get("module_sha256"):
+        return r["module_sha256"]
+    f = data / r.get("module", "game/" + _module_name())
+    h = hashlib.sha256()
+    try:
+        with open(f, "rb") as fh:
+            for block in iter(lambda: fh.read(1 << 20), b""):
+                h.update(block)
+    except OSError:
+        return ""
+    return h.hexdigest()
+
+
 def plan(data, files, title=lift.US, app_ver="01.00", src=lift.SRC) -> Plan:
     """The patch set for these patch files ([(name, text)], lowest mod first) on the game set up in `data`."""
     data, src = Path(data), Path(src)
@@ -237,12 +255,16 @@ def plan(data, files, title=lift.US, app_ver="01.00", src=lift.SRC) -> Plan:
     funcs = _starts(functions)
     for x in p.patches:
         if not x.why and x.code:
-            x.why = cave(x, funcs)
+            x.why = cave(x, funcs, p.prog.code)
+    # The writes the copy can't take (past a segment's file bytes) leave their patch out here, before the set is
+    # named, so that the set and its list are what is built.
+    program_mods.patched_copy(elf, p.prog, [x for x in p.patches if x.code and not x.why])
+    for x in p.patches:
         if x.why:
             p.refused.append(x)
         elif x.code:
             p.code.append(x)
-    p.base_module = _ready(data).get("module_sha256", "")
+    p.base_module = _base_module(data) if p.code else ""
     if p.code:
         writes = "".join(f"{addr:08x}:{b.hex()}\n" for x in p.code for addr, b in x.writes)
         # The id: the program and the writes alone, the same on every PC (the co-op mods warning shows it). The set:
