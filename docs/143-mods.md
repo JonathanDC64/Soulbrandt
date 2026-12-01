@@ -298,13 +298,33 @@ the game's own files in place, or changes the program. That is the server's job:
     of character at once** in place of 16. In the game a 17th kind of character in an area has no sound effects, and
     a mod that adds enemies reaches that soon (1-3 has 11 with no mods). The port adds 30 slots past the game's 16,
     used only when those are full; the log names each bank that takes one.
+  - **128 kinds of character loaded at once** in place of 64 (a kind is one model: its files, textures and
+    animations). In the game a 65th kind in an area isn't made, the game reports an error, and the area can stay on
+    its loading screen (a test that fills the table does). The port adds 64
+    slots past the game's 64, used only when those are full (the log says when a kind takes one); what bounds the
+    count after that is the heaps above, which the kinds' files go in. Only with the heaps at these sizes
+    (`DES_MODS_HEAPS=0` keeps the game's 64).
 
   A texture mod with every map texture at twice the disc's size loads and draws in every world. A single file that
   needs more than about 600 MB unpacked still can't load; the log names it. Without mods, the game has a PS3's sizes.
 
+- **What the Mods screens check in a mod.** Two things in a mod that the game can't take are named on its card (in
+  the list, and in full below it when it's selected) and in the log. The mod can still be turned on.
+  - **An old NPC param.** A param archive (`param/gameparam/*.parambnd`, `*.parambnd.dcx`) whose `NpcParam.param`
+    is version 2 or less: the 16 bits at 0x08 of the param. The disc's is 3, and on the PS3 the game stops when it
+    loads an older one. Here it goes on, but it reads the NPCs' values with a layout they weren't written for. Save
+    the archive with a tool that keeps the disc's version.
+  - **A load list line too long.** Each line of a `.arealoadlist` names a file the game loads with the area
+    (`map:/MapStudio/m02_00_00_00.msb`). The game builds each one in a buffer of 64 wide characters, so a line can
+    be 63 characters at most; the disc's longest is 36. They are counted in characters, not bytes. A mod's other
+    files have the disc's names (the game makes each name from a number, and never lists a folder), so a load list
+    is the one place a mod names a file the game builds a path for.
+  - **Map layouts** (`.msb`) have no such limit: the game reads the parts, regions, events and models from the file
+    as they are, however many there are (the disc's largest map has 1,887 parts). A bigger layout needs only memory
+    (above).
 - **When a mod reaches a limit,** the player is told, the first time each limit is reached in a session: a toast
   over the game ("A mod reached one of the game's limits"), and the same line on the Mods screens until the game
-  restarts, and in a problem report. It says which limit (a full heap, 512 point lights, 64 character types, the
+  restarts, and in a problem report. It says which limit (a full heap, 512 point lights, 128 character types, the
   sound banks, a file too big for the file loader), what the game does then (the light isn't drawn, the character
   isn't made, the game may stop), and the mod with the largest share of the area: the most bytes of the files the
   mods served since the area began, plus those from before the first area (menus, the start), which stay
@@ -415,7 +435,9 @@ The log has a `[patch]` line for each patch: applied, with its number of writes,
   - `DES_MODS_SPLIT=0`.
 - **A start whose renderer fails to start** and falls back to the legacy one draws the smaller textures.
 - The file loader's heap stays sized for the mods' whole files (section 4), so they load on either renderer.
-- An equipment piece that two mods change is merged (section 4d) and keeps its full textures.
+- An equipment piece that two mods change is merged first (section 4d), and the merged piece's textures go the same
+  way: `files\` has its copy with the smaller textures, still with every mod's change, and the mods' own copies of
+  it are left alone.
 - A file that can't be read or written (a full disk, a file another program holds) goes to the game whole, and the
   next start tries again.
 - Two full textures with the same smaller levels get one name in the store, as the renderer finds a texture by its
@@ -478,6 +500,52 @@ Tested with published mods:
 - A separate reader checked every value and text of the merged files. The game loads the merged archives and plays as
   usual.
 
+## 4f. New worlds and new blocks
+
+The game names a place by its map number, `mWW_BB`: WW the world (the map files' number: m01 is the Nexus, m02
+Boletarian Palace) and BB the block. A mod can add both. Scripts take the player there (`WarpNextStage`).
+
+- **A new block of a world (1 to 7):** the game loads all of a world's blocks at once, from the world's load list
+  (`map/mWW_00_00_00/mWW_00_00_00.arealoadlist`; block 1 for world 3). A mod adds its block's map layout and navmesh
+  lines to that list. Nothing else is needed. A block needs its own entity IDs: a copy of a block's layout with the
+  same IDs makes the game fail.
+- **A new world, numbered 9 to 97:** the game loads its map, layout, navmesh, collision, textures, drawparam, music,
+  scripts and sound effects by its number. Three files it loads only for the disc's worlds, so the port lets the game
+  load them for a new world when a mod has them: its effects bank (`sfx/ds_sfxbnd_mWW.ffxbnd.dcx`), its collision
+  archive (`map/mWW_BB_00_00/mWW_BB_00_00.hkxfilebnd.dcx`) and its NPC talk scripts
+  (`script/talk/mWW.talkesdbnd.dcx.sdat`). Each block of a new world has its own load list
+  (`map/mWW_BB_00_00/mWW_BB_00_00.arealoadlist`), as world 8's do.
+- **Numbers that don't work:** 1 to 8 are the disc's. 98 and 99 are special cases in the game's script loader. A
+  world past 99 doesn't fit the file names' two digits.
+- **Names in menus:** the area's name in the menus and on screen comes from the message files, which a mod changes as
+  for any area.
+
+### Another world's banks: `soulbrandt/areas.toml`
+
+A new world can use the banks of a world it is made from instead of copies under its own number. The mod names them
+in `soulbrandt/areas.toml`, in the same folder as its `chr`, `map` and `sfx` folders (in a mod laid out as the disc,
+that is `PS3_GAME/USRDIR/soulbrandt/areas.toml`, not beside `PS3_GAME`):
+
+```toml
+# World 9 uses the Nexus's effects, sound effects and music.
+[[area]]
+world = 9        # the new world: 9 to 97
+effects = 1      # sfx/ds_sfxbnd_m01.ffxbnd.dcx
+sounds = 1       # sound/ds_se_m01 (.mowb, .moib, .mosb)
+music = 1        # sound/ds_bgm_m01 (.mowb, .moib, .mosb)
+```
+
+- One `[[area]]` per new world. A key left out means the world's own file, by its own number. Each number is 1 to 97.
+- **What it changes:** only the world number in those three banks' names, when the game loads and releases them. The
+  world's map, scripts, talk scripts and other files keep its own number.
+- **Several mods:** each mod's file is read. When two give the same world, the higher mod's is used, as with files.
+- **A bank that isn't there** (no file by that number on the disc or in a mod, such as `effects = 7`) is not used:
+  the world loads its own, and the log says so. A number always means that world's own file, even when that world
+  is a new one with its own `[[area]]`.
+- **A file the game can't use** (a misspelt key, a number out of range, a world given twice) is not used at all, and
+  the log says why: `[des] areas.toml of <mod> not used: area 1: "effect" is not a key of an area (...)`.
+- The log has one line per world it reads: `[des] areas.toml: world 9's effects bank m01, sound effects m01, music m01`.
+
 ## 5. How it works
 
 - **At start** (`port/ui/src/mods.cpp`): the mods that are on and usable become `PS3_VFS_MODS`, their game-file
@@ -530,8 +598,9 @@ Tested with published mods:
 | `DES_MODS_MERGE_DIR=<folder>` | The merged files go there (a test's), not in `<data folder>\mod_merged`. |
 | `DES_VRAM_MB=<256-1024>` | Video memory of that size, with or without mods (256: a PS3's, to compare). |
 | `DES_SYSMEM_MB=<256-511>` | The game's memory window of that size, with or without mods (256: a PS3's). |
-| `DES_MODS_HEAPS=0` | The game's own heap sizes with mods on (the window, video memory and the file loader's heap still grow). The sound engine's limits stay the game's too. |
+| `DES_MODS_HEAPS=0` | The game's own heap sizes with mods on (the window, video memory and the file loader's heap still grow). The sound engine's limits and the 64 kinds of character stay the game's too. |
 | `DES_MODS_SOUND=0` | The sound engine's own limits with mods on (400 cues, 30 bank sets, 400 emitters at once, not twice that), and 16 kinds of character with sound. |
+| `DES_CHR_TYPES_FILL=<1-63>` | Tests: that many of the game's 64 character type slots (the last ones) count as taken, so the slots past 64 are used with fewer kinds of character, and each kind that moves past 64 is logged (`[chrtypes]`). With mods off it shows what a full table does: the game's error report, the limit's line, and an area that stays on its loading screen. |
 | `DES_SOUND_BANKS_FILL=<1-16>` | Tests: stand-ins take that many of the game's 16 character sound bank slots at the first load, so the slots past 16 are used with fewer characters (with them off, it shows what a full table does). |
 | `DES_CORERES_MB=<12-...>` | The file loader's heap of that size, with or without mods (12: the game's own; the most is what the window has left). |
 | `DES_MEMSTAT=1` | Logs how full the game's heaps get, the video memory heap (LOCAL) and the file loader's (CORERES) among them. |
@@ -601,6 +670,9 @@ program, so **it loads only after the player allows that file**.
   code can change anything. The notices name it ("the plugin <file name>"); `DES_PLUGINS` set by hand does the same.
 - **Sample:** `port/plugin/sample/sample_plugin.c` logs each character sound bank the game loads (CMake target
   `des_sample_plugin`).
+- **Test:** `port/plugin/tests/` (CMake target `plugin_load_check_run`; CI runs it on Linux): the loader with Dobby
+  and the Allow step, the sample as a `.so`, on made-up game functions in a library of their own: not allowed, not
+  loaded; allowed, loaded and its hook called; unhook; a file the loader can't use passed over with its reason.
 - **The game's module is linked without identical-code folding** (`/OPT:NOICF` on Windows), so a hook on one
   function never lands on another with the same code.
 - **Limits:**

@@ -193,7 +193,12 @@ DES_REGION_ADDR(0x002A6C60, 0x002A4D10)  /* return address in 0x002A6AA8 */
 DES_REGION_ADDR(0x002A6C70, 0x002A4D20)  /* return address in 0x002A6AA8 */
 DES_REGION_ADDR(0x002A6CA8, 0x002A4D58)  /* return address in 0x002A6AA8 */
 DES_REGION_ADDR(0x002B2984, 0x002B0A34)  /* hook des_coop_hook: a corpse's drop add after lwz r9,0x8C(r9) (a friend gets drops too) */
+DES_REGION_ADDR(0x002BA760, 0x002B8810)  /* call des_chr_types: a character type asked whether its files have loaded */
+DES_REGION_ADDR(0x002BE118, 0x002BC1C8)  /* hook des_chr_types_hook: cmpwi cr7,r0,0, a character type slot's test */
 DES_REGION_ADDR(0x002BE174, 0x002BC224)  /* hook des_limit_hook: li r31,-1, no character type slot */
+DES_REGION_ADDR(0x002BE380, 0x002BC430)  /* hook des_chr_types_hook: bne cr7, the walk over the character types is over */
+DES_REGION_ADDR(0x002BE430, 0x002BC4E0)  /* hook des_chr_types_hook: bdnz, the character type manager's slots are empty */
+DES_REGION_ADDR(0x002BE4E4, 0x002BC594)  /* hook des_chr_types_hook: cmpwi cr7,r28,0, a character type taken out */
 DES_REGION_ADDR(0x002C2848, 0x002C08F8)  /* hook des_coop_hook: the constructor of an NPC with a model of its own, the look a visitor's game gives it (a friend keeps the one a body's game gives) */
 DES_REGION_ADDR(0x002C32D8, 0x002C1388)  /* hook des_coop_hook: the same in its twin */
 DES_REGION_ADDR(0x002C9600, 0x002C76B0)  /* hook des_coop_hook: message 0x26's read (an area character's place, from the host), held after a load */
@@ -252,6 +257,10 @@ DES_REGION_ADDR(0x003D8968, 0x003D6CD0)  /* call des_sound_banks: a bank's relea
 DES_REGION_ADDR(0x003D8B40, 0x003D6EA8)  /* call des_sound_banks: a bank's load (name, bank set) */
 DES_REGION_ADDR(0x003DBA18, 0x003D9D80)  /* call */
 DES_REGION_ADDR(0x003DBBB0, 0x003D9F18)  /* call */
+DES_REGION_ADDR(0x003DDE08, 0x003DC170)  /* hook des_area_hook: extsw r5,r5, ds_se_m%02d released */
+DES_REGION_ADDR(0x003DDE5C, 0x003DC1C4)  /* hook des_area_hook: extsw r5,r5, ds_bgm_m%02d released */
+DES_REGION_ADDR(0x003DDFF4, 0x003DC35C)  /* hook des_area_hook: extsw r29,r28, ds_se_m%02d loaded */
+DES_REGION_ADDR(0x003DE04C, 0x003DC3B4)  /* hook des_area_hook: mr r5,r29, ds_bgm_m%02d loaded */
 DES_REGION_ADDR(0x003DE9C8, 0x003DCD30)  /* hook des_sound_bank_hook: cmplwi r0,8998, a sound bank's release */
 DES_REGION_ADDR(0x003DEC20, 0x003DCF88)  /* hook des_sound_bank_hook: lwz r3,0x14(r31), the sound module's teardown */
 DES_REGION_ADDR(0x003DEF18, 0x003DD280)  /* hook des_sound_bank_hook: lwz r3,0x14(r31), its other teardown */
@@ -292,6 +301,7 @@ DES_REGION_ADDR(0x005086F8, 0x00506A60)  /* hook des_coop_hook: the event flags'
 DES_REGION_ADDR(0x00508820, 0x00506B88)  /* call des_seamless_game (by address) */
 DES_REGION_ADDR(0x00508C00, 0x00506F68)  /* hook des_coop_hook: a guest's join fills its flag copies (its own world's flags kept) */
 DES_REGION_ADDR(0x00509678, 0x005079E0)  /* hook des_coop_hook: the flags' writer (a friend's own save writes its own world's flags) */
+DES_REGION_ADDR(0x0051574C, 0x00513AB4)  /* hook des_area_hook: mr r31,r3, the world whose effects bank loads */
 DES_REGION_ADDR(0x005157F8, 0x00513B60)  /* hook des_area_hook: cmplwi r31,8, the effects bank */
 DES_REGION_ADDR(0x00515810, 0x00513B78)  /* hook des_area_hook: and r9,r0,r9, the effects bank */
 DES_REGION_ADDR(0x0052C2D8, 0x0052A670)  /* call des_seamless_game (by address) */

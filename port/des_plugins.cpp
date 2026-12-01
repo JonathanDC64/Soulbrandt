@@ -142,7 +142,7 @@ std::vector<std::string> split(const char* list)
 
 extern "C" void des_ui_plugin_result(const char* path, const char* why);   /* des_ui.h: for the Mods screens */
 
-/* Loads one plugin and runs its init; false (and unloaded) when either fails, with why in the player's words. */
+/* Loads one plugin and runs its init; false when either fails (unloaded only when it has no init), with why in the player's words. */
 bool load(const std::string& path, std::string* why)
 {
 #ifdef _WIN32
