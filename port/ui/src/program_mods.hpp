@@ -15,7 +15,7 @@
 namespace ui::program_mods {
 
 // The engine's answer to the check, as the engine prints it (one `key=value` a line):
-//   code=1  set=de4774b983926f50  built=0|1  module=<path>  list=<path>  minutes=5 8
+//   code=1  set=de4774b983926f50  id=22ba80752c2b1b76  built=0|1  module=<path>  list=<path>  minutes=5 8
 //   patch=<file>TAB<patch name>              one for each patch that changes code, built in
 //   refused=<file>TAB<patch name>TAB<why>    one for each patch left out
 //   error=<what went wrong>                  alone, when the check itself failed
@@ -24,6 +24,7 @@ struct Result {
     std::string error;       // the check failed: the engine's words, or why it could not run
     int code = 0;            // patches that change the program's code; 0: nothing to build
     std::string set;         // the patches' set (its name is a hash of them); empty with no code
+    std::string id;          // the patches' id: a hash of the program and their writes alone, the same on every PC
     bool built = false;      // that set's module is built and current
     std::filesystem::path module;  // its des_game.dll (PS3_GAME_MODULE)
     std::filesystem::path list;    // its patches.txt (PS3_PATCHES_BUILT)

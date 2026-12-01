@@ -1062,7 +1062,8 @@ x.y = 1
     // ---- Patches that change the program's code (docs/184 stage 5b): the engine's check, and the mod it marks ----
     run("program_mods", [](const fs::path& dir) {
         namespace pm = ui::program_mods;
-        const pm::Result r = pm::parse("code=2\r\nset=de4774b983926f50\nbuilt=0\nmodule=C:/d/set/game/des_game.dll\n"
+        const pm::Result r = pm::parse("code=2\r\nset=de4774b983926f50\nid=22ba80752c2b1b76\nbuilt=0\n"
+                                       "module=C:/d/set/game/des_game.dll\n"
                                        "list=C:/d/set/patches.txt\nminutes=5 8\npatch=C:/m/A/patch.yml\tFast\n"
                                        "patch=C:/m/B/b_patch.yml\tSlow\nrefused=C:/m/C/patch.yml\tBad\tnot code\n");
         const pm::Result none = pm::parse("code=0\nset=\nbuilt=0\nmodule=\nlist=\nminutes=10 30\n");
@@ -1080,7 +1081,8 @@ x.y = 1
                             !pm::changes_program(ui::mods::utf8(dir / "mods" / "Q" / "patch.yml")) &&
                             !pm::changes_program("");
         pm::remember(pm::Result{});
-        return all({expect(r.ran && r.error.empty() && r.code == 2 && r.set == "de4774b983926f50" && !r.built,
+        return all({expect(r.ran && r.error.empty() && r.code == 2 && r.set == "de4774b983926f50" && !r.built &&
+                               r.id == "22ba80752c2b1b76",
                            "the answer's numbers: " + std::to_string(r.code) + " " + r.set),
                     expect(r.module == fs::path("C:/d/set/game/des_game.dll") &&
                                r.list == fs::path("C:/d/set/patches.txt") && r.low == 5 && r.high == 8,

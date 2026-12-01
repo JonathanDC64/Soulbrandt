@@ -44,6 +44,7 @@ class Plan:
         self.code = []                # the code patches that go in the module
         self.refused = []             # the patches left out, with their reasons (code or data)
         self.set = ""                 # the set's name ("" without code patches)
+        self.id = ""                  # the patches' id: the program and the writes alone, the same on every PC
         self.base_module = ""         # the game's own module's sum (ready.txt), part of the set's name
 
 
@@ -117,7 +118,8 @@ def guard(src: Path, title: str, functions=None):
     for us, fn in hooks:
         a = at(us)
         if a != reg.NOT_ON_DISC:
-            spans.append((a, a + 4, f"it changes the instruction at 0x{a:08X}, where the port hooks the program ({fn})"))
+            spans.append((a, a + 4,
+                          f"it changes the instruction at 0x{a:08X}, where the port hooks the program ({fn})"))
     for us in table:
         a = at(us)
         if a != reg.NOT_ON_DISC:
@@ -242,12 +244,12 @@ def plan(data, files, title=lift.US, app_ver="01.00", src=lift.SRC) -> Plan:
             p.code.append(x)
     p.base_module = _ready(data).get("module_sha256", "")
     if p.code:
-        h = hashlib.sha256()
-        h.update(f"format {FORMAT}\n{p.prog.key}\n{p.base_module}\n{lift.toolset(src)}\n".encode())
-        for x in p.code:
-            for addr, b in x.writes:
-                h.update(f"{addr:08x}:{b.hex()}\n".encode())
-        p.set = h.hexdigest()[:16]
+        writes = "".join(f"{addr:08x}:{b.hex()}\n" for x in p.code for addr, b in x.writes)
+        # The id: the program and the writes alone, the same on every PC (the co-op mods warning shows it). The set:
+        # the id and this PC's build of the game and setup's tools too, so a new version builds again.
+        p.id = hashlib.sha256(f"{p.prog.key}\n{writes}".encode()).hexdigest()[:16]
+        p.set = hashlib.sha256(f"format {FORMAT}\n{p.prog.key}\n{p.base_module}\n{lift.toolset(src)}\n{writes}"
+                               .encode()).hexdigest()[:16]
     return p
 
 
@@ -274,8 +276,8 @@ def check(data, files, title=lift.US, app_ver="01.00", src=lift.SRC) -> dict:
     data = Path(data)
     p = plan(data, files, title, app_ver, src)
     d = folder(data, p.set) if p.set else None
-    out = {"code": len(p.code), "set": p.set, "built": built(data, p),
-           "module": str(d / "game" / "des_game.dll") if d else "", "list": str(d / BUILT_LIST) if d else "",
+    out = {"code": len(p.code), "set": p.set, "id": p.id, "built": built(data, p),
+           "module": str(d / "game" / _module_name()) if d else "", "list": str(d / BUILT_LIST) if d else "",
            "patches": [{"file": x.file, "patch": x.name} for x in p.code],
            "refused": [{"file": x.file, "patch": x.name, "why": x.why} for x in p.refused],
            "minutes": list(estimate(data))}
@@ -297,6 +299,14 @@ def check(data, files, title=lift.US, app_ver="01.00", src=lift.SRC) -> dict:
     return out
 
 
+def _module_name() -> str:
+    """The game module's file name on this system (the build description's, as compile.py names it)."""
+    try:
+        return json.loads(Path(compile_step.DESC).read_text(encoding="utf-8")).get("dll", "des_game.dll")
+    except (OSError, ValueError):
+        return "des_game.dll"
+
+
 def _list_text(p: Plan) -> str:
     """The runtime's list of the code patches in a set's module: "<file>TAB<patch name>" a line."""
     return "".join(f"{x.file}\t{x.name}\n" for x in p.code)
@@ -309,7 +319,8 @@ def check_lines(out: dict) -> str:
     if "error" in out:
         return "error=%s\n" % " ".join(str(out["error"]).split())
     clean = lambda v: " ".join(str(v).replace("\t", " ").split())  # noqa: E731
-    lines = ["code=%d" % out["code"], "set=" + (out["set"] or ""), "built=%d" % (1 if out["built"] else 0),
+    lines = ["code=%d" % out["code"], "set=" + (out["set"] or ""), "id=" + (out.get("id") or ""),
+             "built=%d" % (1 if out["built"] else 0),
              "module=" + out["module"], "list=" + out["list"], "minutes=%d %d" % tuple(out["minutes"])]
     lines += ["patch=%s\t%s" % (clean(x["file"]), clean(x["patch"])) for x in out["patches"]]
     lines += ["refused=%s\t%s\t%s" % (clean(x["file"]), clean(x["patch"]), clean(x["why"])) for x in out["refused"]]

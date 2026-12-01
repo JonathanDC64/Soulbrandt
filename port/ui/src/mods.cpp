@@ -1275,9 +1275,10 @@ std::string gameplay_names() {
     for (const Mod& m : sInUse)
         if (m.kind == Kind::Gameplay) names.push_back(m.name);
     if (sPatchesGiven) names.push_back("PS3_PATCHES");
-    // The patches that change the program's code: the set's name is a hash of them, so two players compare it
-    if (const program_mods::Result& p = program_mods::last(); p.code > 0 && !p.set.empty())
-        names.push_back("program changes " + p.set);
+    // The patches that change the program's code: their id is a hash of them, the same on every PC, so two players
+    // compare it
+    if (const program_mods::Result& p = program_mods::last(); p.code > 0 && !p.id.empty())
+        names.push_back("program changes " + p.id);
     for (const std::string& n : sPluginNames) names.push_back("the plugin " + n);
     if (sPluginsGiven) names.push_back("DES_PLUGINS");
     return join(names, ", ");

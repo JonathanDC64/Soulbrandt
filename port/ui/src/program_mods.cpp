@@ -65,6 +65,8 @@ Result parse(const std::string& text) {
             r.code = std::atoi(value.c_str());
         } else if (key == "set") {
             r.set = value;
+        } else if (key == "id") {
+            r.id = value;
         } else if (key == "built") {
             r.built = value == "1";
         } else if (key == "module") {

@@ -107,18 +107,19 @@ class Cave(unittest.TestCase):
 class Answer(unittest.TestCase):
     """check_lines(): what the launcher reads (port/ui/src/program_mods.cpp)."""
 
-    OUT = {"code": 1, "set": "0123456789abcdef", "built": False, "module": "C:/d/m.dll", "list": "C:/d/patches.txt",
+    OUT = {"code": 1, "set": "0123456789abcdef", "id": "fedcba9876543210", "built": False, "module": "C:/d/m.dll",
+           "list": "C:/d/patches.txt",
            "patches": [{"file": "C:/mods/a.yml", "patch": "Wide\tview"}],
            "refused": [{"file": "C:/mods/a.yml", "patch": "Cave", "why": "it uses 'alloc',\nthat is stage 5c"}],
            "minutes": [5, 8]}
 
     def test_lines(self):
         lines = pb.check_lines(self.OUT).splitlines()
-        self.assertEqual(lines[:6], ["code=1", "set=0123456789abcdef", "built=0", "module=C:/d/m.dll",
-                                     "list=C:/d/patches.txt", "minutes=5 8"])
-        self.assertEqual(lines[6], "patch=C:/mods/a.yml\tWide view")
-        self.assertEqual(lines[7], "refused=C:/mods/a.yml\tCave\tit uses 'alloc', that is stage 5c")
-        self.assertEqual(len(lines), 8)
+        self.assertEqual(lines[:7], ["code=1", "set=0123456789abcdef", "id=fedcba9876543210", "built=0",
+                                     "module=C:/d/m.dll", "list=C:/d/patches.txt", "minutes=5 8"])
+        self.assertEqual(lines[7], "patch=C:/mods/a.yml\tWide view")
+        self.assertEqual(lines[8], "refused=C:/mods/a.yml\tCave\tit uses 'alloc', that is stage 5c")
+        self.assertEqual(len(lines), 9)
 
     def test_error(self):
         self.assertEqual(pb.check_lines({"error": "no\nELF"}), "error=no ELF\n")
