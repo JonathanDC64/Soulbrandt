@@ -156,6 +156,16 @@ class Cave(unittest.TestCase):
         why = self.caves([(0x1010, be32(0x48000000 | (0x5800 - 0x1010))), (0x5800, cave)], funcs, code)[2]
         self.assertIn("0x00005800 to 0x00005900", why)
 
+    def test_constants_after_a_cave_are_data(self):
+        # A real mod's shape: a cave over a dead function (the second), ending in blr, then its constants. pi
+        # (0x40490FDB) reads as "bc ... to 0x0FD8", nowhere; no walk from the cave's start reaches it, so it's data.
+        cave = be32(0x60000000) + be32(0x4E800020) + be32(0x40490FDB) + be32(0x3E99999A)
+        writes = [(0x1010, be32(0x48000000 | (0x2040 - 0x1010) | 1)), (0x2040, cave)]   # bl 0x2040
+        self.assertEqual(self.caves(writes), ([0x2040], [], ""))
+        # the same word where the cave's code runs into it is a branch to nowhere
+        cave = be32(0x60000000) + be32(0x40490FDB)
+        self.assertIn("to 0x00000FD8", self.caves([writes[0], (0x2040, cave)])[2])
+
     def test_adjacent_writes_are_one_span(self):
         seeds, ranges, why = self.caves([(0x1010, be32(0x48000000 | (0x1800 - 0x1010))),
                                          (0x1800, be32(0x60000000)), (0x1804, be32(0x60000000))])

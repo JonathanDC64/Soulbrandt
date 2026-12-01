@@ -209,36 +209,57 @@ def caves(patch, funcs, code=None) -> tuple:
     def span_of(a):
         i = bisect.bisect_right(los, a) - 1
         return spans[i] if i >= 0 and a < spans[i][0] + len(spans[i][1]) else None
-    seeds, ranges = set(), set()
-    # The written words in the code sections, then those of each cave they reach (a write outside the code that
-    # nothing branches to is data, whatever its bytes look like): a branch into the patch's own bytes is a seed, and
-    # the span it is in is code the lifter must be given when no function holds it.
-    todo = [(lo, data, True) for lo, data in spans]
-    seen = set()
-    while todo:
-        lo, data, first = todo.pop()
+    words = {}
+    for lo, data in spans:
         for k in range((-lo) % 4, len(data) - 3, 4):
-            at = lo + k
-            if first and not in_code(at):
-                continue
-            to = _target(int.from_bytes(data[k:k + 4], "big"), at)
-            if to is None:
-                continue
-            here, there = owner(at), owner(to)
-            if there is not None and (to == there[0] or there == here):
-                continue
-            hit = span_of(to)
-            if hit is not None:
-                seeds.add(to)
-                if there is None:
-                    r = (hit[0], hit[0] + len(hit[1]))
-                    ranges.add(r)
-                    if r not in seen and not in_code(to):
-                        seen.add(r)
-                        todo.append((hit[0], hit[1], False))
-            elif there is None:
-                return [], [], (f"it branches at 0x{at:08X} to 0x{to:08X}, where there is no code: neither the "
-                                f"program's nor the patch's")
+            words[lo + k] = int.from_bytes(data[k:k + 4], "big")
+
+    def is_seed(at, to):
+        here, there = owner(at), owner(to)
+        return to in words and not (there is not None and (to == there[0] or there == here))
+
+    def walk(entry, out):
+        """The cave's code from `entry`: each word in turn to an unconditional branch or return, and every place a
+        branch in it goes to among the written words. What no walk reaches is the cave's data (a constant such as pi,
+        0x40490FDB, reads as a branch)."""
+        todo = [entry]
+        while todo:
+            at = todo.pop()
+            while at in words and at not in out:
+                out.add(at)
+                w = words[at]
+                to = _target(w, at)
+                if to is not None and to in words:
+                    todo.append(to)
+                op, bo, lk = w >> 26, (w >> 21) & 31, w & 1
+                if not lk and (op == 18 or (op in (16, 19) and bo & 0x14 == 0x14 and
+                                            (op == 16 or (w >> 1) & 0x3FF in (16, 528)))):
+                    break
+                at += 4
+    # The code among the written words: in a span no cave starts in, every word in the code sections (changes made
+    # in place); in a cave's span, what a walk from its starts reaches. A cave's start is a branch from that code into
+    # the written words (other than to a function's start or within one function). Again until the starts settle.
+    entries = set()
+    for _ in range(8):
+        caves_in = {span_of(e)[0] for e in entries}
+        code_words = {at for at in words if in_code(at) and span_of(at)[0] not in caves_in}
+        for e in entries:
+            walk(e, code_words)
+        found = {to for at in code_words for to in [_target(words[at], at)] if to is not None and is_seed(at, to)}
+        if found == entries:
+            break
+        entries = found
+    for at in sorted(code_words):
+        to = _target(words[at], at)
+        if to is not None and to not in words and owner(to) is None:
+            return [], [], (f"it branches at 0x{at:08X} to 0x{to:08X}, where there is no code: neither the "
+                            f"program's nor the patch's")
+    seeds = entries
+    ranges = set()
+    for e in entries:
+        if owner(e) is None:
+            hit = span_of(e)
+            ranges.add((hit[0], hit[0] + len(hit[1])))
     return sorted(seeds), sorted(ranges), ""
 
 
