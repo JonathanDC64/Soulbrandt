@@ -3,7 +3,7 @@
  * A plugin is a .dll (.so on Linux) that a mod profile lists ([[natives]], as me3's profiles do). The game loads it
  * once its program is in memory and before any of the game's code runs, and calls the plugin's export
  *
- *     int des_plugin_init(const des_plugin_api* api);   (0: loaded; anything else: the plugin is unloaded)
+ *     int des_plugin_init(const des_plugin_api* api);   (0: loaded; anything else: not used, but left loaded)
  *
  * with the table below. Everything a plugin uses goes through that table, so it links with nothing of ours.
  *

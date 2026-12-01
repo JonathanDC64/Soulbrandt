@@ -181,7 +181,9 @@ void ModsPage::render() {
             const bool bottom = mState.neighbour(i, 1) >= mState.all.size();
             rml = "<mod-check><icon class=\"" + std::string(on ? "check-box" : "check-box-blank") +
                   "\"/></mod-check><mod-text><mod-name>" + escape(m.name) + "</mod-name>";
-            if (const std::string by = mState.covered_by(i); !by.empty())
+            if (!m.warnings.empty())   // (what, in the note below the list when it's focused)
+                rml += "<mod-line class=\"warn\"><icon class=\"warning\"/>Something in it may go wrong.</mod-line>";
+            else if (const std::string by = mState.covered_by(i); !by.empty())
                 rml += "<mod-line class=\"note\"><icon class=\"info\"/>Some of its changes are replaced by " +
                        quoted(by) + ".</mod-line>";
             else if (m.kind == mods::Kind::Gameplay)
@@ -258,6 +260,8 @@ void ModsPage::render_summary() {
                      ", which is higher in the list. Move this mod up to use its own.";
         else if (m.kind == mods::Kind::Gameplay)
             detail = "It changes how the game plays, so you play offline while it's on.";
+        if (const std::string warn = mods::warning_note(m); m.usable() && !warn.empty())
+            detail = escape(warn) + (detail.empty() ? "" : " ") + detail;
         if (const std::string note = mods::unused_note(m); m.usable() && !note.empty())
             detail += (detail.empty() ? "" : " ") + escape(note);
     } else if (const int j = focused_plugin(); j >= 0) {

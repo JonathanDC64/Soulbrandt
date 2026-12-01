@@ -135,6 +135,8 @@ private:
             } else {
                 rml += "<mod-line>Changes how the game looks or sounds.</mod-line>";
             }
+            if (const std::string warn = mods::warning_note(m); !warn.empty())   // (it can still be turned on)
+                rml += "<mod-line class=\"warn\"><icon class=\"warning\"/>" + escape(warn) + "</mod-line>";
             if (const std::string by = mState->covered_by(mIndex); !by.empty()) {
                 rml += "<mod-line class=\"note\">Some of its changes are replaced by " + quoted(by) +
                        ", which is higher in the list. Move this mod up to use its own.</mod-line>";

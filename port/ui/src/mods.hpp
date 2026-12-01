@@ -67,6 +67,9 @@ struct Mod {
     bool enabled = false;               // "on" in the order file (or named in a test's DES_MODS)
     std::string programFile;            // Problem::Program: its changed program or the difference (below its folder,
                                         // '/'); setup can try again, also after it refused (problem says why)
+    std::vector<std::string> warnings;  // what may go wrong once it's on, a sentence each (an NPC param older than the
+                                        // game takes, a file name too long for the game): said on its card, and it
+                                        // can still be turned on
 
     bool usable() const { return why == Problem::None; }
     // "Fix it" does something: loose files to put in place, or a changed program for setup to read (again)
@@ -162,6 +165,8 @@ bool movie_file(const std::string& rel, std::string* original = nullptr);
 bool movie_found(const std::string& rel);
 // The Mods window's note on a mod's files that the game never opens (Mod::unused); "" when it has none.
 std::string unused_note(const Mod& mod);
+// The Mods window's note on what may go wrong with a mod (Mod::warnings); "" when nothing.
+std::string warning_note(const Mod& mod);
 
 // For a loose mod (files with no game folders, as some mods ship: "c0000.anibnd.dcx", "mapstudio\m01_00_00_00.msb"):
 // where each file goes, from the game's own files (PS3_VFS_ROOT's USRDIR). Each file's name, and the folders it is in,

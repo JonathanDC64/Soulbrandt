@@ -8,7 +8,9 @@
 #include "mods.hpp"
 #include "mods_profile.hpp"
 #include "sha256.hpp"
+#include "../../des_areas_file.hpp"
 
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -28,6 +30,9 @@
 namespace fs = std::filesystem;
 using namespace ui::mods;
 
+extern "C" unsigned char* stbi_zlib_compress(unsigned char* data, int data_len, int* out_len,
+                                             int quality);   // stb_image_write.h (stb_impl.cpp)
+
 extern "C" void des_ui_plugin_result(const char* path, const char* why);   // mods.cpp, for the plugin loader
 
 // boot_main.cpp's, for mods.cpp: the process's environment here.
@@ -39,6 +44,14 @@ extern "C" void ps3_setenv(const char* name, const char* value) {
     else unsetenv(name);
 #endif
 }
+
+// crash_report.cpp's, for mods_merge.cpp (linked for its archive reader): no data folder here.
+namespace ui::report {
+const std::filesystem::path& data_dir() {
+    static const std::filesystem::path none;
+    return none;
+}
+}  // namespace ui::report
 
 namespace {
 
@@ -95,6 +108,34 @@ void run(const char* name, const std::function<std::string(const fs::path&)>& bo
 
 std::string expect(bool ok, const std::string& what) {
     return ok ? std::string() : what;
+}
+
+// A made-up param archive (BND3, as the game's) with one NpcParam.param whose version (16 bits at 0x08) is `version`,
+// and with `dcx` packed as a DFLT DCX.
+std::string be(std::uint32_t v) {
+    return {char(v >> 24), char(v >> 16), char(v >> 8), char(v)};
+}
+std::string npc_archive(int version, bool dcx) {
+    std::string param(0x40, '\0');
+    param[0x08] = char(version >> 8), param[0x09] = char(version);
+    const std::string name = "N:\\DemonsSoul\\data\\Param\\NpcParam.param";
+    const std::size_t noff = 0x20 + 0x18, off = (noff + name.size() + 1 + 15) & ~std::size_t(15);
+    std::string bnd = std::string("BND3") + std::string(8, '\0') + std::string("\x2E\0\0\0", 4) + be(1) +
+                      be(std::uint32_t(noff + name.size() + 1)) + std::string(8, '\0');
+    bnd += be(0x40) + be(std::uint32_t(param.size())) + be(std::uint32_t(off)) + be(1) + be(std::uint32_t(noff)) +
+           be(std::uint32_t(param.size()));
+    bnd += name + '\0';
+    bnd.resize(off, '\0');
+    bnd += param;
+    if (!dcx) return bnd;
+    int packed = 0;
+    unsigned char* z = stbi_zlib_compress(reinterpret_cast<unsigned char*>(bnd.data()), int(bnd.size()), &packed, 6);
+    std::string out = std::string("DCX\0", 4) + std::string(0x14, '\0') + std::string("DCS\0", 4) +
+                      be(std::uint32_t(bnd.size())) + be(std::uint32_t(packed)) + std::string("DCP\0DFLT", 8) +
+                      std::string(0x18, '\0') + std::string("DCA\0", 4) + be(8);
+    out.append(reinterpret_cast<const char*>(z), std::size_t(packed));
+    std::free(z);
+    return out;
 }
 
 std::string all(std::initializer_list<std::string> problems) {
@@ -321,6 +362,41 @@ int main() {
             expect(f.why == Problem::Locked, "F: " + f.problem),
             expect(g.usable() && g.locked.empty(), "G: " + g.problem),
             expect(h.why == Problem::Locked, "H: " + h.problem)});
+    });
+
+    // ---- What may go wrong once it's on (Mod::warnings: it can still be turned on) ----
+    run("npc_param_version", [](const fs::path& t) {   // (the game stops on 2 or less: docs/185 8.10)
+        write(t / "A" / "param" / "gameparam" / "gameparam.parambnd", npc_archive(2, false));
+        write(t / "B" / "param" / "gameparam" / "gameparam.parambnd.dcx", npc_archive(3, true));
+        write(t / "C" / "param" / "gameparam" / "gameparam.parambnd.dcx", npc_archive(1, true));
+        write(t / "D" / "param" / "gameparam" / "gameparam.parambnd.dcx", "DCX\0 not really");   // (unreadable: no word)
+        const Mod a = read(t / "A"), b = read(t / "B"), c = read(t / "C"), d = read(t / "D");
+        return all({expect(a.usable() && a.warnings.size() == 1 && a.warnings[0].find("version 2") != std::string::npos &&
+                               a.warnings[0].find("param/gameparam/gameparam.parambnd") != std::string::npos,
+                        "A: " + warning_note(a)),
+            expect(b.usable() && b.warnings.empty(), "B: " + warning_note(b)),
+            expect(c.usable() && c.warnings.size() == 1 && c.warnings[0].find("version 1") != std::string::npos,
+                "C: " + warning_note(c)),
+            expect(d.usable() && d.warnings.empty(), "D: " + warning_note(d))});
+    });
+    run("load_list_lines", [](const fs::path& t) {   // (63 characters at most: the load-list code's buffer)
+        const std::string ok63 = "map:/MapStudio/" + std::string(44, 'a') + ".msb";   // 63
+        const std::string long64 = "map:/MapStudio/" + std::string(45, 'a') + ".msb";  // 64
+        // 63 characters in more bytes (each "\xC3\xA9" one character): fine
+        std::string wide = "map:/MapStudio/";
+        for (int i = 0; i < 22; i++) wide += "\xC3\xA9";
+        wide += std::string(22, 'a') + ".msb";
+        const fs::path list = fs::path("map") / "m01_00_00_00" / "m01_00_00_00.arealoadlist";
+        write(t / "A" / list, ok63 + "\r\n" + wide + "\r\n\r\n");
+        write(t / "B" / list, "map:/MapStudio/m01_00_00_00.msb\r\n" + long64 + "\r\n");
+        write(t / "C" / list, long64 + "\r\n" + ok63 + "\r\n" + long64 + "x\r\n");
+        const Mod a = read(t / "A"), b = read(t / "B"), c = read(t / "C");
+        return all({expect(a.usable() && a.warnings.empty(), "A: " + warning_note(a)),
+            expect(b.usable() && b.warnings.size() == 1 && b.warnings[0].find("line 2, 64 characters") != std::string::npos,
+                "B: " + warning_note(b)),
+            expect(c.warnings.size() == 1 && c.warnings[0].find("2 files") != std::string::npos &&
+                       c.warnings[0].find("the first on line 1, the longest 65") != std::string::npos,
+                "C: " + warning_note(c))});
     });
 
     run("problem_words", [](const fs::path&) {
@@ -1087,6 +1163,36 @@ x.y = 1
                 "conflicts: " + join(c, " / ")),
             expect(o.size() == 1 && o[0].covered == "C" && o[0].by == "B" && o[0].files == 1,
                 "overlaps: " + std::to_string(o.size()))});
+    });
+
+    run("areas.toml: a new world's banks, and the files that can't be used", [](const fs::path&) {
+        using des_areas_file::Area;
+        std::vector<Area> a;
+        std::string why;
+        const bool ok = des_areas_file::parse("# world 9: the Nexus's banks\n[[area]]\nworld = 9\neffects = 1\n"
+                                              "sounds = 1\nmusic = 1\n\n[[area]]\nworld = 10\nmusic = 9\n", a, why);
+        const bool read = ok && a.size() == 2 && a[0].world == 9 && a[0].effects == 1 && a[0].sounds == 1 &&
+                          a[0].music == 1 && a[1].world == 10 && a[1].effects == 0 && a[1].sounds == 0 &&
+                          a[1].music == 9;
+        std::vector<Area> none;
+        const bool empty = des_areas_file::parse("# nothing yet\n", none, why) && none.empty();
+        const bool marked = des_areas_file::parse("\xEF\xBB\xBF[[area]]\nworld = 9\n", none, why) &&
+                            none.size() == 1 && none[0].world == 9;
+        auto refused = [](const char* text) {
+            std::vector<Area> got;
+            std::string w;
+            return !des_areas_file::parse(text, got, w) && !w.empty();
+        };
+        return all({expect(read, "not read: " + why), expect(empty, "an empty file refused"),
+            expect(marked, "a file with a UTF-8 mark refused"),
+            expect(refused("[[area]]\nworld = 8\n"), "a disc world taken"),
+            expect(refused("[[area]]\nworld = 98\n"), "world 98 taken"),
+            expect(refused("[[area]]\neffects = 1\n"), "an area with no world taken"),
+            expect(refused("[[area]]\nworld = 9\neffect = 1\n"), "a misspelt key taken"),
+            expect(refused("[[area]]\nworld = 9\nmusic = \"m01\"\n"), "a name for a number taken"),
+            expect(refused("[[area]]\nworld = 9\n[[area]]\nworld = 9\n"), "a world given twice taken"),
+            expect(refused("[area]\nworld = 9\n"), "[area] taken for [[area]]"),
+            expect(refused("world = 9\n"), "a key outside [[area]] taken")});
     });
 
     fs::remove_all(g_root, ec);

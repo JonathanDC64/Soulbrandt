@@ -22,6 +22,8 @@
 //   - rows stay in the disc's order, and new rows go where their ID sorts when the disc's rows are sorted;
 //   - the merged file is written to <data folder>\mod_merged\files (laid out and named as USRDIR is), packed as a DFLT
 //     DCX when the disc's is a DCX (the game reads DFLT, docs/185 8.5), and that folder goes first in PS3_VFS_MODS.
+//     This runs before mods_split.cpp, which splits the big textures of a merged equipment piece like a mod's, so its
+//     stand-ins' folder goes ahead of this one.
 // A file that can't be merged is left to the first mod, whole, as before, with a log line. Files of the folder that
 // this start doesn't write are removed. list.txt keeps what each file came to, but not when a file couldn't be read
 // or written, so the next start tries again.
@@ -693,6 +695,17 @@ std::string entry_label(const std::string& name, std::size_t index) {
 }
 
 }  // namespace
+
+int npc_param_version(const Bytes& file) {
+    Bytes plain;
+    const Bytes& b = is_dcx(file) && undcx(file, plain) ? plain : file;
+    Bytes head;
+    std::vector<BndFile> files;
+    if (!bnd_read(b, head, files)) return -1;
+    for (const BndFile& f : files)
+        if (lower(base_name(f.name)) == "npcparam.param" && f.data.size() >= 0x0A) return be16(f.data, 0x08);
+    return -1;
+}
 
 bool read_layouts(const Bytes& file, Layouts& out) {
     Bytes plain;
