@@ -177,7 +177,7 @@ Shadow* get(ppu_context* ctx, uint32_t pool)
             std::fprintf(stderr, "[lights] no room in the heap for %u more point lights' pool\n", unsigned(kMore));
             return nullptr;
         }
-        std::memset(vm_base + b, 0, kShadowSize);
+        for (uint32_t o = 0; o < kShadowSize; o += 4) vm_write32(b + o, 0);
         s = new Shadow;
         s->pool = pool;
         s->block = b;
