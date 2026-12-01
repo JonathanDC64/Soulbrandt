@@ -161,6 +161,23 @@ bool changes_program(const std::string& patchFile) {
                        [&](const std::pair<std::string, std::string>& p) { return normal(p.first) == want; });
 }
 
+std::vector<Result::Refused> refused_for(const std::string& patchFile) {
+    const Result& r = last();
+    std::vector<Result::Refused> out;
+    if (r.refused.empty() || patchFile.empty()) return out;
+    const std::string want = normal(patchFile);
+    for (const Result::Refused& x : r.refused)
+        if (normal(x.file) == want) out.push_back(x);
+    return out;
+}
+
+bool check_failed_for(const std::string& patchFile) {
+    const Result& r = last();
+    if (r.error.empty() || patchFile.empty()) return false;
+    const std::string want = normal(patchFile);
+    return std::any_of(r.files.begin(), r.files.end(), [&](const std::string& f) { return normal(f) == want; });
+}
+
 bool is_set_name(const std::string& name) {
     if (name.size() != 16) return false;
     return std::all_of(name.begin(), name.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });

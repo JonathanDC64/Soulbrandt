@@ -127,11 +127,18 @@ bool gameplay_file(const std::string& rel);
 bool patch_file(const std::string& name);
 
 // A changed program a mod brings (docs/184 stage 5d): EBOOT.BIN, EBOOT.ELF or EBOOT.SELF, or a difference of it
-// (.xdelta, .xdelta3, .vcdiff, .bsdiff, .bsdiff4, .bsdiff40, .bsdiff43), at the top of its folder or one folder down.
-// The game can't use it; setup (`eboot-mods`) turns it into kEbootPatch at the top of the mod's folder, whose first
-// lines name the file and its SHA-256's first 16 digits ("# made-from: <name> <sha> <program's sha>"), or into
-// kEbootProblem, the same line then why it couldn't. True for such a file's name, any case.
+// (.xdelta, .xdelta3, .vcdiff, .bsdiff, .bsdiff4, .bsdiff40, .bsdiff43), at the top of its folder, one folder down, or
+// in a USRDIR (a disc's layout: PS3_GAME/USRDIR/EBOOT.BIN; mods.cpp's find_program says which one is read: only one a
+// mod). The game can't use it; setup (`eboot-mods`) turns it into kEbootPatch at the top of the mod's folder, whose
+// first line names the file and, in 16 hex digits each, its SHA-256, the game's program's, and the sites setup covers
+// ("# made-from: <name> <sha> <program's sha> <sites' sha>"), or into kEbootProblem, the same line then why it
+// couldn't. True for such a file's name, any case.
 bool program_file(const std::string& name);
+// The game's own program setup keeps (<data>/inputs/PS3_GAME/USRDIR/EBOOT.elf) and the file where setup writes what
+// it covers (<data>/setup/eboot_base.txt: "<program's sha16> <sites' sha16>"), so that a made-from line counts only
+// when it was made from this program and these sites. Empty paths (the default, and the tests'): that part of the
+// line is not checked. Set by the launcher before any mod is read.
+void set_program_base(const std::filesystem::path& elf, const std::filesystem::path& baseTxt);
 constexpr const char* kEbootPatch = "soulbrandt_eboot_patch.yml";
 constexpr const char* kEbootProblem = "soulbrandt_eboot_problem.txt";
 

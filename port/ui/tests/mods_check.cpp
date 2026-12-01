@@ -58,6 +58,7 @@ namespace {
 
 int g_passed = 0, g_failed = 0;
 fs::path g_root;
+const std::string NL(1, '\n'), TAB(1, '\t');
 
 void write(const fs::path& file, const std::string& text = "x") {
     fs::create_directories(file.parent_path());
@@ -285,19 +286,19 @@ int main() {
         write(t / "A" / "dl" / "mod.xdelta", "made-up difference");
         const Mod before = read(t / "A");
         const std::string sum = ui::sha256_file(t / "A" / "dl" / "mod.xdelta").substr(0, 16);
-        write(t / "A" / kEbootProblem, "# made-from: mod.xdelta " + sum + " 0123456789abcdef\r\n# by setup\r\nIt is "
+        write(t / "A" / kEbootProblem, "# made-from: mod.xdelta " + sum + " 0123456789abcdef fedcba9876543210\r\n# by setup\r\nIt is "
                                        "for another version.\r\n");
         const Mod refused = read(t / "A");
-        write(t / "A" / kEbootPatch, "# made-from: mod.xdelta " + sum + " 0123456789abcdef\nVersion: 1.2\n# Nothing "
+        write(t / "A" / kEbootPatch, "# made-from: mod.xdelta " + sum + " 0123456789abcdef fedcba9876543210\nVersion: 1.2\n# Nothing "
                                      "left to change: the port already does all of it.\n");
         const Mod empty = read(t / "A");
-        write(t / "A" / kEbootPatch, "# made-from: mod.xdelta " + sum + " 0123456789abcdef\nVersion: 1.2\nPPU-x:\n"
+        write(t / "A" / kEbootPatch, "# made-from: mod.xdelta " + sum + " 0123456789abcdef fedcba9876543210\nVersion: 1.2\nPPU-x:\n"
                                      "  \"A: program data\":\n    Patch:\n      - [ be32, 0x00010000, 0x60000000 ]\n");
         const Mod after = read(t / "A");
         write(t / "A" / "dl" / "mod.xdelta", "a new version of the difference");
         const Mod changed = read(t / "A");
         write(t / "B" / "menu" / "m.tpf");
-        write(t / "B" / kEbootPatch, "# made-from: gone.xdelta 0123456789abcdef 0123456789abcdef\nVersion: 1.2\n");
+        write(t / "B" / kEbootPatch, "# made-from: gone.xdelta 0123456789abcdef 0123456789abcdef fedcba9876543210\nVersion: 1.2\n");
         const Mod leftover = read(t / "B");
         return all({expect(before.why == Problem::Program && before.fixable() && before.programFile == "dl/mod.xdelta",
                            "before: " + before.problem),
@@ -313,6 +314,93 @@ int main() {
                            "changed: " + changed.problem + " patches " + std::to_string(changed.patches.size())),
                     expect(leftover.usable() && leftover.patches.empty() && leftover.kind == Kind::Look,
                            "leftover: " + leftover.problem + " patches " + std::to_string(leftover.patches.size()))});
+    });
+    // Where a mod's changed program can be (find_program): the top, one folder down, and in a USRDIR (a disc's layout);
+    // the first by its path when there are two; one in a backup folder, or deeper and outside a USRDIR, is not read
+    run("program_places", [](const fs::path& t) {
+        write(t / "A" / "EBOOT.BIN");
+        write(t / "A" / "menu" / "m.tpf");
+        write(t / "B" / "PS3_GAME" / "USRDIR" / "EBOOT.BIN");
+        write(t / "B" / "PS3_GAME" / "USRDIR" / "menu" / "m.tpf");
+        write(t / "C" / "PS3_GAME" / "USRDIR" / "EBOOT.BIN");   // (nothing else in it)
+        write(t / "D" / "v1.2" / "usrdir" / "EBOOT.BIN");
+        write(t / "D" / "v1.2" / "usrdir" / "menu" / "m.tpf");
+        write(t / "E" / "Original" / "PS3_GAME" / "USRDIR" / "EBOOT.BIN");   // (the game's own, kept to undo it)
+        write(t / "E" / "Original" / "PS3_GAME" / "USRDIR" / "menu" / "m.tpf");
+        write(t / "E" / "dl" / "mod.xdelta");
+        write(t / "E" / "menu" / "m.tpf");
+        write(t / "F" / "x" / "y" / "EBOOT.BIN");   // (two folders down, no USRDIR: not read)
+        write(t / "F" / "menu" / "m.tpf");
+        write(t / "G" / "PS3_GAME" / "USRDIR" / "EBOOT.BIN");   // (two programs: the first by its path is read)
+        write(t / "G" / "PS3_GAME" / "USRDIR" / "other.xdelta");
+        write(t / "G" / "PS3_GAME" / "USRDIR" / "menu" / "m.tpf");
+        const Mod a = read(t / "A"), b = read(t / "B"), c = read(t / "C"), d = read(t / "D"), e = read(t / "E"),
+                  f = read(t / "F"), g = read(t / "G");
+        const auto program = [](const Mod& m, const char* rel) {
+            return m.why == Problem::Program && m.fixable() && m.programFile == rel;
+        };
+        return all({expect(program(a, "EBOOT.BIN"), "A: " + a.problem + " / " + a.programFile),
+                    expect(program(b, "PS3_GAME/USRDIR/EBOOT.BIN"), "B: " + b.problem + " / " + b.programFile),
+                    expect(program(c, "PS3_GAME/USRDIR/EBOOT.BIN"), "C: " + c.problem + " / " + c.programFile),
+                    expect(program(d, "v1.2/usrdir/EBOOT.BIN"), "D: " + d.problem + " / " + d.programFile),
+                    expect(program(e, "dl/mod.xdelta"), "E: " + e.problem + " / " + e.programFile),
+                    expect(f.usable() && f.programFile.empty(), "F: " + f.problem + " / " + f.programFile),
+                    expect(program(g, "PS3_GAME/USRDIR/EBOOT.BIN"), "G: " + g.problem + " / " + g.programFile),
+                    expect(g.warnings.size() == 1 && g.warnings[0].find("other.xdelta") != std::string::npos &&
+                               g.warnings[0].find("only one changed program") != std::string::npos,
+                           "G's warnings: " + join(g.warnings, " / ")),
+                    expect(a.warnings.empty() && b.warnings.empty() && c.warnings.empty(), "warnings on a lone program")});
+    });
+    // A program at the root's top that find_program does not read (a root deeper than one folder, no USRDIR) is said
+    // on the card, not dropped
+    run("program_unread", [](const fs::path& t) {
+        write(t / "A" / "a" / "b" / "EBOOT.BIN");
+        write(t / "A" / "a" / "b" / "menu" / "m.tpf");
+        const Mod a = read(t / "A");
+        return expect(a.usable() && a.programFile.empty() && a.warnings.size() == 1 &&
+                          a.warnings[0].find("a/b/EBOOT.BIN is not read") != std::string::npos,
+                      "A: " + a.problem + " / " + join(a.warnings, " / "));
+    });
+    // A made-from line is current only for the file, the game's program and the sites setup covers as they are now
+    // (set_program_base): a line made by an older setup, with fewer fields, is not
+    run("program_stamp", [](const fs::path& t) {
+        const fs::path elf = t / "base" / "EBOOT.elf", txt = t / "base" / "eboot_base.txt";
+        write(elf, "the game's own program");
+        const std::string base = ui::sha256_file(elf).substr(0, 16), sites = "0f0f0f0f0f0f0f0f",
+                          wrong = "ffffffffffffffff";
+        write(t / "A" / "dl" / "mod.xdelta", "made-up difference");
+        write(t / "A" / "menu" / "m.tpf");
+        const std::string sum = ui::sha256_file(t / "A" / "dl" / "mod.xdelta").substr(0, 16);
+        const auto current = [&](const std::string& stamp) {
+            write(t / "A" / kEbootPatch, "# made-from: " + stamp + NL + "Version: 1.2" + NL + "PPU-x:" + NL +
+                                             "  \"A: data\":" + NL + "    Patch:" + NL +
+                                             "      - [ be32, 0x00010000, 0x60000000 ]" + NL);
+            const Mod m = read(t / "A");
+            return m.usable() && m.patches.size() == 1;
+        };
+        const std::string head = "mod.xdelta " + sum + " ";
+        write(txt, base + " " + sites + NL);
+        set_program_base(elf, txt);
+        const bool whole = current(head + base + " " + sites), baseWrong = current(head + wrong + " " + sites),
+                   sitesWrong = current(head + base + " " + wrong), old = current(head + base),
+                   oldest = current("mod.xdelta " + sum),
+                   other = current("gone.xdelta " + sum + " " + base + " " + sites);
+        const Mod fix = read(t / "A");   // (the last stamp is not this file's: Fix it again)
+        // (no eboot_base.txt: the sites are not checked; no program: it is not either)
+        fs::remove(txt);
+        const bool noSites = current(head + base + " " + wrong), noSitesBase = current(head + wrong + " " + sites);
+        set_program_base(t / "base" / "gone.elf", txt);
+        const bool noProgram = current(head + wrong + " " + wrong), noProgramShort = current(head + wrong);
+        set_program_base({}, {});
+        const bool unset = current(head + wrong + " " + wrong);
+        return all({expect(whole, "the whole line is not current"), expect(!baseWrong, "another program is current"),
+                    expect(!sitesWrong, "other sites are current"), expect(!old, "a line of three fields is current"),
+                    expect(!oldest, "a line of two fields is current"), expect(!other, "another file's line is current"),
+                    expect(fix.why == Problem::Program && fix.fixable() && fix.patches.empty(),
+                           "no Fix it: " + fix.problem),
+                    expect(noSites && !noSitesBase, "without eboot_base.txt"),
+                    expect(noProgram && !noProgramShort, "without the program"),
+                    expect(unset, "set_program_base unset")});
     });
     run("two_copies", [](const fs::path& t) {
         write(t / "A" / "v1" / "menu" / "m.tpf");
@@ -503,6 +591,33 @@ int main() {
             expect(l2.usable() && l2.root == t / "L" && l2.files == 1 && l2.patches.size() == 1,
                 "after: " + l2.problem + ", " + std::to_string(l2.files) + " files, " +
                     std::to_string(l2.patches.size()) + " patch files")});
+    });
+    // A loose mod that also ships a program: plan() leaves the program out, as loose_files does, so setup's patch file
+    // can be there and "Put its files in place" still finishes
+    run("program_with_loose_files", [&game](const fs::path& t) {
+        game(t);
+        write(t / "L" / "Fix" / "c0000.anibnd.dcx");
+        write(t / "L" / "EBOOT.BIN", "made-up program");
+        write(t / "L" / "dl" / "mod.xdelta", "made-up difference");
+        const Mod before = read(t / "L");
+        const std::string sum = ui::sha256_file(t / "L" / "EBOOT.BIN").substr(0, 16);
+        write(t / "L" / kEbootPatch, "# made-from: EBOOT.BIN " + sum + " 0123456789abcdef fedcba9876543210" + NL +
+                                         "Version: 1.2" + NL + "PPU-x:" + NL + "  \"A: data\":" + NL + "    Patch:" + NL +
+                                         "      - [ be32, 0x00010000, 0x60000000 ]" + NL);
+        Mod l = read(t / "L");
+        const bool loose = l.loose && l.why == Problem::NoGameFiles && l.patches.size() == 1;
+        plan(l);
+        const bool planned = l.why == Problem::NotInPlace && l.moves.size() == 1 &&
+                             l.moves[0].from == "Fix/c0000.anibnd.dcx" && l.moves[0].to == "chr/c0000/c0000.anibnd.dcx";
+        const std::string e = place(l);
+        const Mod after = read(t / "L");
+        return all({expect(before.why == Problem::Program && before.fixable() && before.programFile == "EBOOT.BIN",
+                           "before: " + before.problem),
+                    expect(loose, "not loose: " + l.problem), expect(planned, "plan: " + l.problem),
+                    expect(e.empty() && fs::exists(t / "L" / "EBOOT.BIN") && fs::exists(t / "L" / "dl" / "mod.xdelta"),
+                           "place: " + e),
+                    expect(after.usable() && after.root == t / "L" && after.files == 1 && after.patches.size() == 1,
+                           "after: " + after.problem)});
     });
     run("plan_two_to_one", [&game](const fs::path& t) {   // (a copy kept beside the mod's own file, any folder name)
         game(t);
@@ -1213,6 +1328,30 @@ x.y = 1
                     expect(pm::minutes_text(5, 8) == "about 5 to 8 minutes" &&
                                pm::minutes_text(1, 1) == "about 1 minute",
                            "minutes_text")});
+    });
+
+    // What the check found wrong for a mod's patch file (refused_for, check_failed_for), as the cards say it
+    run("program_mods_notes", [](const fs::path& dir) {
+        namespace pm = ui::program_mods;
+        const std::string p = ui::mods::utf8(dir / "mods" / "P" / "patch.yml"),
+                          q = ui::mods::utf8(dir / "mods" / "Q" / "patch.yml");
+        pm::Result r = pm::parse("code=1" + NL + "set=abc" + NL + "built=1" + NL + "patch=" + p + TAB + "Fast" + NL +
+                                 "refused=" + p + TAB + "Slow" + TAB + "it writes outside the program" + NL +
+                                 "refused=" + q + TAB + "Other" + TAB + "no" + NL);
+        r.files = {p, q};
+        pm::remember(r);
+        const std::vector<pm::Result::Refused> mine = pm::refused_for(p), none = pm::refused_for(p + ".other");
+        const bool okRefused = mine.size() == 1 && mine[0].patch == "Slow" && mine[0].why == "it writes outside the program" &&
+                               pm::refused_for(q).size() == 1 && none.empty() && pm::refused_for("").empty();
+        const bool noFailure = !pm::check_failed_for(p);
+        pm::Result bad = pm::parse("error=the check took too long" + NL);
+        bad.files = {p};
+        pm::remember(bad);
+        const bool failed = pm::check_failed_for(p) && !pm::check_failed_for(q) && !pm::check_failed_for("");
+        pm::remember(pm::Result{});
+        return all({expect(okRefused, "refused_for"), expect(noFailure, "a check that ran is not a failure"),
+                    expect(failed, "check_failed_for"),
+                    expect(pm::refused_for(p).empty() && !pm::check_failed_for(p), "after the reset")});
     });
 
     // ---- The builds kept for them: which are old, and removing those alone ----

@@ -1410,6 +1410,14 @@ bool env_on(const char* name) {
     return v && *v && std::strcmp(v, "0") != 0;
 }
 
+// Where setup keeps the game's own program and what it made it from, for the Mods list: a changed program's patch file
+// is current only when it was made from this one (mods.hpp's set_program_base). Set before any mod is read.
+void use_program_base() {
+    const std::filesystem::path& data = ui::setup::data_dir();
+    if (data.empty()) return;
+    ui::mods::set_program_base(data / "inputs" / "PS3_GAME" / "USRDIR" / "EBOOT.elf", data / "setup" / "eboot_base.txt");
+}
+
 }  // namespace
 
 // (ui::app() is app.cpp's. This file had a second copy, which linked only while nothing reached app.cpp first.)
@@ -1442,6 +1450,7 @@ extern "C" void des_ui_net_off(const char* why) {
 // the guest space is reserved. Not with DES_UI=0, which reads no settings (des_ui_early_init).
 extern "C" void des_ui_mods_early(void) {
     if (const char* v = std::getenv("DES_UI"); v && !std::strcmp(v, "0")) return;
+    use_program_base();
     ui::settings::apply_mods_early();
 }
 
@@ -1592,6 +1601,16 @@ void note_game_folder() {
         std::fprintf(stderr, "[setup] launch: this game folder is not noted (%s)\n", why.c_str());
 }
 
+// A check of the mods' program changes that failed (program_mods.hpp's Result::error): said before the game starts
+// without them, since nothing else would tell the player. Not in a run nobody watches (the log has it).
+void say_check_failed(const std::string& why) {
+    if (ui::settings::unattended_run()) return;
+    std::string text = why.size() > 300 ? why.substr(0, 300) + "..." : why;
+    ui::setup::notify(std::string(ui::kProductName),
+                      "The mods' program changes could not be checked (" + text + ").\n\nThe game starts without "
+                      "them. Your other mods are on.");
+}
+
 // Mods whose patches change the program's code (docs/184 stage 5b): the game's module is one built with them, kept for
 // each set of patches (program_mods.hpp). Asks the engine only when there are patch files (PS3_PATCHES: the mods' or
 // one given by hand), with the mods applied first (the same step des_vram_choose does right after, which runs once).
@@ -1601,6 +1620,7 @@ void note_game_folder() {
 bool program_mods_at_launch() {
     if (const char* off = std::getenv("DES_PROGRAM_MODS"); off && !std::strcmp(off, "0")) return false;
     if (std::getenv("PS3_GAME_MODULE")) return false;
+    use_program_base();
     ui::settings::apply_mods_early();
     const char* given = std::getenv("PS3_PATCHES");
     if (!given || !*given) return false;
@@ -1614,7 +1634,12 @@ bool program_mods_at_launch() {
     if (files.empty()) return false;
     const ui::program_mods::Result r = ui::program_mods::check(ui::setup::data_dir(), files);
     ui::mods::note_program_changes();
-    if (!r.error.empty() || r.code == 0) return false;
+    if (!r.error.empty()) {
+        std::fprintf(stderr, "[mods] the program changes could not be checked: the game starts without them\n");
+        say_check_failed(r.error);
+        return false;
+    }
+    if (r.code == 0) return false;
     if (r.built) {
         // The runtime opens both with getenv + fopen (game_host.c, ppu_patch.cpp): the system code page, as the
         // module's own path below (launch.module.string()). A path that page can't hold starts without them.
@@ -1731,6 +1756,7 @@ extern "C" void des_ui_early_init(void) {
     if (const char* v = std::getenv("DES_UI"); v && !std::strcmp(v, "0")) {
         return;
     }
+    use_program_base();
     ui::settings::load_and_apply_env();
     if (sSetupOnly) setup_only_env();
     sCrashDialog = sSetupOnly && crash_dialog_process();

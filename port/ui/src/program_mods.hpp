@@ -35,6 +35,7 @@ struct Result {
         std::string file, patch, why;
     };
     std::vector<Refused> refused;  // patches left out, and why
+    std::vector<std::string> files;  // the patch files the check was asked about (check() fills it; the mods' list)
 };
 
 // The engine's text as a Result (what check() reads; a test's input).
@@ -56,6 +57,12 @@ void remember(const Result& result);
 // A patch file (as the mods list it) is built into the program: last() lists a code patch from it. Paths are compared
 // without regard to the slash and, on Windows, to the case.
 bool changes_program(const std::string& patchFile);
+// The patches of that file that the engine left out, and why (last()'s refused=; same comparison of paths). Empty when
+// none, or before the check.
+std::vector<Result::Refused> refused_for(const std::string& patchFile);
+// This start's check failed (last().error) and that file was one it was asked about: its program changes are not in
+// this start, whatever they are.
+bool check_failed_for(const std::string& patchFile);
 
 // The sets kept under <data>/program_mods/ (about 1 GB each; nothing removes them on its own). A set's folder is named
 // by 16 lowercase hex digits, as setup names it; anything else there (a file, a folder of another name) is not a set

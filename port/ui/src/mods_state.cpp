@@ -87,6 +87,21 @@ std::string mods_gameplay_line(const mods::Mod& m) {
     return "Changes how the game plays. Online play is off while it's on (seamless co-op still works).";
 }
 
+std::vector<std::string> mods_program_notes(const mods::Mod& m) {
+    std::vector<std::string> notes;
+    for (const std::string& f : m.patches) {
+        if (program_mods::check_failed_for(f)) {
+            notes.push_back("The check of its program changes failed (" + program_mods::last().error +
+                            "): the game started without them.");
+            break;
+        }
+    }
+    for (const std::string& f : m.patches)
+        for (const program_mods::Result::Refused& x : program_mods::refused_for(f))
+            notes.push_back("Left out: " + x.patch + (x.why.empty() ? std::string() : ": " + x.why));
+    return notes;
+}
+
 std::string mods_gameplay_note(bool* offline) {
     if (!mods::gameplay_in_use()) return {};
     const bool coop = des::seamless::mode() != des::seamless::Mode::Off;

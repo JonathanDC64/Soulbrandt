@@ -6,12 +6,18 @@
 #include "path_utf8.hpp"
 #include "setup_engine.hpp"
 
+#ifdef _WIN32
+#include <windows.h>
+#pragma comment(lib, "gdi32.lib")   // (the waiting window's font)
+#endif
+
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <fstream>
 #include <mutex>
 #include <system_error>
+#include <thread>
 
 namespace ui::program_mods {
 
@@ -20,6 +26,9 @@ namespace {
 // The check answers in a second or two (it reads the patches and the set's folder, nothing more)
 constexpr std::chrono::seconds kCheckLimit{120};
 
+// How long the check runs before something says it is working (a check that answers in a second or two shows nothing)
+constexpr std::chrono::seconds kQuietFor{2};
+
 std::string utf8(const std::filesystem::path& p) {
     return path_utf8(p);  // (never throws: path_utf8.hpp)
 }
@@ -27,6 +36,61 @@ std::string utf8(const std::filesystem::path& p) {
 std::filesystem::path list_file(const std::filesystem::path& data) {
     return data / "setup" / "program_mods.txt";
 }
+
+#ifdef _WIN32
+// A small window in the middle of the screen that says the check is working, from a thread of its own, until it
+// is destroyed. Nothing else draws before the game starts (the game's own window is not up yet). It takes no focus
+// and no click. Off Windows nothing is drawn: the log line says it (the other launch messages are Windows-only too).
+class WaitingWindow {
+public:
+    explicit WaitingWindow(const wchar_t* text) : mText(text), mThread([this] { run(); }) {}
+    ~WaitingWindow() {
+        {
+            std::unique_lock<std::mutex> g(mLock);
+            mReady.wait(g, [this] { return mUp; });
+            if (mWindow) PostMessageW(mWindow, WM_CLOSE, 0, 0);
+        }
+        mThread.join();
+    }
+    WaitingWindow(const WaitingWindow&) = delete;
+    WaitingWindow& operator=(const WaitingWindow&) = delete;
+
+private:
+    void run() {
+        constexpr int w = 460, h = 72;
+        const int x = (GetSystemMetrics(SM_CXSCREEN) - w) / 2, y = (GetSystemMetrics(SM_CYSCREEN) - h) / 2;
+        // ("STATIC": the system's own label, so no class of ours to register; SS_CENTERIMAGE centres its line)
+        HWND window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", mText.c_str(),
+                                      WS_POPUP | WS_BORDER | WS_VISIBLE | SS_CENTER | SS_CENTERIMAGE, x, y, w, h,
+                                      nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (window) {
+            if (HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT)))
+                SendMessageW(window, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+        }
+        {
+            std::lock_guard<std::mutex> g(mLock);
+            mWindow = window;
+            mUp = true;
+        }
+        mReady.notify_all();
+        if (!window) return;
+        MSG msg;
+        while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+            if (msg.message == WM_CLOSE && msg.hwnd == window) break;
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        DestroyWindow(window);
+    }
+
+    std::wstring mText;
+    std::mutex mLock;
+    std::condition_variable mReady;
+    HWND mWindow = nullptr;
+    bool mUp = false;
+    std::thread mThread;   // (last: it starts at once, and reads the rest)
+};
+#endif
 
 void log_result(const Result& r, size_t files) {
     std::fprintf(stderr, "[mods] program changes: checked %zu patch file(s)\n", files);
@@ -57,6 +121,7 @@ std::vector<std::string> build_args(const std::filesystem::path& data) {
 Result check(const std::filesystem::path& data, const std::vector<std::string>& patchFiles) {
     Result r;
     r.ran = true;
+    r.files = patchFiles;
     const auto fail = [&](const std::string& why) {
         r.error = why;
         log_result(r, patchFiles.size());
@@ -99,7 +164,18 @@ Result check(const std::filesystem::path& data, const std::vector<std::string>& 
         return fail("the check could not start (" + process.why() + ")");
     {
         std::unique_lock<std::mutex> g(lock);
-        if (!ended.wait_for(g, kCheckLimit, [&] { return done; })) {
+        bool answered = ended.wait_for(g, kQuietFor, [&] { return done; });
+        if (!answered) {   // (slow: Python's first start, or a busy PC; the player sees that something is going on)
+            std::fprintf(stderr, "[mods] program changes: the check is taking a while (up to %lld s)\n",
+                         static_cast<long long>(kCheckLimit.count()));
+            g.unlock();
+#ifdef _WIN32
+            WaitingWindow waiting(L"Checking the mods' program changes. This can take a minute...");
+#endif
+            g.lock();
+            answered = ended.wait_for(g, kCheckLimit - kQuietFor, [&] { return done; });
+        }
+        if (!answered) {
             g.unlock();
             process.stop();
             return fail("the check took too long");
@@ -111,6 +187,7 @@ Result check(const std::filesystem::path& data, const std::vector<std::string>& 
         answer = text;
     }
     r = parse(answer);
+    r.files = patchFiles;
     if (!r.ran) {  // (nothing the engine's check prints: a crash or another version's script)
         r.ran = true;
         r.error = "the check gave no answer (exit " + std::to_string(status) + ")";

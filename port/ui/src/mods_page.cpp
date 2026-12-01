@@ -187,7 +187,11 @@ void ModsPage::render() {
             const bool bottom = mState.neighbour(i, 1) >= mState.all.size();
             rml = "<mod-check><icon class=\"" + std::string(on ? "check-box" : "check-box-blank") +
                   "\"/></mod-check><mod-text><mod-name>" + escape(m.name) + "</mod-name>";
-            if (!m.warnings.empty())   // (what, in the note below the list when it's focused)
+            if (const std::vector<std::string> notes = mods_program_notes(m); !notes.empty())   // (all of them below)
+                rml += "<mod-line class=\"warn\"><icon class=\"warning\"/>" + escape(notes[0]) +
+                       (notes.size() > 1 ? " (and " + std::to_string(notes.size() - 1) + " more)" : std::string()) +
+                       "</mod-line>";
+            else if (!m.warnings.empty())   // (what, in the note below the list when it's focused)
                 rml += "<mod-line class=\"warn\"><icon class=\"warning\"/>Something in it may go wrong.</mod-line>";
             else if (const std::string by = mState.covered_by(i); !by.empty())
                 rml += "<mod-line class=\"note\"><icon class=\"info\"/>Some of its changes are replaced by " +
@@ -272,6 +276,8 @@ void ModsPage::render_summary() {
             detail = escape(warn) + (detail.empty() ? "" : " ") + detail;
         if (const std::string note = mods::unused_note(m); m.usable() && !note.empty())
             detail += (detail.empty() ? "" : " ") + escape(note);
+        if (const std::vector<std::string> notes = mods_program_notes(m); m.usable() && !notes.empty())
+            detail = escape(mods::join(notes, " ")) + (detail.empty() ? "" : " ") + detail;
     } else if (const int j = focused_plugin(); j >= 0) {
         detail = escape(mState.plugin_note(static_cast<std::size_t>(j)));
     }
