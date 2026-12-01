@@ -313,8 +313,11 @@ void set_cursor(int shape) {
     if (sWindowUp.load()) rsx_d3d12_post_message(WM_DES_CURSOR, (unsigned long long)shape, 0);
 }
 
+// In pixels, as the positions map_mouse divides by it: the window thread hands them over in the drawable's pixels
+// (rsxc_window.inc's win_pt), not SDL's points. The two differ on a Mac's Retina screen (2 pixels a point) and a
+// scaled Wayland desktop; in points the pointer landed at twice its place there, past every button.
 void client_size(void* hwnd, int& width, int& height) {
-    SDL_GetWindowSize(static_cast<SDL_Window*>(hwnd), &width, &height);
+    SDL_GetWindowSizeInPixels(static_cast<SDL_Window*>(hwnd), &width, &height);
 }
 
 void hold_buttons(void*, bool down) {
