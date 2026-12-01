@@ -122,8 +122,10 @@ bool write_file(const fs::path& p, const Bytes& data) {
         return false;
     }
     fs::rename(tmp, p, ec);
-    if (ec) fs::remove(tmp, ec);
-    return !ec;
+    if (!ec) return true;
+    std::error_code gone;   // (not ec: a .part removed would clear the rename's error)
+    fs::remove(tmp, gone);
+    return false;
 }
 
 std::string lower(std::string s) {

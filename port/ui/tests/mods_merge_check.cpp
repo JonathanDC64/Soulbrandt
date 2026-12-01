@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -567,6 +568,19 @@ int main() {
               "a param archive: an added entry whose ID is taken, left out; a new ID, added " + r.error);
     }
 
+    {   // an entry name twice in one mod's archive: merged all the same (the first one), and said
+        const Bytes dup = bnd({{dir + "Test.param", param(with(kDisc, 10, [](R& r) { r.a = 70; }))},
+                               {dir + "other.bin", {'x', 'y', 'z'}},
+                               {dir + "Test.param", param(with(kDisc, 30, [](R& r) { r.c = 99; }))}});
+        const Bytes b = archive(param(with(kDisc, 20, [](R& r) { r.d = 80; })));
+        const Result r = run_merge(disc, {dup, b});
+        check(r.error.empty() && r.out == archive(param(with(with(kDisc, 10, [](R& r) { r.a = 70; }), 20,
+                                                             [](R& r) { r.d = 80; }))),
+              "an entry twice in a mod's archive: the first one is merged " + r.error);
+        check(r.twice.size() == 1 && r.twice[0].first == 0 && r.twice[0].second == dir + "Test.param",
+              "an entry twice in a mod's archive: the mod and the entry are named");
+    }
+
     // ---- Row names: the game doesn't read them ----
     std::vector<R> no20 = kDisc;
     no20.erase(no20.begin() + 1);
@@ -615,6 +629,32 @@ int main() {
         const Result r = run_merge(disc, {archive(param(with(kDisc, 20, [](R& r) { r.a = 1; }))), loop});
         check(r.out.empty() && r.error == "mod 2's file can't be unpacked",
               "an EDGE table that would loop: not read (" + r.error + ")");
+    }
+    {   // the other EDGE tables a made-up file can have: entries of fewer than 16 bytes, a chunk of 0 bytes or of 32 MB,
+        // each with 2^32 - 1 entries; and the same in the disc's file
+        struct V {
+            const char* what;
+            std::size_t at;
+            std::uint32_t value;
+        };
+        const Bytes other20 = archive(param(with(kDisc, 20, [](R& r) { r.a = 1; })));
+        for (const V& v : {V{"entries of 8 bytes", 0x58, 8}, V{"a chunk of 0 bytes", 0x5C, 0},
+                           V{"a chunk of 32 MB", 0x5C, 0x2000000}}) {
+            Bytes bad = edge(archive(param(with(kDisc, 10, [](R& r) { r.d = 3; }))));
+            put32(bad, v.at, v.value);
+            put32(bad, 0x68, 0xFFFFFFFFu);
+            const auto t0 = std::chrono::steady_clock::now();
+            const Result r = run_merge(disc, {other20, bad});
+            const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            check(r.out.empty() && r.error == "mod 2's file can't be unpacked" && secs < 5.0,
+                  std::string("an EDGE table with ") + v.what + ": refused at once (" + r.error + ")");
+        }
+        Bytes bad = edge(disc);
+        put32(bad, 0x58, 0);
+        put32(bad, 0x68, 0xFFFFFFFFu);
+        const Result r = run_merge(bad, {other20, archive(param(with(kDisc, 30, [](R& r) { r.a = 2; })))});
+        check(r.out.empty() && r.error == "the disc's file can't be unpacked",
+              "an EDGE table that would loop, in the disc's file: not read (" + r.error + ")");
     }
     {   // an archive whose 300 entries each hold all of it: not read as an archive
         Bytes span = bnd(std::vector<E>(300, E{dir + "x.bin", Bytes(64, 'x')}));
@@ -686,6 +726,20 @@ int main() {
         check(first && read_bytes(files / kRel) == both && given_first(files),
               "a start: a file that couldn't be written is tried again at the next");
     }
+    {   // the merged file's place is a folder that holds a file (the rename into place fails): not kept in list.txt either,
+        // so the next start writes it
+        const fs::path t = tmp / "blocked_dir", files = t / "merged" / "files";
+        const fs::path game = make_game(t, disc, true);
+        write_bytes(t / "A" / kRel, a10);
+        write_bytes(t / "B" / kRel, b20);
+        write_bytes(files / kRel / "in_the_way", {'x'});
+        start(game, {t / "A", t / "B"}, t / "merged");
+        const Bytes list = read_bytes(t / "merged" / "list.txt");
+        const bool first = g_vfsMods.empty() && std::string(list.begin(), list.end()).find(kRel) == std::string::npos;
+        start(game, {t / "A", t / "B"}, t / "merged");
+        check(first && read_bytes(files / kRel) == both && given_first(files),
+              "a start: a merged file whose place is a folder is not given, and is tried again at the next");
+    }
     {   // the param layouts can't be read: the archive isn't merged by value, and that isn't kept either
         const fs::path t = tmp / "no_layouts", files = t / "merged" / "files";
         const fs::path game = make_game(t, disc, false);
@@ -731,6 +785,64 @@ int main() {
         const std::vector<Pair> p = last_clashes();
         check(p.empty() && read_bytes(files / kRel) == b20 && given_first(files),
               "a start: a repacked copy of the disc's file loses nothing (" + std::to_string(p.size()) + " pairs)");
+    }
+    {   // the merged file cut short (a start that was stopped, a full disk): merged again; the same size, trusted; and a
+        // list.txt of the version before (without the file's size) isn't read at all
+        const fs::path t = tmp / "cut_short", files = t / "merged" / "files";
+        const fs::path game = make_game(t, disc, true);
+        write_bytes(t / "A" / kRel, a10);
+        write_bytes(t / "B" / kRel, b20);
+        start(game, {t / "A", t / "B"}, t / "merged");
+        const bool first = read_bytes(files / kRel) == both;
+        fs::resize_file(files / kRel, both.size() / 2, ec);
+        const bool cut = read_bytes(files / kRel).size() == both.size() / 2;
+        start(game, {t / "A", t / "B"}, t / "merged");
+        check(first && cut && read_bytes(files / kRel) == both && given_first(files),
+              "a start: a merged file cut short is merged again");
+        const Bytes junk(both.size(), 0xEE);
+        write_bytes(files / kRel, junk);
+        start(game, {t / "A", t / "B"}, t / "merged");
+        const bool trusted = read_bytes(files / kRel) == junk;
+        const Bytes raw = read_bytes(t / "merged" / "list.txt");
+        std::string old7;   // (each line without its last field, the size)
+        for (std::size_t at = 0; at < raw.size();) {
+            std::size_t end = at;
+            while (end < raw.size() && raw[end] != '\n') end++;
+            std::size_t tab = end;
+            while (tab > at && raw[tab - 1] != '\t') tab--;
+            if (tab > at) old7 += std::string(raw.begin() + std::ptrdiff_t(at), raw.begin() + std::ptrdiff_t(tab - 1)) + "\n";
+            at = end + 1;
+        }
+        write_bytes(t / "merged" / "list.txt", Bytes(old7.begin(), old7.end()));
+        start(game, {t / "A", t / "B"}, t / "merged");
+        check(!raw.empty() && !old7.empty() && trusted && read_bytes(files / kRel) == both && given_first(files),
+              "a start: a file at the size list.txt has is kept; an old 7-field list.txt is ignored");
+    }
+    {   // a file that can't be merged (a lower mod's can't be unpacked) under a copy of the disc's: the first mod
+        // whose file isn't the disc's, whole, not the first mod's copy
+        const fs::path t = tmp / "fallback", files = t / "merged" / "files";
+        const fs::path game = make_game(t, disc, true);
+        write_bytes(t / "A" / kRel, disc);
+        write_bytes(t / "B" / kRel, b20);
+        Bytes bad = edge(a10);
+        std::memcpy(&bad[0x28], "KRAK", 4);
+        write_bytes(t / "C" / kRel, bad);
+        start(game, {t / "A", t / "B", t / "C"}, t / "merged");
+        check(read_bytes(files / kRel) == b20 && given_first(files),
+              "a start: a file not merged, under a copy of the disc's: the next mod's, whole");
+    }
+    {   // an entry twice in a mod's archive: merged, and said in list.txt (the lines of the file)
+        const fs::path t = tmp / "twice", files = t / "merged" / "files";
+        const fs::path game = make_game(t, disc, true);
+        write_bytes(t / "A" / kRel, bnd({{dir + "Test.param", param(with(kDisc, 10, [](R& r) { r.a = 70; }))},
+                                         {dir + "other.bin", {'x', 'y', 'z'}},
+                                         {dir + "Test.param", discParam}}));
+        write_bytes(t / "B" / kRel, b20);
+        start(game, {t / "A", t / "B"}, t / "merged");
+        const Bytes list = read_bytes(t / "merged" / "list.txt");
+        const std::string text(list.begin(), list.end());
+        check(read_bytes(files / kRel) == both && text.find("Test.param twice") != std::string::npos,
+              "a start: an entry twice in a mod's archive is merged, and said");
     }
     for (const char* name : {"PS3_VFS_ROOT", "PS3_VFS_MODS", "DES_MODS_MERGE_DIR"}) set_env(name, "");
     fs::remove_all(tmp, ec);
