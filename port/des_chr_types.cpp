@@ -27,7 +27,8 @@
  *
  * Knob (tests): DES_CHR_TYPES_FILL=<1-63> makes that many of the game's 64 slots (the last ones) count as taken, so
  * the slots here are used with fewer kinds of character. It works with them off too (no mods), to see what a full
- * table does without them: the game's error report and the limit's line. */
+ * table does without them: the game's error report and the limit's line. With it, each type that moves is logged
+ * (without it, the first 8 and then every 50th). */
 #include "ps3emu/ppu_lift.h"
 #include "des_region.h"   /* DES_AT: the running disc's addresses */
 #include <cstdint>
@@ -185,7 +186,7 @@ void at_slot(ppu_context* ctx)
         moves = ++s_moves;
     }
     ctx->crf[7] = 2;   /* "equal": free (the game writes the new type over the moved one next) */
-    if (moves <= 8 || moves % 50 == 0) {
+    if (moves <= 8 || moves % 50 == 0 || fill()) {   /* (each one with the test knob) */
         char name[16];
         name_of(uint32_t(ctx->gpr[28]), name);
         std::fprintf(stderr, "[chrtypes] character type %s: the game's slots are full (%d of them%s), so a type moves "
