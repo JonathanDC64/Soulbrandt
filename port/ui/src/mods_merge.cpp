@@ -122,9 +122,18 @@ bool write_file(const fs::path& p, const Bytes& data) {
     fs::create_directories(p.parent_path(), ec);
     fs::path tmp = p;
     tmp += ".part";
+    // (Renamed into place only when every byte got there: a full disk or a failed write leaves the old file, or none.)
+    bool good;
     {
         std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f || !f.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()))) return false;
+        f.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+        f.flush();
+        f.close();
+        good = !f.fail();
+    }
+    if (!good) {
+        fs::remove(tmp, ec);
+        return false;
     }
     fs::rename(tmp, p, ec);
     if (ec) fs::remove(tmp, ec);
@@ -731,9 +740,11 @@ bool merge(const Bytes& discFile, const std::vector<Bytes>& modFiles, const Layo
         else changing.push_back(m);
     const auto take_whole = [&](std::size_t m, std::string why) {
         std::vector<bool> copies = std::move(r.copies);
+        auto twice = std::move(r.twice);
         r = Result{};
         r.used.assign(modFiles.size(), 0);
         r.copies = std::move(copies);
+        r.twice = std::move(twice);
         r.used[m] = 1;
         r.whole = m;
         r.why = std::move(why);
@@ -784,8 +795,8 @@ bool merge(const Bytes& discFile, const std::vector<Bytes>& modFiles, const Layo
                 return false;
             }
             for (BndFile& f : files) {
-                std::string key = key_of(f.name);
-                theirs[m].emplace(std::move(key), std::move(f));
+                std::string key = key_of(f.name), name = f.name;
+                if (!theirs[m].emplace(std::move(key), std::move(f)).second) r.twice.emplace_back(m, std::move(name));
             }
         }
         // A param archive: its params merged by value, an entry a mod adds added. Any other archive (text, an
@@ -936,15 +947,17 @@ struct Have {
 struct Outcome {
     std::string key;
     bool file = false, retry = false;
+    std::uint64_t size = 0;   // the file written (file): a start trusts it only at this size
     std::string before, under;
     std::vector<std::string> lines;
     std::vector<std::pair<std::pair<std::string, std::string>, std::size_t>> pairs;
 };
 
 // list.txt: per file, "<rel lowercase>\t<key>\t<0 or 1>\t<before>\t<lines, kSep2 between>\t<pairs: lost kSep kept
-// kSep n, kSep2 between>\t<under>". The key: kListVersion (a new one when what a file comes to changes, so each file
-// is merged again), the disc file's size and time, and each mod's name, file and its size and time.
-constexpr const char* kListVersion = "merge 3";
+// kSep n, kSep2 between>\t<under>\t<the written file's size>". The key: kListVersion (a new one when what a file
+// comes to changes, so each file is merged again), the disc file's size and time, and each mod's name, file and its
+// size and time.
+constexpr const char* kListVersion = "merge 4";
 constexpr char kSep = '\x1E', kSep2 = '\x1F';
 
 std::string stamp(const fs::path& p) {
@@ -1000,7 +1013,7 @@ std::map<std::string, Outcome> read_list(const fs::path& p) {
     std::string line;
     while (std::getline(f, line)) {
         const std::vector<std::string> parts = split_on(line, '\t');
-        if (parts.size() != 7) continue;
+        if (parts.size() != 8) continue;
         Outcome o;
         o.key = parts[1];
         o.file = parts[2] == "1";
@@ -1011,6 +1024,7 @@ std::map<std::string, Outcome> read_list(const fs::path& p) {
             if (v.size() == 3) o.pairs.push_back({{v[0], v[1]}, std::size_t(std::strtoull(v[2].c_str(), nullptr, 10))});
         }
         o.under = parts[6];
+        o.size = std::strtoull(parts[7].c_str(), nullptr, 10);
         out[parts[0]] = std::move(o);
     }
     return out;
@@ -1025,7 +1039,7 @@ void write_list(const fs::path& p, const std::map<std::string, Outcome>& list) {
         for (std::size_t i = 0; i < o.pairs.size(); i++)
             s += (i ? std::string(1, kSep2) : "") + o.pairs[i].first.first + kSep + o.pairs[i].first.second + kSep +
                  std::to_string(o.pairs[i].second);
-        s += "\t" + o.under + "\n";
+        s += "\t" + o.under + "\t" + std::to_string(o.size) + "\n";
     }
     write_file(p, Bytes(s.begin(), s.end()));
 }
@@ -1037,23 +1051,30 @@ Outcome merge_one(const std::string& rel, const fs::path& discFile, const std::v
     Outcome o;
     Bytes disc;
     std::vector<Bytes> theirs(have.size());
-    const bool discRead = read_file(discFile, disc);
-    bool readAll = discRead;
-    for (std::size_t k = 0; k < have.size(); k++) readAll = read_file(have[k].path, theirs[k]) && readAll;
+    std::vector<bool> got(have.size(), false);
+    bool discRead = false, readAll = false;
     Result r;
     bool merged = false;
     std::string error = "a file can't be read";
-    if (readAll) {
-        // (a made-up file can still ask for more memory than there is: then this file isn't merged, the others are)
-        try {
+    // (a made-up file can still ask for more memory than there is: then this file isn't merged, the others are)
+    try {
+        discRead = read_file(discFile, disc);
+        readAll = discRead;
+        for (std::size_t k = 0; k < have.size(); k++) {
+            got[k] = read_file(have[k].path, theirs[k]);
+            readAll = got[k] && readAll;
+        }
+        if (readAll) {
             merged = merge(disc, theirs, layouts, r);
             error = r.error;
-        } catch (const std::exception& e) {
-            r = Result{};
-            error = std::string("it can't be merged: ") + e.what();
-            o.retry = true;
         }
+    } catch (const std::exception& e) {
+        r = Result{};
+        error = std::string(readAll ? "it can't be merged: " : "a file can't be read: ") + e.what();
+        o.retry = true;
     }
+    for (const auto& [k, entry] : r.twice)
+        o.lines.push_back("[mods] " + rel + ": " + names[k] + "'s has " + entry + " twice: the first one is merged");
     // When the game gets the w-th mod's file whole: each other mod whose file changes something else lost to it,
     // once for the file (the Mods window's "replaced by" note).
     const auto lost_to = [&](std::size_t w) {
@@ -1066,6 +1087,27 @@ Outcome merge_one(const std::string& rel, const fs::path& discFile, const std::v
     };
     if (!merged) {
         o.retry = o.retry || !readAll;
+        // The first mod whose file isn't the disc's, whole (as merge's take_whole): a copy of the disc's above it
+        // would hide its changes. Written here only when that isn't the first mod's, which the game gets anyway.
+        std::size_t w = 0;
+        if (discRead)
+            for (std::size_t k = 0; k < have.size(); k++) {
+                const bool copy = k < r.copies.size() ? r.copies[k] : theirs[k] == disc;
+                if (got[k] && !copy) {
+                    w = k;
+                    break;
+                }
+            }
+        if (w != 0) {
+            o.file = write_file(outFile, theirs[w]);
+            if (o.file) {
+                o.size = theirs[w].size();
+                o.lines.push_back("[mods] " + rel + ": not merged (" + error + "): " + names[w] + "'s is used whole");
+                lost_to(w);
+                return o;
+            }
+            o.retry = true;
+        }
         o.lines.push_back("[mods] " + rel + ": not merged (" + error + "): " + names[0] + "'s is used whole");
         lost_to(0);
         return o;
@@ -1079,6 +1121,7 @@ Outcome merge_one(const std::string& rel, const fs::path& discFile, const std::v
             return o;
         }
         o.file = write_file(outFile, r.out);
+        o.size = r.out.size();
         if (!o.file) {
             o.retry = true;
             o.lines.push_back("[mods] " + rel + ": " + names[r.whole] + "'s can't be written in the merged files' "
@@ -1098,6 +1141,7 @@ Outcome merge_one(const std::string& rel, const fs::path& discFile, const std::v
         return o;
     }
     o.file = true;
+    o.size = r.out.size();
     std::string counts;
     for (std::size_t k = 0; k < have.size(); k++)
         counts += (k ? ", " : "") + names[k] + " " + std::to_string(r.used[k]);
@@ -1164,7 +1208,18 @@ void run() {
             if (!it->is_regular_file(ec)) continue;
             const std::string rel = utf8(fs::relative(it->path(), mod.root, ec));
             if (!mods::merged_file(rel)) continue;
-            owners[lower(rel)].push_back({m, it->path(), rel});
+            std::vector<Have>& list = owners[lower(rel)];
+            if (!list.empty() && list.back().mod == m) {
+                // Two of its files whose paths differ only in case (Linux keeps both): the one that sorts first, byte
+                // by byte, on every system, and the mod counted once.
+                Have& was = list.back();
+                const std::string other = rel < was.rel ? was.rel : rel;
+                if (rel < was.rel) was = {m, it->path(), rel};
+                std::fprintf(stderr, "[mods] %s: %s and %s differ only in case: %s is merged\n", mod.name.c_str(),
+                             was.rel.c_str(), other.c_str(), was.rel.c_str());
+                continue;
+            }
+            list.push_back({m, it->path(), rel});
         }
     }
 
@@ -1194,7 +1249,13 @@ void run() {
         }
         Outcome o;
         const auto old = before.find(low);
-        if (old != before.end() && old->second.key == key && (!old->second.file || fs::is_regular_file(outFile, ec))) {
+        // (A file written before is trusted at the size it had then: one cut short is merged again.)
+        const auto written_ok = [&](const Outcome& was) {
+            if (!was.file) return true;
+            const std::uintmax_t size = fs::file_size(outFile, ec);
+            return !ec && size == was.size;
+        };
+        if (old != before.end() && old->second.key == key && written_ok(old->second)) {
             o = old->second;
         } else {
             read++;

@@ -53,6 +53,8 @@ struct Result {
                                     // with an error, those found before it)
     std::vector<std::pair<std::size_t, std::string>> leftOut;   // entries a mod adds to a param archive that the
                                     // merged one leaves out, as their IDs are another entry's: the mod, the entry
+    std::vector<std::pair<std::size_t, std::string>> twice;   // entries a mod's archive has twice (by name): the
+                                    // mod, the entry. The first one is merged.
     std::string error;              // why nothing was merged ("" when out is the merged file)
     std::size_t whole = std::size_t(-1);   // not merged but this mod's file taken whole (out is it): the others'
     std::string why;                       // are the disc's, or merging it isn't safe (why says which)
