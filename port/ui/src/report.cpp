@@ -1000,7 +1000,7 @@ void make_issue_report(std::vector<uint8_t> rgba, int width, int height, std::st
     for (File& f : save) files.push_back(std::move(f));
     const auto zip = write_bundle("issue-" + stamp, files);
     // (What happened is the player's to write; the form asks for it, and for the zip)
-    std::string details = "## System\n```\n" + system + game + "```\n\n";
+    std::string details = "## System\n```\n" + system_summary(system) + "```\n\n";
     details += zip.empty() ? "(The report file could not be saved.)\n"
                            : "Report file: `" + narrow(zip.filename().wstring()) + "` (" +
                                  (no_desktop() ? "beside the file this link came from" : "its folder is open") +
@@ -1999,6 +1999,23 @@ bool renderer_crash_note(char* line, size_t cap) {
 #endif
 }
 
+std::string system_summary(const std::string& system) {
+    static const char* const kKeep[] = {"ps3recomp:", "Mods:", "Renderer:", "OS:", "CPU:", "Memory:", "GPU:"};
+    std::string out;
+    for (size_t i = 0, n = 0; i < system.size(); n++) {
+        size_t e = system.find('\n', i);
+        if (e == std::string::npos) e = system.size();
+        std::string line = system.substr(i, e - i);
+        i = e + 1;
+        bool keep = n == 0;  // (the version)
+        for (const char* k : kKeep) keep = keep || line.compare(0, std::strlen(k), k) == 0;
+        if (!keep) continue;
+        if (line.size() > 160) line = line.substr(0, 157) + "...";
+        out += line + "\n";
+    }
+    return out;
+}
+
 std::string system_info() {
     std::ostringstream o;
     // The game's own process (it has shown a frame of its own), not the crash dialog's or setup's: only then are this
@@ -2230,10 +2247,12 @@ std::filesystem::path write_bundle(const std::string& stem, const std::vector<Fi
 }
 
 std::string issue_url(const std::string& title, const std::string& what, const std::string& details) {
-    // (A player who is not signed in goes through GitHub's sign-in page with this link as its return_to, encoded
-    // again; that page fails with error 500 once the text is about 5000 bytes, measured 2026-12-01: 4000 loads.
-    // So the encoded text stays under 3000 bytes, and the report file has the rest.)
-    constexpr size_t kMax = 3000;
+    // (A player who is not signed in goes through GitHub's sign-in with this link as its return_to. The sign-in page
+    // fails with error 500 once the text is about 5000 bytes (measured 2026-12-01), and a tester with 3000 still had
+    // the 500 right after signing in: the steps after the password (two-factor, a new device) keep return_to in the
+    // session cookie, which a browser holds to 4 KB. So the encoded text stays under 1200 bytes, the link under
+    // about 1.3 KB, and the report file has the rest.)
+    constexpr size_t kMax = 1200;
     std::string w = what, d = details;
     const auto size = [&] { return url_encode(w).size() + url_encode(d).size(); };
     while (size() > kMax && d.size() > 200) {
