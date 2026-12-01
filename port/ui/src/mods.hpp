@@ -67,6 +67,9 @@ struct Mod {
     bool program = false;               // a patch of it changes the program's code, so the game is built again with it
                                         // (program_mods.hpp, docs/184 stage 5b); known once this start's check ran. It
                                         // stays a gameplay mod.
+    std::vector<std::string> warnings;  // what may go wrong once it's on, a sentence each (an NPC param older than the
+                                        // game takes, a file name too long for the game): said on its card, and it
+                                        // can still be turned on
 
     bool usable() const { return why == Problem::None; }
 };
@@ -149,6 +152,8 @@ bool movie_file(const std::string& rel, std::string* original = nullptr);
 bool movie_found(const std::string& rel);
 // The Mods window's note on a mod's files that the game never opens (Mod::unused); "" when it has none.
 std::string unused_note(const Mod& mod);
+// The Mods window's note on what may go wrong with a mod (Mod::warnings); "" when nothing.
+std::string warning_note(const Mod& mod);
 
 // For a loose mod (files with no game folders, as some mods ship: "c0000.anibnd.dcx", "mapstudio\m01_00_00_00.msb"):
 // where each file goes, from the game's own files (PS3_VFS_ROOT's USRDIR). Each file's name, and the folders it is in,

@@ -5,7 +5,7 @@
  * enemy that doesn't appear. Each full condition below gets one log line naming the limit, and the problem report's
  * system lines list the limits reached this run, so a player's report says which one a mod hit:
  * - 64 character types loaded at once (func_002BE008 scans 64 slots; the 65th gets slot -1 and the game's error
- *   report, EneDatMan.cpp line 117);
+ *   report, EneDatMan.cpp line 117), 128 with mods (des_chr_types.cpp adds 64 slots when the heaps grow);
  * - 16 character sound banks at once (func_003DF118: a 17th character has no sound effects), 46 with mods
  *   (des_sound_banks.cpp adds 30 slots when the sound engine has 60 bank sets);
  * - character sound banks only for IDs 1 to 8999 (the same function's first test);
@@ -22,8 +22,8 @@
  * on from) are counted here too, with the last one, for the same report line.
  *
  * Nothing here changes what the game does: it only says so (des_sound_banks.cpp, called from the sound bank hooks
- * first, does). The lines are on with or without mods. Each limit's line
- * comes the first 4 times and then every 100th, with the count. */
+ * first, does, and so does des_chr_types.cpp, with hooks of its own). The lines are on with or without mods. Each
+ * limit's line comes the first 4 times and then every 100th, with the count. */
 #include "ps3emu/ppu_lift.h"   /* ppu_context */
 #include "des_meter.h"         /* des_limits_lights */
 
@@ -48,7 +48,7 @@ struct LimitInfo {
     const char* what;   /* what the game does then */
 };
 const LimitInfo kInfo[kLimits] = {
-    {"64 character types loaded at once", "the character is not made"},
+    {"64 character types loaded at once (128 with mods)", "the character is not made"},
     {"16 character sound banks at once (46 with mods)", "the character has no sound effects"},
     {"character sound banks only for IDs 1 to 8999", "the character has no sound effects"},
     {"512 point lights", "the light is not drawn"},
@@ -121,13 +121,15 @@ extern "C" void des_limits_lights(unsigned* now, unsigned* area_most)
 extern "C" bool des_sound_banks_entry(ppu_context* ctx);   /* des_sound_banks.cpp: the slots past the game's 16 */
 extern "C" bool des_sound_banks_full(ppu_context* ctx);
 extern "C" int des_sound_banks_most(void);
+extern "C" int des_chr_types_most(void);   /* des_chr_types.cpp: the slots past the game's 64 */
+extern "C" void des_chr_types_name(uint32_t key, char* out, unsigned n);
 
 extern "C" void des_limit_hook(ppu_context* ctx, uint32_t addr)
 {
     char d[64];
     switch (addr) {
-    case 0x002BE174u:   /* func_002BE008, li r31,-1: no free slot among the 64 (r28 the character type) */
-        std::snprintf(d, sizeof d, "c%04u", unsigned(uint32_t(ctx->gpr[28])));
+    case 0x002BE174u:   /* func_002BE008, li r31,-1: no free slot among the 64 (r28 the character type's name) */
+        des_chr_types_name(uint32_t(ctx->gpr[28]), d, sizeof d);
         hit(kChrTypes, d);
         break;
     case 0x003DF134u: {   /* func_003DF118, cmplwi r0,8998 with r0 = ID - 1 (r3 the ID; 0 is "no bank") */
@@ -177,6 +179,10 @@ extern "C" unsigned des_limits_summary(char* out, unsigned n)
         if (!c) continue;
         if (!s.empty()) s += "; ";
         s += std::string(kInfo[k].name) + " (" + std::to_string(c) + "x, last " + s_last[k] + ")";
+    }
+    if (const int m = des_chr_types_most()) {
+        if (!s.empty()) s += "; ";
+        s += "character types past the game's 64: up to " + std::to_string(m) + " at once";
     }
     if (const int m = des_sound_banks_most()) {
         if (!s.empty()) s += "; ";

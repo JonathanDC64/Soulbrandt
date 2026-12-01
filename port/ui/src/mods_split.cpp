@@ -13,6 +13,8 @@
 //   - the mod's full texture goes to the store as a DDS, named after the stand-in as the renderer's texture pack
 //     names a texture (ps3recomp rsx_texture_pack.h: <w>x<h>_<class>_<hash of level 0>.dds);
 //   - the file with its stand-ins is written to the derived folder, packed as a DFLT DCX when the mod's was a DCX.
+// The files two mods both change (mods_merge.cpp) are merged first, and the merged files count here as the first
+// mod's: an equipment piece the merge gave is split like any other, and the mods' own copies of it are left alone.
 // The derived folder goes first in PS3_VFS_MODS, so the game opens the stand-ins; RSX_TEXTURE_PACK names the store,
 // so the renderer draws the full textures. With the store off the game draws the stand-ins: the mod's own smaller
 // levels. The legacy renderer has no texture pack: on that route (known once the settings are applied) undo() takes
@@ -28,6 +30,7 @@
 #include "mods_split.hpp"
 
 #include "mods.hpp"
+#include "mods_merge.hpp"
 #include "path_utf8.hpp"
 #include "report.hpp"
 
@@ -645,7 +648,7 @@ fs::path folder() {
     return data.empty() ? fs::path() : data / "mod_textures";
 }
 
-void run() {
+void run(const fs::path& merged) {
     const auto& mods = ui::mods::in_use();
     if (mods.empty()) return;
     if (const char* v = std::getenv("DES_MODS_SPLIT"); v && std::strcmp(v, "0") == 0) {
@@ -667,50 +670,55 @@ void run() {
     std::size_t read = 0, textures = 0, derivedFiles = 0, failed = 0;
     std::uint64_t saved = 0;
     std::error_code ec;
-    for (const ui::mods::Mod& m : mods) {
-        if (m.root.empty()) continue;
-        for (auto it = fs::recursive_directory_iterator(m.root, ec); !ec && it != fs::recursive_directory_iterator();
-             it.increment(ec)) {
-            if (!it->is_regular_file(ec)) continue;
-            const std::string rel = utf8(fs::relative(it->path(), m.root, ec));
-            const std::string low = lower(rel);
-            if (!seen.insert(low).second || !holds_textures(low)) continue;
-            const fs::path disc = usr / from_utf8(rel);
-            if (!fs::is_regular_file(disc, ec)) continue;   // (a new file: no disc size to compare with)
-            const std::string key = utf8(it->path());
-            Line l{stamp(it->path()), stamp(disc), "-", {}};
-            const auto old = before.find(key);
-            bool reuse = old != before.end() && old->second.modStamp == l.modStamp &&
-                         old->second.discStamp == l.discStamp;
-            if (reuse && old->second.derived != "-" && !fs::is_regular_file(files / from_utf8(old->second.derived), ec))
-                reuse = false;
-            for (const std::string& s : reuse ? old->second.store : std::vector<std::string>())
-                if (!fs::is_regular_file(store / s, ec)) reuse = false;
-            if (reuse) {
-                l = old->second;
-                for (const std::string& s : l.store) sStore.emplace(s, 0);
-            } else {
-                read++;
-                Made made;
-                Bytes out;
-                const int r = split_one(it->path(), disc, store, out, made);
-                if (r < 0 || made.failed || (r > 0 && !write_file(files / from_utf8(rel), out))) {
-                    failed++;   // (no line: the next start reads it again; this one gives the mod's file whole)
-                    continue;
-                }
-                if (r > 0) {
-                    l.derived = rel;
-                    l.store = made.store;
-                    saved += made.saved;
-                }
+    // One file of a mod's folder, or of the merged files' (root): its rel path below root is its place below USRDIR.
+    auto one_file = [&](const fs::path& root, const fs::path& path) {
+        const std::string rel = utf8(fs::relative(path, root, ec));
+        const std::string low = lower(rel);
+        if (!seen.insert(low).second || !holds_textures(low)) return;
+        const fs::path disc = usr / from_utf8(rel);
+        if (!fs::is_regular_file(disc, ec)) return;   // (a new file: no disc size to compare with)
+        const std::string key = utf8(path);
+        Line l{stamp(path), stamp(disc), "-", {}};
+        const auto old = before.find(key);
+        bool reuse = old != before.end() && old->second.modStamp == l.modStamp && old->second.discStamp == l.discStamp;
+        if (reuse && old->second.derived != "-" && !fs::is_regular_file(files / from_utf8(old->second.derived), ec))
+            reuse = false;
+        for (const std::string& s : reuse ? old->second.store : std::vector<std::string>())
+            if (!fs::is_regular_file(store / s, ec)) reuse = false;
+        if (reuse) {
+            l = old->second;
+            for (const std::string& s : l.store) sStore.emplace(s, 0);
+        } else {
+            read++;
+            Made made;
+            Bytes out;
+            const int r = split_one(path, disc, store, out, made);
+            if (r < 0 || made.failed || (r > 0 && !write_file(files / from_utf8(rel), out))) {
+                failed++;   // (no line: the next start reads it again; this one gives the mod's file whole)
+                return;
             }
-            if (l.derived != "-") {
-                derivedFiles++;
-                textures += l.store.size();
+            if (r > 0) {
+                l.derived = rel;
+                l.store = made.store;
+                saved += made.saved;
             }
-            now[key] = std::move(l);
         }
-    }
+        if (l.derived != "-") {
+            derivedFiles++;
+            textures += l.store.size();
+        }
+        now[key] = std::move(l);
+    };
+    auto each_file = [&](const fs::path& root) {
+        for (auto it = fs::recursive_directory_iterator(root, ec); !ec && it != fs::recursive_directory_iterator();
+             it.increment(ec))
+            if (it->is_regular_file(ec)) one_file(root, it->path());
+    };
+    // The merged files first (mods_merge.cpp, docs/184 stage 7): the game gets those ahead of the mods' own copies,
+    // so the mods' copies of the same files are left alone below, and a merged file's textures are split like a mod's.
+    if (!merged.empty()) each_file(merged);
+    for (const ui::mods::Mod& m : mods)
+        if (!m.root.empty()) each_file(m.root);
 
     std::set<std::string> keepFiles, keepStore;
     for (const auto& [file, l] : now) {
@@ -759,9 +767,19 @@ void undo(const char* why) {
 }  // namespace ui::mods_split
 
 // des_ui.h: for des_vram.cpp, after the mods in use are known and before the game opens a file.
+// The merge has run already (des_vram.cpp): when it gave a folder of merged files (the first in PS3_VFS_MODS: not
+// with DES_MODS_MERGE=0, or nothing merged), those are split too.
 extern "C" void des_ui_mods_split(void) {
     if (const char* v = std::getenv("DES_UI"); v && !std::strcmp(v, "0")) return;
-    ui::mods_split::run();
+    namespace fs = std::filesystem;
+    fs::path merged = ui::mods_merge::folder();
+    if (!merged.empty()) merged /= "files";
+    const char* given = std::getenv("PS3_VFS_MODS");
+    const std::string first = given ? std::string(given, std::strcspn(given, "|")) : std::string();
+    std::error_code ec;
+    if (merged.empty() || first.empty() || !fs::equivalent(ui::mods_split::from_utf8(first), merged, ec) || ec)
+        merged.clear();
+    ui::mods_split::run(merged);
 }
 
 // des_ui.h: for des_vram.cpp, once the renderer's route is known, when it draws no texture pack.
