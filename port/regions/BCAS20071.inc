@@ -332,8 +332,18 @@ DES_REGION_ADDR(0x0059E3A8, 0x0059F640)  /* call */
 DES_REGION_ADDR(0x005A5920, 0x005A6BB8)  /* call */
 DES_REGION_ADDR(0x005C2810, 0x005C3AA8)  /* call */
 DES_REGION_ADDR(0x005C2848, 0x005C3AE0)  /* call */
+DES_REGION_ADDR(0x005E31F0, 0x005E4488)  /* call des_point_lights: a light of the point light pool made (its constructor) */
+DES_REGION_ADDR(0x005E3C6C, 0x005E4F04)  /* hook des_point_lights_hook: cmplwi r4,511, a point light updated */
 DES_REGION_ADDR(0x005E3CCC, 0x005E4F64)  /* hook des_limit_hook: cmpwi r0,511, point lights */
+DES_REGION_ADDR(0x005E3DD4, 0x005E506C)  /* hook des_point_lights_hook: stw r0,0x6414(r27), the point light pool made */
 DES_REGION_ADDR(0x005E3EB4, 0x005E514C)  /* hook des_limit_hook: cmpwi r0,511, point lights */
+DES_REGION_ADDR(0x005E3F60, 0x005E51F8)  /* hook des_point_lights_hook: cmplwi r4,511, a point light's drawing object */
+DES_REGION_ADDR(0x005E3F90, 0x005E5228)  /* hook des_point_lights_hook: cmplwi r4,511, a point light taken out */
+DES_REGION_ADDR(0x005E40DC, 0x005E5374)  /* hook des_limit_hook: cmpwi r0,511, point lights (the third kind) */
+DES_REGION_ADDR(0x005E423C, 0x005E54D4)  /* hook des_point_lights_hook: stw r0,0x6414(r27), the point light pool made (other constructor) */
+DES_REGION_ADDR(0x005E431C, 0x005E55B4)  /* hook des_point_lights_hook: lwz r3,0x6414(r3), the point light pool goes */
+DES_REGION_ADDR(0x005E440C, 0x005E56A4)  /* hook des_point_lights_hook: lwz r3,0x6414(r3), the point light pool goes (another destructor) */
+DES_REGION_ADDR(0x005E4500, 0x005E5798)  /* hook des_point_lights_hook: lwz r3,0x6414(r3), the point light pool goes (the deleting destructor) */
 DES_REGION_ADDR(0x005F7254, 0x005F84EC)  /* hook des_cut_cam */
 DES_REGION_ADDR(0x005F72EC, 0x005F8584)  /* hook des_cut_cam */
 DES_REGION_ADDR(0x005F7394, 0x005F862C)  /* hook des_cut_cam */

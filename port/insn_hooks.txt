@@ -436,3 +436,17 @@
 0x002BE380=des_chr_types_hook   # bne cr7 in func_002BE330, after its walk: the types here are asked whether their files have loaded (r29 the manager)
 0x002BE430=des_chr_types_hook   # bdnz in func_002BE3A0 (make the manager): its 64 slots are empty, and those here too (r31 the manager)
 0x002BE4E4=des_chr_types_hook   # cmpwi cr7,r28,0 in func_002BE458 (take a type out), after its walk: a type here leaves (r28 the type)
+
+# des_point_lights_hook (port/des_point_lights.cpp): point lights past the game's 512, with mods (docs/184 stage 6c):
+# a second pool of 512 for a full one, run by the game's own code; without mods only the test knob
+# DES_POINT_LIGHTS_FILL acts. The makers' tests (0x005E3CCC, 0x005E3EB4 above and 0x005E40DC here) go through
+# des_limit_hook, which calls des_point_lights.cpp first.
+0x005E40DC=des_limit_hook   # cmpwi r0,511 in func_005E40B0: the third kind of light; the 512 in use (r0 the count)
+0x005E3F60=des_point_lights_hook   # cmplwi r4,511 in func_005E3F58 (a light's drawing object): a handle past 512 reads the second pool (r3 the pool)
+0x005E3C6C=des_point_lights_hook   # cmplwi r4,511 in func_005E3C58 (update a light): the same
+0x005E3F90=des_point_lights_hook   # cmplwi r4,511 in func_005E3F90 (take a light out): the same, and its handle is free
+0x005E3DD4=des_point_lights_hook   # stw r0,0x6414(r27) in func_005E3D70 (make the pool): a new pool has no second one (r27 the pool)
+0x005E423C=des_point_lights_hook   # stw r0,0x6414(r27) in func_005E41D8, its other constructor: the same
+0x005E431C=des_point_lights_hook   # lwz r3,0x6414(r3) in func_005E42F0 (the pool goes): the second pool's lights go too (r28 the pool)
+0x005E440C=des_point_lights_hook   # lwz r3,0x6414(r3) in func_005E43E0, another destructor: the same
+0x005E4500=des_point_lights_hook   # lwz r3,0x6414(r3) in func_005E44D0, the deleting one: the same (r27 the pool)
