@@ -478,6 +478,48 @@ Tested with published mods:
 - A separate reader checked every value and text of the merged files. The game loads the merged archives and plays as
   usual.
 
+## 4f. New worlds and new blocks
+
+The game names a place by its map number, `mWW_BB`: WW the world (the map files' number: m01 is the Nexus, m02
+Boletarian Palace) and BB the block. A mod can add both. Scripts take the player there (`WarpNextStage`).
+
+- **A new block of a world (1 to 7):** the game loads all of a world's blocks at once, from the world's load list
+  (`map/mWW_00_00_00/mWW_00_00_00.arealoadlist`; block 1 for world 3). A mod adds its block's map layout and navmesh
+  lines to that list. Nothing else is needed. A block needs its own entity IDs: a copy of a block's layout with the
+  same IDs makes the game fail.
+- **A new world, numbered 9 to 97:** the game loads its map, layout, navmesh, collision, textures, drawparam, music,
+  scripts and sound effects by its number. Three files it loads only for the disc's worlds, so the port lets the game
+  load them for a new world when a mod has them: its effects bank (`sfx/ds_sfxbnd_mWW.ffxbnd.dcx`), its collision
+  archive (`map/mWW_BB_00_00/mWW_BB_00_00.hkxfilebnd.dcx`) and its NPC talk scripts
+  (`script/talk/mWW.talkesdbnd.dcx.sdat`). Each block of a new world has its own load list
+  (`map/mWW_BB_00_00/mWW_BB_00_00.arealoadlist`), as world 8's do.
+- **Numbers that don't work:** 1 to 8 are the disc's. 98 and 99 are special cases in the game's script loader. A
+  world past 99 doesn't fit the file names' two digits.
+- **Names in menus:** the area's name in the menus and on screen comes from the message files, which a mod changes as
+  for any area.
+
+### Another world's banks: `soulbrandt/areas.toml`
+
+A new world can use the banks of a world it is made from instead of copies under its own number. The mod names them
+in `soulbrandt/areas.toml`, beside its game folders:
+
+```toml
+# World 9 uses the Nexus's effects, sound effects and music.
+[[area]]
+world = 9        # the new world: 9 to 97
+effects = 1      # sfx/ds_sfxbnd_m01.ffxbnd.dcx
+sounds = 1       # sound/ds_se_m01 (.mowb, .moib, .mosb)
+music = 1        # sound/ds_bgm_m01 (.mowb, .moib, .mosb)
+```
+
+- One `[[area]]` per new world. A key left out means the world's own file, by its own number. Each number is 1 to 97.
+- **What it changes:** only the world number in those three banks' names, when the game loads and releases them. The
+  world's map, scripts, talk scripts and other files keep its own number.
+- **Several mods:** each mod's file is read. When two give the same world, the higher mod's is used, as with files.
+- **A file the game can't use** (a misspelt key, a number out of range, a world given twice) is not used at all, and
+  the log says why: `[des] areas.toml of <mod> not used: area 1: "effect" is not a key of an area (...)`.
+- The log has one line per world it reads: `[des] areas.toml: world 9's effects bank m01, sound effects m01, music m01`.
+
 ## 5. How it works
 
 - **At start** (`port/ui/src/mods.cpp`): the mods that are on and usable become `PS3_VFS_MODS`, their game-file
