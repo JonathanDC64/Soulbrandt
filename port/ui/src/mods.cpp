@@ -442,6 +442,7 @@ std::string best_place(const std::string& lowRel, const std::vector<std::string>
 bool unused_file(const std::string& low) {
     const std::size_t slash = low.find('/');
     if (slash == std::string::npos) return false;   // (beside the game's folders: not known, as gameplay_file says)
+    if (low == "soulbrandt/areas.toml") return false;   // (read by the game: port/des_areas_file.hpp)
     if (one_of(low.substr(0, slash), kGameFolders) && !gameplay_file(low)) return false;
     return !game_opens(low);
 }

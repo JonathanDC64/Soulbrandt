@@ -257,6 +257,10 @@ DES_REGION_ADDR(0x003D8968, 0x003D6C58)  /* call des_sound_banks: a bank's relea
 DES_REGION_ADDR(0x003D8B40, 0x003D6E30)  /* call des_sound_banks: a bank's load (name, bank set) */
 DES_REGION_ADDR(0x003DBA18, 0x003D9D08)  /* call */
 DES_REGION_ADDR(0x003DBBB0, 0x003D9EA0)  /* call */
+DES_REGION_ADDR(0x003DDE08, 0x003DC0F8)  /* hook des_area_hook: extsw r5,r5, ds_se_m%02d released */
+DES_REGION_ADDR(0x003DDE5C, 0x003DC14C)  /* hook des_area_hook: extsw r5,r5, ds_bgm_m%02d released */
+DES_REGION_ADDR(0x003DDFF4, 0x003DC2E4)  /* hook des_area_hook: extsw r29,r28, ds_se_m%02d loaded */
+DES_REGION_ADDR(0x003DE04C, 0x003DC33C)  /* hook des_area_hook: mr r5,r29, ds_bgm_m%02d loaded */
 DES_REGION_ADDR(0x003DE9C8, 0x003DCCB8)  /* hook des_sound_bank_hook: cmplwi r0,8998, a sound bank's release */
 DES_REGION_ADDR(0x003DEC20, 0x003DCF10)  /* hook des_sound_bank_hook: lwz r3,0x14(r31), the sound module's teardown */
 DES_REGION_ADDR(0x003DEF18, 0x003DD208)  /* hook des_sound_bank_hook: lwz r3,0x14(r31), its other teardown */
@@ -297,6 +301,7 @@ DES_REGION_ADDR(0x005086F8, 0x005069E8)  /* hook des_coop_hook: the event flags'
 DES_REGION_ADDR(0x00508820, 0x00506B10)  /* call des_seamless_game (by address) */
 DES_REGION_ADDR(0x00508C00, 0x00506EF0)  /* hook des_coop_hook: a guest's join fills its flag copies (its own world's flags kept) */
 DES_REGION_ADDR(0x00509678, 0x00507968)  /* hook des_coop_hook: the flags' writer (a friend's own save writes its own world's flags) */
+DES_REGION_ADDR(0x0051574C, 0x00513A3C)  /* hook des_area_hook: mr r31,r3, the world whose effects bank loads */
 DES_REGION_ADDR(0x005157F8, 0x00513AE8)  /* hook des_area_hook: cmplwi r31,8, the effects bank */
 DES_REGION_ADDR(0x00515810, 0x00513B00)  /* hook des_area_hook: and r9,r0,r9, the effects bank */
 DES_REGION_ADDR(0x0052C2D8, 0x0052A5F8)  /* call des_seamless_game (by address) */
