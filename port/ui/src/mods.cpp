@@ -799,7 +799,7 @@ bool program_file(const std::string& name) {
     return false;
 }
 
-bool music_file(const std::string& relIn, std::string* bank, unsigned* entry) {
+bool music_file(const std::string& relIn, std::string* bank, unsigned* entry, std::string* cue) {
     const std::string rel = lower(relIn);
     if (!starts_with(rel, "sound/")) return false;
     const std::size_t slash = rel.find('/', 6), dot = rel.rfind('.');
@@ -807,11 +807,18 @@ bool music_file(const std::string& relIn, std::string* bank, unsigned* entry) {
     if (dot == std::string::npos || dot <= slash + 1) return false;
     const std::string ext = rel.substr(dot + 1), num = rel.substr(slash + 1, dot - slash - 1);
     if (!(ext == "wav" || ext == "flac" || ext == "ogg" || ext == "opus" || ext == "loop")) return false;
-    if (num.size() > 5 || num.find_first_not_of("0123456789") != std::string::npos) return false;
-    const unsigned n = unsigned(std::stoul(num));
-    if (n == 0) return false;   // (entry 0 is the bank's index)
+    // A number, or a cue's name: one letter and nine digits ("v111400100")
+    const bool named = num.size() == 10 && num[0] >= 'a' && num[0] <= 'z' &&
+                       num.find_first_not_of("0123456789", 1) == std::string::npos;
+    unsigned n = 0;
+    if (!named) {
+        if (num.empty() || num.size() > 5 || num.find_first_not_of("0123456789") != std::string::npos) return false;
+        n = unsigned(std::stoul(num));
+        if (n == 0) return false;   // (entry 0 is the bank's index)
+    }
     if (bank) *bank = rel.substr(6, slash - 6);
     if (entry) *entry = n;
+    if (cue) *cue = named ? num : std::string();
     return true;
 }
 

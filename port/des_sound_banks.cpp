@@ -22,7 +22,13 @@
  * module's TOC-0x7EF0 text), then the loader (func_003D8B40: name, bank set), or the lookup and release
  * (func_003D8520: name -> bank, func_003D8968: bank), then the string's free (its allocator's vtable +0x38).
  *
- * Knob (tests): DES_SOUND_BANKS_FILL=<1-16> puts stand-ins (IDs 9001 up, which the game never loads or releases) in
+ * IDs past 8999: func_003DF118 and func_003DE9B0 (release) take only IDs 1 to 8999 (their first test), though a
+ * character type's ID goes to 9999 (its caller, 0x002BCFC0, tests that). The disc has no character bank from 9000 up, so with the
+ * slots here on, an ID from 9000 to 9999 gets its bank too when one is there for the game to open (sound/
+ * ds_se_c<ID>.mowb, a mod's): the load's test (through des_limits.cpp, des_sound_banks_id) and the release's
+ * (0x003DE9C8) say "in range" for it. Without the bank the game does what it did (no bank, and des_limits' line).
+ *
+ * Knob (tests): DES_SOUND_BANKS_FILL=<1-16> puts stand-ins (IDs 10001 up, which the game never loads or releases) in
  * that many of the game's 16 free slots at the first load, so the slots here are used with fewer characters. It
  * works with them off too (DES_MODS_SOUND=0, or no mods), to hear what a full table does without them. */
 #include "ps3emu/ppu_lift.h"
@@ -31,14 +37,19 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <initializer_list>
 #include <mutex>
+#include <string>
+#include <unordered_map>
 
 #ifndef PS3_GAME_SPLIT   /* DES_SPLIT: the game DLL's (ps3emu/game_split.h) */
 extern "C" PPU_THREAD_LOCAL void (*g_trampoline_fn)(void*);
 #endif
 extern "C" void ps3_indirect_call(ppu_context* ctx);   /* ppu_loader.cpp: a call to the guest address in CTR */
 extern "C" int des_mods_bank_sets(void);                /* des_vram.cpp: the sound engine's bank sets (30 or 60) */
+extern "C" const char* ppu_vfs_root;                                /* ps3recomp ppu_fs.cpp: the game folder */
+extern "C" void ps3_vfs_ps3game_fallback(char* path, size_t cap);   /* ps3recomp sys_fs.c: the disc layout, mods */
 
 namespace {
 
@@ -65,6 +76,28 @@ int s_most = 0;         /* the most slots here in use at once, this run */
 bool s_filled = false;
 
 bool on() { return des_mods_bank_sets() >= kFirstSet + kExtra; }
+
+/* An ID from 9000 to 9999 whose bank the game would find (sound/ds_se_c<ID>.mowb: the disc's, or a mod's in its
+ * place), with the slots here on. Each answer is kept. */
+bool id_past_8999(int32_t id)
+{
+    if (id < 9000 || id > 9999 || !on()) return false;
+    static std::mutex mtx;
+    static std::unordered_map<int32_t, bool> known;
+    std::lock_guard<std::mutex> lock(mtx);
+    if (auto it = known.find(id); it != known.end()) return it->second;
+    char path[1200];
+    std::snprintf(path, sizeof path, "%s/PS3_GAME/USRDIR/sound/ds_se_c%04d.mowb", ppu_vfs_root, int(id));
+    for (char* p = path; *p; p++)
+        if (*p == '\\') *p = '/';
+    ps3_vfs_ps3game_fallback(path, sizeof path);
+    std::error_code ec;
+    const bool has = std::filesystem::is_regular_file(std::filesystem::u8path(path), ec);
+    known.emplace(id, has);
+    std::fprintf(stderr, "[sound] bank ds_se_c%04d: an ID past 8999, %s\n", int(id),
+                 has ? "and its bank is there, so the game loads it" : "with no bank there (none is loaded)");
+    return has;
+}
 
 uint32_t module_object(const ppu_context* ctx)
 {
@@ -180,7 +213,7 @@ void fill(uint32_t obj)
     int put = 0;
     for (int k = 0; k < kSlots && put < n; k++)
         if (int32_t(vm_read32(obj + 0x14u + 4u * k)) < 0) {
-            vm_write32(obj + 0x14u + 4u * k, uint32_t(9001 + put));
+            vm_write32(obj + 0x14u + 4u * k, uint32_t(10001 + put));
             vm_write32(obj + 0x54u + 4u * k, 1);
             put++;
         }
@@ -216,6 +249,15 @@ void release_all(ppu_context* ctx)
 }
 
 }  // namespace
+
+/* From des_limit_hook at 0x003DF134 (func_003DF118's first test, r3 the ID past 8999): true when it gets a bank
+ * all the same (an ID to 9999 whose bank is there), the test then saying "in range". */
+extern "C" bool des_sound_banks_id(ppu_context* ctx)
+{
+    if (!id_past_8999(int32_t(uint32_t(ctx->gpr[3])))) return false;
+    ctx->crf[7] = 8;
+    return true;
+}
 
 /* From des_limit_hook at 0x003DF134 (func_003DF118's first test, r3 the ID): true when the ID has a slot here, its
  * count now 1 more, and the function made to return. */
@@ -280,6 +322,7 @@ extern "C" void des_sound_bank_hook(ppu_context* ctx, uint32_t addr)
     switch (addr) {
     case 0x003DE9C8u: {   /* func_003DE9B0, cmplwi r0,8998 (r3 the ID) */
         const int32_t id = int32_t(uint32_t(ctx->gpr[3]));
+        if (id_past_8999(id)) ctx->crf[7] = 8;   /* "less": in range, the game's walk looks for it too */
         bool last = false;
         {
             std::lock_guard<std::mutex> lock(s_mtx);

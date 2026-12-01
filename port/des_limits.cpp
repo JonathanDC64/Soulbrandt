@@ -8,7 +8,8 @@
  *   report, EneDatMan.cpp line 117), 128 with mods (des_chr_types.cpp adds 64 slots when the heaps grow);
  * - 16 character sound banks at once (func_003DF118: a 17th character has no sound effects), 46 with mods
  *   (des_sound_banks.cpp adds 30 slots when the sound engine has 60 bank sets);
- * - character sound banks only for IDs 1 to 8999 (the same function's first test);
+ * - character sound banks only for IDs 1 to 8999 (the same function's first test), to 9999 with mods when the bank
+ *   is there (des_sound_banks.cpp);
  * - 512 point lights (func_005E3CA0 and func_005E3E88: the 513th is not made);
  * - a file bigger than the file loader's heap can be (des_vram.cpp: the loading screen may never end);
  * - a heap all but full when the game reports an error (des_memstat_full: with mods, the heaps are bigger, but a mod
@@ -50,7 +51,7 @@ struct LimitInfo {
 const LimitInfo kInfo[kLimits] = {
     {"64 character types loaded at once (128 with mods)", "the character is not made"},
     {"16 character sound banks at once (46 with mods)", "the character has no sound effects"},
-    {"character sound banks only for IDs 1 to 8999", "the character has no sound effects"},
+    {"character sound banks only for IDs 1 to 8999 (9999 with mods)", "the character has no sound effects"},
     {"512 point lights", "the light is not drawn"},
     {"the file loader's heap", "the loading screen may never end"},
     {"a full heap of the game's memory", "the game may stop, or the loading screen may never end"},
@@ -121,6 +122,7 @@ extern "C" void des_limits_lights(unsigned* now, unsigned* area_most)
 /* Instruction hooks (port/insn_hooks.txt), with the US disc's addresses as keys. */
 extern "C" bool des_sound_banks_entry(ppu_context* ctx);   /* des_sound_banks.cpp: the slots past the game's 16 */
 extern "C" bool des_sound_banks_full(ppu_context* ctx);
+extern "C" bool des_sound_banks_id(ppu_context* ctx);
 extern "C" int des_sound_banks_most(void);
 extern "C" int des_chr_types_most(void);   /* des_chr_types.cpp: the slots past the game's 64 */
 extern "C" void des_chr_types_name(uint32_t key, char* out, unsigned n);
@@ -135,7 +137,7 @@ extern "C" void des_limit_hook(ppu_context* ctx, uint32_t addr)
         break;
     case 0x003DF134u: {   /* func_003DF118, cmplwi r0,8998 with r0 = ID - 1 (r3 the ID; 0 is "no bank") */
         const uint32_t id = uint32_t(ctx->gpr[3]);
-        if (id <= 8999u) {
+        if (id <= 8999u || des_sound_banks_id(ctx)) {
             des_sound_banks_entry(ctx);
             return;
         }
