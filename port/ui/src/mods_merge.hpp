@@ -32,6 +32,11 @@ using Layouts = std::map<std::string, std::vector<Field>>;
 // From the disc's paramdef archive (paramdef/paramdef.paramdefbnd.dcx, or a BND3 of PARAMDEFs, or one PARAMDEF).
 bool read_layouts(const Bytes& file, Layouts& out);
 
+// The version of the NPC param (NpcParam.param) in a param archive (a BND3, or a DCX of one), as the game reads it:
+// the 16 bits at 0x08. The disc's is 3, and the game stops on 2 or less (func_005A0770, DL_PANIC "the NPC parameter
+// version is old", docs/185 8.10). -1 when the file isn't a param archive or has no NpcParam.
+int npc_param_version(const Bytes& file);
+
 // A value that two mods change, and which one's is kept.
 struct Clash {
     std::size_t kept = 0, lost = 0;   // the mods' places in the list given to merge()

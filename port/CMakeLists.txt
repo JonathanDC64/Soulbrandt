@@ -204,6 +204,7 @@ add_executable(des_boot
     "${CMAKE_CURRENT_SOURCE_DIR}/des_areas.cpp"             # new areas from mods: their effects, collision, talk
     "${CMAKE_CURRENT_SOURCE_DIR}/des_limits.cpp"            # the game's fixed limits, named when reached
     "${CMAKE_CURRENT_SOURCE_DIR}/des_sound_banks.cpp"       # character sound banks past the game's 16, with mods
+    "${CMAKE_CURRENT_SOURCE_DIR}/des_chr_types.cpp"         # character types past the game's 64, with mods
     "${CMAKE_CURRENT_SOURCE_DIR}/des_plugins.cpp"           # native plugins (port/plugin/des_plugin.h)
     "${CMAKE_CURRENT_SOURCE_DIR}/des_pantheon.cpp"         # the checks on Pantheon records from other players
     "${CMAKE_CURRENT_SOURCE_DIR}/des_prework.cpp"           # startup work: the shader cache, behind a progress bar
@@ -282,6 +283,7 @@ else()
             "${CMAKE_CURRENT_SOURCE_DIR}/des_areas.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/des_limits.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/des_sound_banks.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/des_chr_types.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/des_pantheon.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/des_dev.cpp"
             APPEND PROPERTY COMPILE_DEFINITIONS DS_SHADOW_STACK=1)
@@ -474,6 +476,9 @@ if(DES_PLUGINS_HOOKS)
     # The sample plugin (docs/143 section 8), built on demand: cmake --build <build> --target des_sample_plugin
     add_library(des_sample_plugin MODULE EXCLUDE_FROM_ALL "${CMAKE_CURRENT_SOURCE_DIR}/plugin/sample/sample_plugin.c")
     set_target_properties(des_sample_plugin PROPERTIES PREFIX "")
+    # The loader on its own, with the Allow step and the sample (plugin/tests), built and run on demand:
+    #   cmake --build <build> --target plugin_load_check_run
+    include("${CMAKE_CURRENT_SOURCE_DIR}/plugin/tests/plugin_load_check.cmake")
 endif()
 if(DES_HOST_STATIC_CRT)
     target_link_options(des_boot PRIVATE ${DES_HYBRID_CRT_LINK})

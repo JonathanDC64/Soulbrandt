@@ -1,5 +1,6 @@
 // Mods (mods.hpp, docs/143): the mods folder, each mod's files and kind, and PS3_VFS_MODS at start.
 #include "mods.hpp"
+#include "mods_merge.hpp"
 #include "mods_profile.hpp"
 #include "path_utf8.hpp"
 #include "sha256.hpp"
@@ -115,6 +116,7 @@ constexpr const char* kJunkNames[] = {".ds_store", "desktop.ini", "thumbs.db"};
 
 constexpr std::size_t kMaxFiles = 200000;   // a folder this big is not a mod (or not one to read at every start)
 constexpr std::size_t kGameplayShown = 5;
+constexpr std::size_t kLoadListLine = 63;   // (check_load_list)
 
 std::string lower(std::string s) {
     for (char& c : s) c = char(std::tolower((unsigned char)c));
@@ -276,6 +278,52 @@ std::uint64_t load_size(const fs::path& p, const std::string& low) {
     return unpacked > size ? unpacked : size;
 }
 
+// A param archive's NPC param older than the game takes (mods_merge::npc_param_version): the game stops on one of
+// version 2 or less (docs/185 8.10). The PS3's DL_PANIC stops there; this version's goes on, but reads the NPCs'
+// values with a layout they weren't written for.
+void check_npc_param(Mod& m, const fs::path& p, const std::string& low, const std::string& rel) {
+    if (!ends_with(low, ".parambnd") && !ends_with(low, ".parambnd.dcx")) return;
+    std::error_code ec;
+    const std::uint64_t size = fs::file_size(p, ec);
+    if (ec || size > (64u << 20)) return;   // (the disc's is under 1 MB)
+    mods_merge::Bytes b(static_cast<std::size_t>(size));
+    std::ifstream f(p, std::ios::binary);
+    if (!f.read(reinterpret_cast<char*>(b.data()), static_cast<std::streamsize>(b.size()))) return;
+    const int v = mods_merge::npc_param_version(b);
+    if (v < 0 || v >= 3) return;
+    m.warnings.push_back("Its NPC parameters (NpcParam in " + rel + ") are version " + std::to_string(v) +
+                         ", older than the game takes (3). On the PS3 the game stops when it loads them; here it goes "
+                         "on, but enemies and NPCs may act wrongly. Most likely the mod was made with an old tool.");
+}
+
+// A load list's lines too long for the game: each line of a .arealoadlist names a file the game loads with an area
+// ("map:/MapStudio/m02_00_00_00.msb"), and the load-list code (func_00178218, func_00178790) builds it in a buffer of
+// 64 wide characters, so 63 at most (DL_PANIC "Expected buffer size too large", docs/183 2.3). The disc's longest
+// is 36. Counted in characters, as the game does, not bytes (UTF-8 continuation bytes don't count).
+void check_load_list(Mod& m, const fs::path& p, const std::string& low, const std::string& rel) {
+    if (!ends_with(low, "loadlist")) return;
+    std::error_code ec;
+    if (fs::file_size(p, ec) > (1u << 20) || ec) return;
+    std::ifstream f(p, std::ios::binary);
+    std::string line;
+    std::size_t n = 0, longest = 0, first = 0;
+    for (std::size_t at = 1; std::getline(f, line); at++) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        std::size_t chars = 0;
+        for (const char c : line) chars += (static_cast<unsigned char>(c) & 0xC0) != 0x80;
+        if (chars <= kLoadListLine) continue;
+        if (n++ == 0) first = at;
+        longest = std::max(longest, chars);
+    }
+    if (n == 0) return;
+    m.warnings.push_back(std::string("Its load list ") + rel + " names " +
+                         (n == 1 ? "a file" : std::to_string(n) + " files") + " with a path longer than the game takes (" +
+                         (n == 1 ? "line " + std::to_string(first) + ", " : "the first on line " +
+                          std::to_string(first) + ", the longest ") +
+                         std::to_string(longest) + " characters; at most " + std::to_string(kLoadListLine) +
+                         "). The game may stop or crash when it loads that area. Shorter folder or file names fix it.");
+}
+
 // The part of a file's name after its last dot, lowercase ("" when it has none): "dcx" for "x.parambnd.dcx".
 std::string last_ending(const std::string& lowName) {
     const std::size_t dot = lowName.rfind('.');
@@ -394,6 +442,7 @@ std::string best_place(const std::string& lowRel, const std::vector<std::string>
 bool unused_file(const std::string& low) {
     const std::size_t slash = low.find('/');
     if (slash == std::string::npos) return false;   // (beside the game's folders: not known, as gameplay_file says)
+    if (low == "soulbrandt/areas.toml") return false;   // (read by the game: port/des_areas_file.hpp)
     if (one_of(low.substr(0, slash), kGameFolders) && !gameplay_file(low)) return false;
     return !game_opens(low);
 }
@@ -494,6 +543,8 @@ void walk(Mod& m) {
             if (m.gameplay.size() < kGameplayShown) m.gameplay.push_back(generic);
         }
         if (m.locked.size() < kGameplayShown && locked_file(it->path(), low)) m.locked.push_back(generic);
+        check_npc_param(m, it->path(), low, generic);
+        check_load_list(m, it->path(), low, generic);
         if (const std::uint64_t load = load_size(it->path(), low); load > m.largestLoad) {
             m.largestLoad = load;
             m.largestLoadFile = generic;
@@ -702,6 +753,10 @@ std::string unused_note(const Mod& m) {
            " of its files") + " (" + join(m.unused, ", ") + (m.unusedFiles > m.unused.size() ? ", ..." : "") +
            "), so " + (one ? "it changes" : "they change") + " nothing. Most likely " + (one ? "it's" : "they're") +
            " a copy of the game's own files, kept to undo the mod.";
+}
+
+std::string warning_note(const Mod& m) {
+    return join(m.warnings, " ");
 }
 
 Mod read(const fs::path& modFolder) {
@@ -1173,6 +1228,8 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
             std::fprintf(stderr, "[mods]   %s: the game never opens %zu of its files, so they change nothing (%s%s)\n",
                          m.name.c_str(), m.unusedFiles, join(m.unused, ", ").c_str(),
                          m.unusedFiles > m.unused.size() ? ", ..." : "");
+    for (const Mod& m : sInUse)
+        for (const std::string& w : m.warnings) std::fprintf(stderr, "[mods]   %s: %s\n", m.name.c_str(), w.c_str());
     if (sGameplay)
         std::fprintf(stderr, "[mods] a gameplay mod is on: this session stays offline (not in seamless co-op)\n");
 }
