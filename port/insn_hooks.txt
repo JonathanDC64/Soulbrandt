@@ -423,3 +423,10 @@
 0x003DE9C8=des_sound_bank_hook   # cmplwi r0,8998 in func_003DE9B0 (release): an ID in a slot past 16 is released there (r3 the ID)
 0x003DEC20=des_sound_bank_hook   # lwz r3,0x14(r31) in func_003DEBD8, the sound module's teardown: the slots past 16 go too (r31 the object)
 0x003DEF18=des_sound_bank_hook   # lwz r3,0x14(r31) in func_003DEED0, its other teardown: the same
+
+# des_chr_types_hook (port/des_chr_types.cpp): the character type slots past the game's 64, with mods (docs/184 stage
+# 6a); without them, or with the game's heap sizes, only the test knob DES_CHR_TYPES_FILL acts.
+0x002BE118=des_chr_types_hook   # cmpwi cr7,r0,0 in func_002BE008 (make a type): a slot's test; the last one, taken, moves its type here (r31 the slot)
+0x002BE380=des_chr_types_hook   # bne cr7 in func_002BE330, after its walk: the types here are asked whether their files have loaded (r29 the manager)
+0x002BE430=des_chr_types_hook   # bdnz in func_002BE3A0 (make the manager): its 64 slots are empty, and those here too (r31 the manager)
+0x002BE4E4=des_chr_types_hook   # cmpwi cr7,r28,0 in func_002BE458 (take a type out), after its walk: a type here leaves (r28 the type)

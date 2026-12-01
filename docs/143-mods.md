@@ -298,13 +298,18 @@ the game's own files in place, or changes the program. That is the server's job:
     of character at once** in place of 16. In the game a 17th kind of character in an area has no sound effects, and
     a mod that adds enemies reaches that soon (1-3 has 11 with no mods). The port adds 30 slots past the game's 16,
     used only when those are full; the log names each bank that takes one.
+  - **128 kinds of character loaded at once** in place of 64 (a kind is one model: its files, textures and
+    animations). In the game a 65th kind in an area isn't made, and the game reports an error. The port adds 64
+    slots past the game's 64, used only when those are full (the log says when a kind takes one); what bounds the
+    count after that is the heaps above, which the kinds' files go in. Only with the heaps at these sizes
+    (`DES_MODS_HEAPS=0` keeps the game's 64).
 
   A texture mod with every map texture at twice the disc's size loads and draws in every world. A single file that
   needs more than about 600 MB unpacked still can't load; the log names it. Without mods, the game has a PS3's sizes.
 
 - **When a mod reaches a limit,** the player is told, the first time each limit is reached in a session: a toast
   over the game ("A mod reached one of the game's limits"), and the same line on the Mods screens until the game
-  restarts, and in a problem report. It says which limit (a full heap, 512 point lights, 64 character types, the
+  restarts, and in a problem report. It says which limit (a full heap, 512 point lights, 128 character types, the
   sound banks, a file too big for the file loader), what the game does then (the light isn't drawn, the character
   isn't made, the game may stop), and the mod with the largest share of the area: the most bytes of the files the
   mods served since the area began, plus those from before the first area (menus, the start), which stay
@@ -530,8 +535,9 @@ Tested with published mods:
 | `DES_MODS_MERGE_DIR=<folder>` | The merged files go there (a test's), not in `<data folder>\mod_merged`. |
 | `DES_VRAM_MB=<256-1024>` | Video memory of that size, with or without mods (256: a PS3's, to compare). |
 | `DES_SYSMEM_MB=<256-511>` | The game's memory window of that size, with or without mods (256: a PS3's). |
-| `DES_MODS_HEAPS=0` | The game's own heap sizes with mods on (the window, video memory and the file loader's heap still grow). The sound engine's limits stay the game's too. |
+| `DES_MODS_HEAPS=0` | The game's own heap sizes with mods on (the window, video memory and the file loader's heap still grow). The sound engine's limits and the 64 kinds of character stay the game's too. |
 | `DES_MODS_SOUND=0` | The sound engine's own limits with mods on (400 cues, 30 bank sets, 400 emitters at once, not twice that), and 16 kinds of character with sound. |
+| `DES_CHR_TYPES_FILL=<1-63>` | Tests: that many of the game's 64 character type slots (the last ones) count as taken, so the slots past 64 are used with fewer kinds of character (with them off, it shows what a full table does: the game's error report and the limit's line). |
 | `DES_SOUND_BANKS_FILL=<1-16>` | Tests: stand-ins take that many of the game's 16 character sound bank slots at the first load, so the slots past 16 are used with fewer characters (with them off, it shows what a full table does). |
 | `DES_CORERES_MB=<12-...>` | The file loader's heap of that size, with or without mods (12: the game's own; the most is what the window has left). |
 | `DES_MEMSTAT=1` | Logs how full the game's heaps get, the video memory heap (LOCAL) and the file loader's (CORERES) among them. |

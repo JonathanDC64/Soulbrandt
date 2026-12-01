@@ -386,3 +386,6 @@ extern "C" void des_mods_sound_init(void)
 
 /* For des_sound_banks.cpp: 60 when the bank sets were doubled (its slots past the game's 16 use sets 30-59). */
 extern "C" int des_mods_bank_sets(void) { return s_bank_sets; }
+
+/* For des_chr_types.cpp: the game's heaps are at their mods sizes (the character types' files go in them). */
+extern "C" int des_mods_heaps(void) { return s_heaps; }

@@ -193,7 +193,12 @@ DES_REGION_ADDR(0x002A6C60, 0x002A4D10)  /* return address in 0x002A6AA8 */
 DES_REGION_ADDR(0x002A6C70, 0x002A4D20)  /* return address in 0x002A6AA8 */
 DES_REGION_ADDR(0x002A6CA8, 0x002A4D58)  /* return address in 0x002A6AA8 */
 DES_REGION_ADDR(0x002B2984, 0x002B0A34)  /* hook des_coop_hook: a corpse's drop add after lwz r9,0x8C(r9) (a friend gets drops too) */
+DES_REGION_ADDR(0x002BA760, 0x002B8810)  /* call des_chr_types: a character type asked whether its files have loaded */
+DES_REGION_ADDR(0x002BE118, 0x002BC1C8)  /* hook des_chr_types_hook: cmpwi cr7,r0,0, a character type slot's test */
 DES_REGION_ADDR(0x002BE174, 0x002BC224)  /* hook des_limit_hook: li r31,-1, no character type slot */
+DES_REGION_ADDR(0x002BE380, 0x002BC430)  /* hook des_chr_types_hook: bne cr7, the walk over the character types is over */
+DES_REGION_ADDR(0x002BE430, 0x002BC4E0)  /* hook des_chr_types_hook: bdnz, the character type manager's slots are empty */
+DES_REGION_ADDR(0x002BE4E4, 0x002BC594)  /* hook des_chr_types_hook: cmpwi cr7,r28,0, a character type taken out */
 DES_REGION_ADDR(0x002C2848, 0x002C08F8)  /* hook des_coop_hook: the constructor of an NPC with a model of its own, the look a visitor's game gives it (a friend keeps the one a body's game gives) */
 DES_REGION_ADDR(0x002C32D8, 0x002C1388)  /* hook des_coop_hook: the same in its twin */
 DES_REGION_ADDR(0x002C9600, 0x002C76B0)  /* hook des_coop_hook: message 0x26's read (an area character's place, from the host), held after a load */
