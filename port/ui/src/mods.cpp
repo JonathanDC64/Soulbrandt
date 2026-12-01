@@ -1176,6 +1176,9 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
             if (!there) std::fprintf(stderr, "[mods] %s is on, but the mods folder has no such folder\n", name.c_str());
         }
         if (!roots.empty()) ps3_setenv("PS3_VFS_MODS", join(roots, "|").c_str());
+        /* A mod is on even with no files of its own (only patch files, such as a changed program's rows, docs/143
+         * 4f): the port's sizes for mods (des_vram.cpp) and the meter go by this as well as PS3_VFS_MODS. */
+        if (!sInUse.empty()) ps3_setenv("DES_MODS_ON", "1");
         /* The profile's plugins that the player allowed, for the plugin loader (des_plugins.cpp), unless a test named
          * its own. A plugin is native code: it loads only when this exact file (its SHA-256) is in the allowed list. */
         if (const char* given = std::getenv("DES_PLUGINS"); !given || !*given) {
