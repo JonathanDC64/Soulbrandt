@@ -30,9 +30,11 @@ struct Area {
 };
 
 // The file's areas into `out`. False, with `why`, when the file can't be used: then none of its areas is.
-inline bool parse(const std::string& text, std::vector<Area>& out, std::string& why) {
+inline bool parse(const std::string& textIn, std::vector<Area>& out, std::string& why) {
     namespace d = ui::mods_profile::detail;
     out.clear();
+    // (a UTF-8 mark at the start, as Windows PowerShell writes, is not text)
+    const std::string text = textIn.compare(0, 3, "\xEF\xBB\xBF") == 0 ? textIn.substr(3) : textIn;
     if (!d::is_utf8(text)) return why = "not UTF-8 text", false;
     d::Value root;
     if (!d::Reader(text).document(root, why)) return false;

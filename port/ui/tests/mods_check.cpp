@@ -1070,12 +1070,15 @@ x.y = 1
                           a[1].music == 9;
         std::vector<Area> none;
         const bool empty = des_areas_file::parse("# nothing yet\n", none, why) && none.empty();
+        const bool marked = des_areas_file::parse("\xEF\xBB\xBF[[area]]\nworld = 9\n", none, why) &&
+                            none.size() == 1 && none[0].world == 9;
         auto refused = [](const char* text) {
             std::vector<Area> got;
             std::string w;
             return !des_areas_file::parse(text, got, w) && !w.empty();
         };
         return all({expect(read, "not read: " + why), expect(empty, "an empty file refused"),
+            expect(marked, "a file with a UTF-8 mark refused"),
             expect(refused("[[area]]\nworld = 8\n"), "a disc world taken"),
             expect(refused("[[area]]\nworld = 98\n"), "world 98 taken"),
             expect(refused("[[area]]\neffects = 1\n"), "an area with no world taken"),

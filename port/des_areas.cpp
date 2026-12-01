@@ -29,6 +29,7 @@
 
 #include "des_areas_file.hpp"
 
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -88,9 +89,38 @@ bool has_talk(unsigned world)
     return game_has(rel);
 }
 
+/* The entry of `dir` named `name` in any case (the Mods window takes the file's name in any case; Linux's names
+ * have one), or an empty path */
+std::filesystem::path named(const std::filesystem::path& dir, const char* name)
+{
+    std::error_code ec;
+    if (std::filesystem::exists(dir / name, ec)) return dir / name;
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto u8 = it->path().filename().u8string();
+        const std::string got(u8.begin(), u8.end());
+        std::string a = got, b = name;
+        for (char& c : a) c = char(std::tolower(static_cast<unsigned char>(c)));
+        for (char& c : b) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (a == b) return it->path();
+    }
+    return {};
+}
+
+/* Whether the bank a field names is there for the game to open (the disc's, or a mod's) */
+bool bank_there(int world, int des_areas_file::Area::*pick)
+{
+    char rel[96];
+    if (pick == &des_areas_file::Area::effects)
+        return has_effects(unsigned(world));
+    std::snprintf(rel, sizeof rel, "sound/ds_%s_m%02d.mowb", pick == &des_areas_file::Area::sounds ? "se" : "bgm",
+                  world);
+    return game_has(rel);
+}
+
 /* The areas the mods in use give in soulbrandt/areas.toml, by world: read once, at the first area load (the mods
  * don't change while the game runs). The mods are in PS3_VFS_MODS, the first one first (ps3recomp sys_fs.c); where
- * two give the same world, the first one's is used, as with files. */
+ * two give the same world, the first one's is used, as with files. A bank that isn't there (no file by that number,
+ * on the disc or in a mod) is not used: the world loads its own, as without the file. */
 const std::map<int, des_areas_file::Area>& registered()
 {
     static std::map<int, des_areas_file::Area> areas;
@@ -101,10 +131,14 @@ const std::map<int, des_areas_file::Area>& registered()
         for (std::size_t at = 0; at <= list.size();) {
             std::size_t bar = list.find('|', at);
             if (bar == std::string::npos) bar = list.size();
-            const std::string mod = list.substr(at, bar - at);
+            const std::string root = list.substr(at, bar - at);
             at = bar + 1;
-            if (mod.empty()) continue;
-            const std::filesystem::path file = std::filesystem::u8path(mod) / des_areas_file::kFile;
+            if (root.empty()) continue;
+            const std::filesystem::path dir = named(std::filesystem::u8path(root), "soulbrandt");
+            const std::filesystem::path file = dir.empty() ? dir : named(dir, "areas.toml");
+            if (file.empty()) continue;
+            const auto u8 = std::filesystem::u8path(root).filename().u8string();
+            const std::string mod(u8.begin(), u8.end());   /* (its name, no path) */
             std::ifstream in(file, std::ios::binary);
             if (!in) continue;
             std::stringstream text;
@@ -115,12 +149,22 @@ const std::map<int, des_areas_file::Area>& registered()
                 std::fprintf(stderr, "[des] areas.toml of %s not used: %s\n", mod.c_str(), why.c_str());
                 continue;
             }
-            for (const des_areas_file::Area& a : got) {
-                if (!areas.emplace(a.world, a).second) {
+            for (des_areas_file::Area a : got) {
+                if (areas.count(a.world)) {
                     std::fprintf(stderr, "[des] areas.toml of %s: world %d is given by a mod above it\n", mod.c_str(),
                                  a.world);
                     continue;
                 }
+                const std::pair<int des_areas_file::Area::*, const char*> fields[] = {
+                    {&des_areas_file::Area::effects, "effects"}, {&des_areas_file::Area::sounds, "sounds"},
+                    {&des_areas_file::Area::music, "music"}};
+                for (const auto& [pick, key] : fields) {
+                    if (!(a.*pick) || bank_there(a.*pick, pick)) continue;
+                    std::fprintf(stderr, "[des] areas.toml of %s: world %d's %s = %d is not used: world %d has no "
+                                 "such bank\n", mod.c_str(), a.world, key, a.*pick, a.*pick);
+                    a.*pick = 0;
+                }
+                areas.emplace(a.world, a);
                 std::fprintf(stderr, "[des] areas.toml: world %d's effects bank m%02d, sound effects m%02d, music "
                              "m%02d\n", a.world, a.effects ? a.effects : a.world, a.sounds ? a.sounds : a.world,
                              a.music ? a.music : a.world);
@@ -153,6 +197,7 @@ extern "C" void des_area_hook(ppu_context* ctx, uint32_t addr)
     switch (addr) {
     case 0x0051574Cu:   /* func_00515728, mr r31,r3: r31 the world whose effects bank loads (its tests and name) */
         ctx->gpr[31] = bank_world(uint32_t(ctx->gpr[31]), &Area::effects);
+        ctx->gpr[3] = ctx->gpr[31];   /* (the next test, "this bank is loaded already", reads r3) */
         break;
     case 0x003DDFF4u:   /* func_003DDF38, extsw r29,r28: r29 the world in ds_se_m%02d (r28 the world) */
         ctx->gpr[29] = bank_world(uint32_t(ctx->gpr[28]), &Area::sounds);
