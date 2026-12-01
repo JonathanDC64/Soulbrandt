@@ -422,10 +422,29 @@ game the first time, only the main processor's part:
 disc's 1.00 is `PPU-83681f6110d33442329073b72b8dc88a2f677172`), with `Games:` naming the disc. Rules for code
 patches:
 
-- **Only the program's own code**, changed in place. A patch that needs new code somewhere else, a *code cave*, is
-  left out, with the reason in the log and in setup's window: the types `alloc`, `calloc`, `jump`, `jumpl` and
-  `jumpf`, and a written branch (`b`, `bl`, `bc`...) to anywhere but the start of a function or a place in the same
-  function. Caves are stage 5c of docs/184, not built yet.
+- **Code caves work** when the patch writes them into the program's own bytes. A *code cave* is new code the patch
+  puts somewhere else and branches to: in the read-only data after the code (`.rodata`, as RPCS3's own frame-rate
+  patch does), or over a function nothing calls. Setup finds them by the patch's branches: a written branch (`b`,
+  `bl`, `bc`...) into bytes the same patch writes is a cave, and the build translates it with the rest. The cave can
+  branch back to anywhere in the program's code. For example, to send one instruction through a cave at
+  `0x0170DA40` (bytes in the read-only data that the game doesn't use):
+
+  ```yaml
+      Patch:
+        - [ be32, 0x0012EE98, 0x495DEBA8 ]   # b 0x0170DA40 (in place of the instruction)
+        - [ be32, 0x0170DA40, 0xD3CB0000 ]   # the cave: the new instruction
+        - [ be32, 0x0170DA44, 0x4AA21458 ]   # b 0x0012EE9C (back, after the replaced instruction)
+  ```
+
+  Rules for caves:
+  - Write the whole cave in the same patch as the branch to it. A branch into bytes neither the program's code nor
+    the patch has is left out: `it branches at 0x0012EE98 to 0x0170DA40, where there is no code: neither the
+    program's nor the patch's`.
+  - A switch table (`bctr` through a table) inside a cave isn't followed; use compares and branches.
+  - Pick bytes the game doesn't read. The PS3 doesn't check this and neither does setup: a cave over data the game
+    uses changes that data too.
+  - The types that need new memory are still left out, with the reason in the log and in setup's window: `alloc`,
+    `calloc`, `jump`, `jumpl` and `jumpf`. Put the cave in the program's bytes instead.
 - **Not where the port has its own code.** The port hooks the program in some places and replaces some functions
   whole (its own camera, frame rate and menu fixes). A patch that writes there, or at an address the port's code reads
   or changes, is left out: `it changes the instruction at 0x00217E70, where the port hooks the program
