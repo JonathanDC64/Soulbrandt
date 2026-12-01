@@ -611,11 +611,17 @@ _CPP_NAMES = {"code_alloc": "calloc", "jump_link": "jumpl", "jump_func": "jumpf"
 _INT_TYPES = {"byte": 1, "be16": 2, "le16": 2, "be32": 4, "le32": 4, "bd32": 4, "be64": 8, "le64": 8, "bd64": 8}
 
 
+# Entries one patch may go through, counted as an anchor is used again each time it is named (a "load" of an anchor
+# whose entries load the next, ten ways each, makes billions from a few lines: the reader shares the anchor's node).
+MAX_ENTRIES = 1 << 18
+
+
 class _Builder:
     def __init__(self, config):
         self.config = config   # the patch's "Configurable Values"
         self.writes = []
         self.why = ""          # the first reason it can't be applied
+        self.entries = 0       # entries gone through, anchors used again counted each time
 
     def no(self, w):
         if not self.why:
@@ -635,6 +641,12 @@ class _Builder:
 
     def entry(self, e, modifier, depth):
         """An entry. `modifier`: the offset of the load it is in (RPCS3: the innermost load's own, not added up)."""
+        self.entries += 1
+        if self.entries > MAX_ENTRIES:
+            if self.entries == MAX_ENTRIES + 1:
+                self.no("it has more than %d entries once its anchors are used again each time they are named "
+                        "(a patch file that repeats itself like that isn't read)" % MAX_ENTRIES)
+            return
         if e.kind != SEQ or len(e.seq) < 2 or e.seq[0].kind != SCALAR:
             self.no("an entry (line %d) isn't [ type, address, value ]" % e.line)
             return

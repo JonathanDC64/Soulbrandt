@@ -33,6 +33,7 @@ PROBLEM_NAME = "soulbrandt_eboot_problem.txt"   # why not, beside it (kEbootProb
 # The files this reads: a whole program, or a difference (by name; the content decides which kind)
 PROGRAM_NAMES = ("eboot.bin", "eboot.elf", "eboot.self")
 DIFF_SUFFIXES = (".xdelta", ".xdelta3", ".vcdiff", ".bsdiff", ".bsdiff4", ".bsdiff40", ".bsdiff43")
+BASE_NAME = "eboot_base.txt"    # in <data>/setup/: what the Mods window needs to check a mod's made-from line (write_base)
 MAX_WORDS = 65536          # more changed words than this: not a mod of this program (another version, or rebuilt)
 US = "BLUS30443"           # the disc whose addresses port/insn_hooks.txt is written with
 COVERED_HOOKS = {
@@ -116,7 +117,26 @@ class Decrypting(Problem):
 
 # What a damaged or misnamed file raises in the readers below, before any of their own checks: a Problem too.
 DAMAGED = (struct.error, ValueError, IndexError, OverflowError, MemoryError, EOFError, zlib.error)
-MAX_PROGRAM = 256 << 20     # (a bsdiff's new size: this game's program is about 20 MB)
+MAX_PROGRAM = 256 << 20     # (what a difference or a program may make: this game's program is about 20 MB)
+_TOO_BIG = "The {} file is damaged (it makes a file far bigger than a program)."
+
+
+def _unpack(data: bytes, make, too_big: str) -> bytes:
+    """What a bz2 or zlib stream (`make`: its decompressor's class) holds, at most MAX_PROGRAM bytes, counted as it is
+    made: a small stream that unpacks to gigabytes stops at the limit (Problem, `too_big` its words). A stream that
+    ends too early is an EOFError, as bz2.decompress raises it."""
+    d = make()
+    out = d.decompress(data, MAX_PROGRAM + 1)
+    if len(out) > MAX_PROGRAM:
+        raise Problem(too_big)
+    if not d.eof:
+        raise EOFError("the compressed data ends too early")
+    return out
+
+
+def _bz2(data: bytes) -> bytes:
+    """A bsdiff's bz2 block (an empty one is nothing)."""
+    return _unpack(data, bz2.BZ2Decompressor, _TOO_BIG.format("bsdiff")) if data else b""
 
 
 def vcdiff_apply(patch: bytes, source: bytes) -> bytes:
@@ -155,6 +175,8 @@ def vcdiff_apply(patch: bytes, source: bytes) -> bytes:
                 seg = bytes(out[seg_pos:seg_pos + seg_len])
         d = _Bytes(r.take(r.varint()))
         tgt_len = d.varint()
+        if len(out) + tgt_len > MAX_PROGRAM:
+            raise Problem(_TOO_BIG.format("xdelta"))
         if d.byte() != 0:
             raise Problem("The xdelta file compresses its sections (xdelta3 -S), which setup doesn't read.")
         data_len, inst_len, addr_len = d.varint(), d.varint(), d.varint()
@@ -170,6 +192,8 @@ def vcdiff_apply(patch: bytes, source: bytes) -> bytes:
                     continue
                 if size == 0:
                     size = inst.varint()
+                if len(tgt) + size > tgt_len:       # (before anything is made: a size past its window's own)
+                    raise Problem("The xdelta file is damaged (a window's size is wrong).")
                 if typ == ADD:
                     tgt += data.take(size)
                 elif typ == RUN:
@@ -233,16 +257,20 @@ def bsdiff_apply(patch: bytes, source: bytes) -> bytes:
             ctrl_len, diff_len, size = _off(patch, 8), _off(patch, 16), _off(patch, 24)
             if min(ctrl_len, diff_len, size) < 0 or 32 + ctrl_len + diff_len > len(patch):
                 raise Problem("The bsdiff file is damaged.")
-            ctrl = bz2.decompress(patch[32:32 + ctrl_len])
-            diff = bz2.decompress(patch[32 + ctrl_len:32 + ctrl_len + diff_len])
-            extra = bz2.decompress(patch[32 + ctrl_len + diff_len:])
+            if size > MAX_PROGRAM:
+                raise Problem(_TOO_BIG.format("bsdiff"))
+            ctrl = _bz2(patch[32:32 + ctrl_len])
+            diff = _bz2(patch[32 + ctrl_len:32 + ctrl_len + diff_len])
+            extra = _bz2(patch[32 + ctrl_len + diff_len:])
             steps = [(_off(ctrl, i), _off(ctrl, i + 8), _off(ctrl, i + 16)) for i in range(0, len(ctrl) - 23, 24)]
             parts = None
         elif patch[:16] == b"ENDSLEY/BSDIFF43":
             size = _off(patch, 16)
             if size < 0:
                 raise Problem("The bsdiff file is damaged.")
-            parts = bz2.decompress(patch[24:])
+            if size > MAX_PROGRAM:
+                raise Problem(_TOO_BIG.format("bsdiff"))
+            parts = _bz2(patch[24:])
             steps = None
         else:
             raise Problem("It isn't a bsdiff file.")
@@ -250,8 +278,6 @@ def bsdiff_apply(patch: bytes, source: bytes) -> bytes:
         if isinstance(e, Problem):
             raise
         raise Problem(f"The bsdiff file is damaged ({e}).")
-    if size > MAX_PROGRAM:
-        raise Problem("The bsdiff file is damaged (it makes a file far bigger than a program).")
     new = bytearray(size)
     newpos = oldpos = 0
     di = ei = pi = si = 0
@@ -385,8 +411,9 @@ def read_self(b: bytes) -> Program:
         data = b[o:o + s]
         if comp == 2:
             try:
-                data = zlib.decompress(data)
-            except zlib.error:
+                data = _unpack(data, zlib.decompressobj, "A segment of the mod's program is damaged (it unpacks to far more "
+                               "than a program).")
+            except (zlib.error, EOFError):
                 raise Problem("A segment of the mod's program is damaged.")
         return data
     return _parse(elf_hdr, phdrs, b[shdr_off:shdr_off + shnum * shentsize] if shdr_off else b"", seg)
@@ -527,7 +554,10 @@ def _q(s: str) -> str:
 
 
 def write_yml(path: Path, mod: str, source: str, key: str, title: str, data, code, skip, made_from: str):
-    """The patch file: one patch for the data rows (applied at start), one for the code rows (stage 5b)."""
+    """The patch file. Data rows alone: one patch, applied at start. With code rows (stage 5b): one patch holding the
+    data rows and the code rows, so the program-mods check builds both or leaves out both, never the data alone."""
+    if not title:
+        raise Problem("Setup doesn't know which version of the game you have. Set the game up again, then try again.")
     lines = [
         "# Written by setup from the mod's " + source + " (docs/184 stage 5d). It is remade when that file changes;",
         "# edit the mod's file, not this one.",
@@ -544,17 +574,18 @@ def write_yml(path: Path, mod: str, source: str, key: str, title: str, data, cod
             "  " + _q(f"{mod}: {name}") + ":",
             "    Games:",
             "      \"Demon's Souls\":",
-            f"        {title or US}: [ All ]",
+            f"        {title}: [ All ]",
             "    Author: " + _q(mod),
             "    Notes: " + _q(note),
             "    Patch Version: 1.0",
             "    Patch:",
         ])
         lines.extend(f"      - [ be32, 0x{a:08X}, 0x{int.from_bytes(v, 'big'):08X} ]" for a, v in rows)
-    if data:
-        patch("program data", data, f"From {source}: the program's data, changed when the game starts.")
     if code:
-        patch("program code", code, f"From {source}: the program's code, which needs the program lifted again.")
+        patch("program", sorted(data + code), f"From {source}: the program's code and data. It changes code, so the "
+                                              f"program needs to be built again (setup does it); the data goes with it.")
+    elif data:
+        patch("program data", data, f"From {source}: the program's data, changed when the game starts.")
     if not data and not code:
         lines.append("# Nothing left to change: the port already does all of it.")
     tmp = path.with_name(path.name + ".tmp")
@@ -578,6 +609,29 @@ def made_from(out: Path) -> str:
     return ""
 
 
+def base_stamp(base_bytes: bytes, sites: dict) -> tuple:
+    """The last two fields of a made-from line: (the player's program's hash, the port's covered sites' hash), 16 hex
+    digits each."""
+    return _sha(base_bytes)[:16], _sha(repr(sorted(sites.items())).encode())[:16]
+
+
+def write_base(data: Path, src: Path, title: str) -> Path:
+    """<data>/setup/eboot_base.txt: one line, "<base16> <sites16>", the two values a made-from line ends with (they
+    come from base_stamp, as convert's do), so the Mods window can tell whether a mod's patch file was made for this
+    program and this port without reading the sites itself. Problem without a title, OSError when the program or the
+    file can't be read or written."""
+    if not title:
+        raise Problem("The disc isn't known.")
+    base_elf = Path(data) / "inputs" / "PS3_GAME" / "USRDIR" / "EBOOT.elf"
+    out = Path(data) / "setup" / BASE_NAME
+    text = " ".join(base_stamp(base_elf.read_bytes(), covered_sites(Path(src), title))) + "\n"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(out.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8", newline="\n")
+    tmp.replace(out)
+    return out
+
+
 def _write_problem(path: Path, stamp: str, text: str):
     path.write_text(f"# made-from: {stamp}\n# Written by setup (docs/184 stage 5d): why the mod's program couldn't "
                     f"become a patch file.\n{text}\n", encoding="utf-8")
@@ -595,8 +649,7 @@ def convert(f: Path, base_elf: Path, disc_eboot, src: Path, title: str, mod: str
     base_bytes = base_elf.read_bytes()
     sites = covered_sites(src, title)
     # (the port's covered sites are in it too: a port that moves them makes the file again)
-    stamp = (f"{f.name} {_sha(raw)[:16]} {_sha(base_bytes)[:16]} "
-             f"{_sha(repr(sorted(sites.items())).encode())[:16]}")
+    stamp = f"{f.name} {_sha(raw)[:16]} {' '.join(base_stamp(base_bytes, sites))}"
     out = folder / OUT_NAME
     try:
         try:
@@ -661,21 +714,46 @@ def _recorded_title(data: Path) -> str:
     try:
         for line in (Path(data) / "setup" / "disc_check.txt").read_text("utf-8").splitlines():
             if line.startswith("title="):
-                return line[6:].strip()
+                v = line[6:].strip()
+                return "" if v == "-" else v                # (the check writes "-" for a title it didn't read)
     except OSError:
         pass
     return ""
 
 
+BACKUP_WORDS = ("original", "backup", "vanilla", "uninstall", "unmodded")
+
+
 def mod_files(folder: Path) -> list:
-    """The files of a mod folder this reads: at its top, or one folder down (a download's own folder)."""
+    """The files of a mod folder this reads, as the launcher's find_program (port/ui/src/mods.cpp) finds them: at its
+    top, one folder down (a download's own folder), or in a folder named USRDIR (any case) with up to five folders
+    above it (the disc's PS3_GAME/USRDIR/EBOOT.BIN), none of those folders a backup copy (a name that starts with
+    one of BACKUP_WORDS). A USRDIR's own folders aren't looked in."""
     found = []
-    for d in [folder] + sorted(p for p in folder.iterdir() if p.is_dir()):
+
+    def look(d: Path, depth: int, path: tuple):
         try:
-            found += sorted(p for p in d.iterdir() if p.is_file() and is_candidate(p.name))
+            entries = list(d.iterdir())
         except OSError:
-            continue
-    return found
+            return
+        in_usrdir = d != folder and d.name.lower() == "usrdir"
+        for e in entries:
+            try:
+                if e.is_dir():
+                    name = e.name.lower()
+                    if in_usrdir or depth >= 6 or (depth >= 5 and name != "usrdir"):
+                        continue
+                    look(e, depth + 1, path + (e.name,))
+                elif e.is_file() and is_candidate(e.name):
+                    if depth >= 2 and (not in_usrdir or
+                                       any(x.lower().startswith(BACKUP_WORDS) for x in path)):
+                        continue
+                    found.append(e)
+            except OSError:
+                continue
+
+    look(folder, 0, ())
+    return sorted(found, key=lambda f: str(f.relative_to(folder)).replace("\\", "/").encode("utf-8"))
 
 
 def run(targets, data: Path, src: Path, game=None, mods_dir=None, log=print, emit=None, rpcs3_path=None,
@@ -715,6 +793,10 @@ def run(targets, data: Path, src: Path, game=None, mods_dir=None, log=print, emi
     if not title:
         log("[eboot-mods] setup doesn't know which disc this is (no game folder, no setup/disc_check.txt)")
         return fail("Setup doesn't know which version of the game you have. Set the game up again, then try again.")
+    try:
+        write_base(data, src, title)
+    except (OSError, Problem) as e:                    # (only logged: the mods are read all the same)
+        log(f"[eboot-mods] could not write {BASE_NAME}: {e}")
     files = []
     if not targets and mods_dir and Path(mods_dir).is_dir():
         targets = sorted(p for p in Path(mods_dir).iterdir() if p.is_dir())
@@ -725,7 +807,7 @@ def run(targets, data: Path, src: Path, game=None, mods_dir=None, log=print, emi
         elif t.is_dir():
             found = mod_files(t)
             # (one changed program per mod: the first by its path, as the host's note_program picks it)
-            found.sort(key=lambda p: str(p.relative_to(t)).replace("\\", "/"))
+            found.sort(key=lambda p: str(p.relative_to(t)).replace("\\", "/").encode("utf-8"))
             for extra in found[1:]:
                 log(f"[eboot-mods] {t.name}: {extra.relative_to(t)} left out: only one changed program per mod is read")
             files += [(f, t) for f in found[:1]]

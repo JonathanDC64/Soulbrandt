@@ -16,7 +16,7 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from des_setup import eboot_mods as em, protocol, sfo  # noqa: E402
+from des_setup import eboot_mods as em, program_mods as pm, protocol, sfo  # noqa: E402
 
 CODE_VA, DATA_VA = 0x10000, 0x20000
 LIS_SITE = CODE_VA + 0x40          # a made-up heap-size site (the test's insn_hooks.txt names it)
@@ -204,12 +204,15 @@ class EbootModsTest(unittest.TestCase):
         self.assertIn(key + ":", text)
         self.assertIn(f"- [ be32, 0x{DATA_VA + 0x10:08X}, 0xDEADBEEF ]", text)
         self.assertIn(f"- [ be32, 0x{CODE_VA + 0x80:08X}, 0x38600001 ]", text)
-        self.assertIn(": program data\":", text)
-        self.assertIn(": program code\":", text)
+        # (data and code rows together: one patch, which is built whole or left out whole)
+        self.assertEqual(text.count("Patch:"), 1)
+        self.assertIn(": program\":", text)
+        self.assertNotIn("program data", text)
+        self.assertNotIn("program code", text)
         self.assertIn(f"# 0x{LIS_SITE:08X}: 3c600020 -> 3c600080 left out", text)
         self.assertNotIn(f"0x{LIS_SITE:08X}, ", text)
-        # (the data rows' patch comes first: the runtime applies it; the code rows wait for stage 5b)
-        self.assertLess(text.index("program data"), text.index("program code"))
+        # (in address order: the code rows come first here)
+        self.assertLess(text.index(f"0x{CODE_VA + 0x80:08X}"), text.index(f"0x{DATA_VA + 0x10:08X}"))
 
     def test_xdelta_of_the_decrypted_program(self):
         d = self.f.mod("big", {"big.xdelta": vcdiff(self.f.base, self.new)})
@@ -400,6 +403,184 @@ class EbootModsTest(unittest.TestCase):
         self.assertEqual(bad, 0, lines)
         self.assertFalse(any("already turned" in ln for ln in lines), lines)
         self.assertIn(f"0x{LIS_SITE:08X}, 0x3C600080", self.rows(d))
+
+    def pick(self, d: Path):
+        """The patches the program-mods reader finds in a mod's yml, for the player's program."""
+        return pm.pick([("mod.yml", self.rows(d))], pm.read_program(self.f.base), "BLUS30443", "01.00")
+
+    def test_data_and_code_rows_are_one_patch(self):
+        d = self.f.mod("big", {"big.xdelta": vcdiff(self.f.base, self.new)})
+        self.assertEqual(self.f.run(d)[0], 0)
+        patches = self.pick(d)
+        self.assertEqual([(x.name, x.why, x.code, len(x.writes)) for x in patches], [("big: program", "", True, 2)])
+        self.assertIn("needs to be built again", self.rows(d))
+
+    def test_data_rows_alone_stay_a_data_patch(self):
+        code, data = (bytearray(x) for x in base_parts())
+        data[0x10:0x14] = b"\xde\xad\xbe\xef"
+        d = self.f.mod("data", {"EBOOT.ELF": make_elf(bytes(code), bytes(data))})
+        self.assertEqual(self.f.run(d)[0], 0)
+        self.assertEqual([(x.name, x.why, x.code) for x in self.pick(d)], [("data: program data", "", False)])
+
+    def test_code_rows_alone_are_the_program_patch(self):
+        code, data = (bytearray(x) for x in base_parts())
+        code[0x80:0x84] = bytes.fromhex("38600001")
+        d = self.f.mod("code", {"EBOOT.ELF": make_elf(bytes(code), bytes(data))})
+        self.assertEqual(self.f.run(d)[0], 0)
+        self.assertEqual([(x.name, x.code) for x in self.pick(d)], [("code: program", True)])
+
+    def test_a_yml_with_no_title_is_refused(self):
+        with self.assertRaises(em.Problem):
+            em.write_yml(self.tmp / "x.yml", "m", "f", "PPU-1", "", [(DATA_VA, b"\0\0\0\1")], [], [], "stamp")
+        self.assertFalse((self.tmp / "x.yml").exists())
+
+    def test_the_base_file_has_the_stamps_last_two_values(self):
+        d = self.f.mod("big", {"big.xdelta": vcdiff(self.f.base, self.new)})
+        self.assertEqual(self.f.run(d)[0], 0)
+        stamp = em.made_from(d / em.OUT_NAME).split()
+        path = self.f.data / "setup" / em.BASE_NAME
+        self.assertEqual(path.name, "eboot_base.txt")
+        text = path.read_text(encoding="utf-8")
+        self.assertRegex(text, r"^[0-9a-f]{16} [0-9a-f]{16}\n$")
+        self.assertEqual(text.split(), stamp[-2:])
+        # the port moving its sites changes the second value, in the stamp and in the file
+        (self.f.src / "port" / "insn_hooks.txt").write_text("# none\n", encoding="utf-8")
+        self.assertEqual(self.f.run(d)[0], 0)
+        again = path.read_text(encoding="utf-8").split()
+        self.assertEqual(again, em.made_from(d / em.OUT_NAME).split()[-2:])
+        self.assertEqual((again[0], again[1] != stamp[-1]), (stamp[-2], True))
+
+    def test_the_base_file_not_written_is_only_logged(self):
+        d = self.f.mod("big", {"big.xdelta": vcdiff(self.f.base, self.new)})
+        (self.f.data / "setup" / em.BASE_NAME).mkdir(parents=True)           # (a folder where the file goes)
+        bad, lines, _ = self.f.run(d)
+        self.assertEqual(bad, 0, lines)
+        self.assertTrue(any("could not write eboot_base.txt" in ln for ln in lines), lines)
+        self.check_rows(self.rows(d))
+
+    def test_a_recorded_title_of_a_dash_is_no_title(self):
+        (self.f.data / "setup").mkdir()
+        (self.f.data / "setup" / "disc_check.txt").write_text("format=1\ntitle=-\n", encoding="utf-8")
+        self.assertEqual(em._recorded_title(self.f.data), "")
+
+
+class Bombs(unittest.TestCase):
+    """A small file that unpacks to far more than a program stops at the limit, as it unpacks (MAX_PROGRAM, lowered
+    here): a Problem, and the output is not made first."""
+
+    LIMIT = 1000
+
+    def setUp(self):
+        old = em.MAX_PROGRAM
+        em.MAX_PROGRAM = self.LIMIT
+        self.addCleanup(setattr, em, "MAX_PROGRAM", old)
+
+    @staticmethod
+    def varint(v):
+        out = [v & 0x7F]
+        v >>= 7
+        while v:
+            out.append(0x80 | (v & 0x7F))
+            v >>= 7
+        return bytes(reversed(out))
+
+    def window(self, tgt_len, inst, data=b""):
+        """A VCDIFF with one window that has no source: `inst` instructions, `data` bytes."""
+        v = self.varint
+        body = v(tgt_len) + b"\0" + v(len(data)) + v(len(inst)) + v(0) + data + inst
+        return b"\xd6\xc3\xc4\x00\x00" + b"\x00" + v(len(body)) + body
+
+    def test_xdelta_window_bigger_than_a_program(self):
+        with self.assertRaisesRegex(em.Problem, "far bigger than a program"):
+            em.vcdiff_apply(self.window(1 << 40, b"\x00" + self.varint(1 << 40), b"\x00"), b"")
+
+    def test_xdelta_windows_that_add_up_to_more(self):
+        one = self.window(self.LIMIT, b"\x00" + self.varint(self.LIMIT), b"\x00")
+        two = one + one[5:]                                                  # (the same window again, past the header)
+        self.assertEqual(len(em.vcdiff_apply(one, b"")), self.LIMIT)
+        with self.assertRaisesRegex(em.Problem, "far bigger than a program"):
+            em.vcdiff_apply(two, b"")
+
+    def test_xdelta_run_past_its_window_is_not_made(self):
+        # a RUN of 2**40 bytes in a window that says 10: refused before the bytes are made (the old code asked for them)
+        with self.assertRaisesRegex(em.Problem, "a window's size is wrong"):
+            em.vcdiff_apply(self.window(10, b"\x00" + self.varint(1 << 40), b"\x00"), b"")
+
+    def test_xdelta_copy_past_its_window_is_not_made(self):
+        # ADD 4 bytes, then a COPY (code 19: size follows, mode 0) of 2**40 from the window's own start
+        inst = bytes([5]) + bytes([19]) + self.varint(1 << 40) + self.varint(0)
+        with self.assertRaisesRegex(em.Problem, "a window's size is wrong"):
+            em.vcdiff_apply(self.window(10, inst, b"abcd"), b"")
+
+    def test_bsdiff_blocks_that_unpack_to_more(self):
+        zeros = bz2.compress(bytes(50 * self.LIMIT))
+        b43 = b"ENDSLEY/BSDIFF43" + _offt(100) + zeros
+        with self.assertRaisesRegex(em.Problem, "far bigger than a program"):
+            em.bsdiff_apply(b43, bytes(100))
+        ctrl = bz2.compress(_offt(0) + _offt(0) + _offt(0))
+        b40 = b"BSDIFF40" + _offt(len(ctrl)) + _offt(len(zeros)) + _offt(100) + ctrl + zeros + bz2.compress(b"")
+        with self.assertRaisesRegex(em.Problem, "far bigger than a program"):
+            em.bsdiff_apply(b40, bytes(100))
+        # a new size bigger than a program is refused before anything is unpacked
+        with self.assertRaisesRegex(em.Problem, "far bigger than a program"):
+            em.bsdiff_apply(b"ENDSLEY/BSDIFF43" + _offt(5 * self.LIMIT) + bz2.compress(b""), b"")
+
+    def test_bsdiff_cut_short_is_damaged(self):
+        cut = bz2.compress(bytes(100))[:-8]
+        with self.assertRaisesRegex(em.Problem, "damaged"):
+            em.bsdiff_apply(b"ENDSLEY/BSDIFF43" + _offt(100) + cut, bytes(100))
+
+    def test_a_compressed_segment_that_unpacks_to_more(self):
+        elf = make_elf(*base_parts())
+        em.MAX_PROGRAM = 100                                                 # (the made-up segments are 256 and 512)
+        with self.assertRaisesRegex(em.Problem, "unpacks to far more than a program"):
+            em.read_program(make_self(elf, compress=True))
+        em.MAX_PROGRAM = 1 << 20
+        self.assertEqual(em.read_program(make_self(elf, compress=True)).key, em.read_elf(elf).key)
+
+    def test_the_output_is_not_made_first(self):
+        # 16 MB of zeros in a few KB: unpacking it whole would hold 16 MB; the limit stops it near nothing
+        import tracemalloc
+        for name, packed, make in (("zlib", zlib.compress(bytes(16 << 20)), zlib.decompressobj),
+                                   ("bz2", bz2.compress(bytes(16 << 20)), bz2.BZ2Decompressor)):
+            with self.subTest(name=name):
+                tracemalloc.start()
+                try:
+                    with self.assertRaises(em.Problem):
+                        em._unpack(packed, make, "too big")
+                    peak = tracemalloc.get_traced_memory()[1]
+                finally:
+                    tracemalloc.stop()
+                self.assertLess(peak, 1 << 20, name)
+
+
+class ModFilesTest(unittest.TestCase):
+    """mod_files finds a mod's program where the launcher's find_program does (port/ui/tests/mods_check.cpp)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def found(self, *files):
+        mod = self.tmp / ("m%d" % len(list(self.tmp.iterdir())))
+        for f in files:
+            (mod / f).parent.mkdir(parents=True, exist_ok=True)
+            (mod / f).write_bytes(b"x")
+        return [str(x.relative_to(mod)).replace("\\", "/") for x in em.mod_files(mod)]
+
+    def test_places(self):
+        self.assertEqual(self.found("EBOOT.BIN"), ["EBOOT.BIN"])
+        self.assertEqual(self.found("dl/mod.xdelta"), ["dl/mod.xdelta"])
+        self.assertEqual(self.found("PS3_GAME/USRDIR/EBOOT.BIN"), ["PS3_GAME/USRDIR/EBOOT.BIN"])
+        self.assertEqual(self.found("a/b/c/d/usrdir/eboot.bin"), ["a/b/c/d/usrdir/eboot.bin"])
+        self.assertEqual(self.found("a/b/c/d/e/f/USRDIR/EBOOT.BIN"), [])     # (more than five folders above it)
+        self.assertEqual(self.found("a/b/EBOOT.BIN"), [])                    # (two down, not in a USRDIR)
+        self.assertEqual(self.found("Original/PS3_GAME/USRDIR/EBOOT.BIN"), [])  # (a backup copy)
+        self.assertEqual(self.found("PS3_GAME/USRDIR/sub/EBOOT.BIN"), [])    # (a USRDIR's own folders)
+
+    def test_order(self):
+        self.assertEqual(self.found("dl/mod.xdelta", "PS3_GAME/USRDIR/EBOOT.BIN", "EBOOT.BIN"),
+                         ["EBOOT.BIN", "PS3_GAME/USRDIR/EBOOT.BIN", "dl/mod.xdelta"])
 
 
 if __name__ == "__main__":

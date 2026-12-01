@@ -243,6 +243,25 @@ class Writes(unittest.TestCase):
         self.assertEqual(rd32(m, 0x20010), 0x10111213)
         self.assertEqual(rd32(m, 0x20040), 5)
 
+    def test_an_anchor_repeated_into_billions_is_refused_fast(self):
+        # ten levels, each loading the one below ten times: 10**10 entries from 25 lines (the reader shares the nodes)
+        lines = ["Version: 1.2", "Anchors:", "  l0: &l0", "    - [ be32, 0x20010, 1 ]"]
+        for i in range(1, 11):
+            lines += [f"  l{i}: &l{i}"] + [f"    - [ load, *l{i - 1} ]"] * 10
+        lines += ["KEY:", "  Bomb:", "    G", "    Patch:", "      - [ load, *l10 ]", "  Fine:", "    G", "    Patch:",
+                  "      - [ be32, 0x20040, 5 ]"]
+        patches, m = run(with_key("\n".join(lines) + "\n"))
+        self.assertEqual(fine(patches), ["Fine"])
+        why = {p.name: p.why for p in patches}["Bomb"]
+        self.assertIn("more than %d entries" % pm.MAX_ENTRIES, why)
+        self.assertLessEqual(len([p for p in patches if p.name == "Bomb"][0].writes), pm.MAX_ENTRIES)
+        self.assertEqual(rd32(m, 0x20040), 5)
+
+    def test_many_entries_that_are_not_a_bomb_are_read(self):
+        rows = "".join(f"      - [ be32, 0x{0x20000 + 4 * (i % 64):X}, {i} ]\n" for i in range(5000))
+        patches, _ = run(with_key("Version: 1.2\nKEY:\n  Long:\n    G\n    Patch:\n" + rows))
+        self.assertEqual(fine(patches), ["Long"])
+
     def test_code_cave_is_stage_5c(self):
         patches, m = run(with_key(
             "Version: 1.2\n"

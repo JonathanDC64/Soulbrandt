@@ -85,7 +85,9 @@ Everything is in one list, so Up and Down reach it all with a pad.
 
 A mod manager (issue #404) installs, updates, removes, orders and turns mods on or off by changing the mods folder
 alone. The game never writes anywhere else for mods, and never changes a mod's files, except when the player presses
-**Fix it** on a mod with loose files.
+**Fix it**: on a mod with loose files, and on a mod with a changed program (`EBOOT.BIN`, an xdelta or a bsdiff file),
+where setup writes `soulbrandt_eboot_patch.yml` into the mod's folder (or `soulbrandt_eboot_problem.txt` when it can't
+turn the program into changes; section 4g). The mod's own files stay as they were.
 
 - **Where:** `<data folder>\mods`, where `<data folder>` holds `settings.ini`: the one data folder (docs/164),
   `%LOCALAPPDATA%\Soulbrandt` on Windows and `$XDG_DATA_HOME/Soulbrandt` (else `~/.local/share/Soulbrandt`) on Linux;
@@ -481,6 +483,8 @@ game the first time, only the main processor's part:
   to. A set it removes is built again if the mods that need it are turned on later.
 - **How long:** about as long as the main processor's part of the first setup (a few minutes on a fast PC). The
   setup window shows the estimate for this PC, from its first setup's times.
+- **Room for the build:** about 1 GB free on the data folder's drive. With less, setup stops before it starts and
+  says how much it has: "The build needs about 1 GB free on C:; it has 700 MB. Free some space, then try again."
 - **The Mods window** calls such a mod "Changes the program", once a start has found its code patches. It counts as
   a gameplay mod (section 3): online play is off while it's on. Seamless co-op works, but every player in the party
   needs the same code patches: the co-op mods warning lists them as `program changes <id>`, where `<id>` is a hash
@@ -501,7 +505,9 @@ patches:
   whole (its own camera, frame rate and menu fixes). A patch that writes there, or at an address the port's code reads
   or changes, is left out: `it changes the instruction at 0x00217E70, where the port hooks the program
   (des_motion_blur)`. Often a setting already does what such a patch does.
-- **A patch is all or nothing**, as with data patches: one write left out leaves the whole patch out.
+- **A patch is all or nothing**, as with data patches: one write left out leaves the whole patch out. A patch with
+  data writes and code writes is built whole, its data writes too, or left out whole: the data is never applied
+  without the code. The reason says so: `... (its data changes are left out with it)`.
 - **Test it** with `run_setup.py program-mods --data <setup folder> --patches <list> --check`, where `<list>` is a
   text file naming the patch files, one a line: it says, without building, which patches would be built in and
   why each other one is left out. The game's log at start has the same, as `[mods]` lines.
@@ -525,8 +531,11 @@ setup, so it can't run a changed one. It can make the same changes, though, the 
   setup made, by xdelta's own checksums), compares it with your decrypted program, and writes each changed 4-byte
   word as a row of `soulbrandt_eboot_patch.yml` at the top of the mod's folder. From then on the mod is a mod with
   a patch file (section 4c): its card says "Has patches for the game's program", and the rows apply at start.
-- **Which rows apply:** rows in the program's data apply. Rows in its code are kept in a patch of their own, which
-  the runtime leaves out with a log line, as it does any code patch (section 4c).
+- **Which rows apply:** a program with data rows only gives one patch, "program data", which applies at start. A
+  program with code rows gives one patch, "program", with its data rows and its code rows together: a code patch
+  (section 4c), built into the game, or left out whole with its data rows, so the data is never changed without the
+  code. Setup also keeps `setup\eboot_base.txt` (one line: the program's hash and the port's heap-size places' hash,
+  as a patch file's first lines end with them) for the Mods window's check of a patch file.
 - **Rows the port already does:** rows that only change how big one of the game's memory heaps is (a `lis`
   instruction's number at the places the port sizes the heaps itself) are left out, with a comment line in the
   file: with mods on, the port gives those heaps more room than such a mod asks for (section 5). One large
