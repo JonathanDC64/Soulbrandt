@@ -516,6 +516,9 @@ music = 1        # sound/ds_bgm_m01 (.mowb, .moib, .mosb)
 - **What it changes:** only the world number in those three banks' names, when the game loads and releases them. The
   world's map, scripts, talk scripts and other files keep its own number.
 - **Several mods:** each mod's file is read. When two give the same world, the higher mod's is used, as with files.
+- **A bank that isn't there** (no file by that number on the disc or in a mod, such as `effects = 7`) is not used:
+  the world loads its own, and the log says so. A number always means that world's own file, even when that world
+  is a new one with its own `[[area]]`.
 - **A file the game can't use** (a misspelt key, a number out of range, a world given twice) is not used at all, and
   the log says why: `[des] areas.toml of <mod> not used: area 1: "effect" is not a key of an area (...)`.
 - The log has one line per world it reads: `[des] areas.toml: world 9's effects bank m01, sound effects m01, music m01`.
