@@ -441,6 +441,8 @@ patches:
     the patch has is left out: `it branches at 0x0012EE98 to 0x0170DA40, where there is no code: neither the
     program's nor the patch's`.
   - A switch table (`bctr` through a table) inside a cave isn't followed; use compares and branches.
+  - Reach the cave with a branch the patch writes. A cave reached only through a pointer (a function pointer or a
+    table entry the patch changes) isn't found, and neither is one written by another patch.
   - Pick bytes the game doesn't read. The PS3 doesn't check this and neither does setup: a cave over data the game
     uses changes that data too.
   - The types that need new memory are still left out, with the reason in the log and in setup's window: `alloc`,
