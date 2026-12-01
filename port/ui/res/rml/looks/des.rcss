@@ -1926,7 +1926,7 @@ mod-line.note icon {
     color: var(--des-info);
 }
 
-mod-line.gameplay icon {
+mod-line.gameplay icon, mod-line.warn icon {
     color: var(--des-warn);
 }
 
