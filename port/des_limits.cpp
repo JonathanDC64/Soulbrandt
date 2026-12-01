@@ -122,13 +122,14 @@ extern "C" bool des_sound_banks_entry(ppu_context* ctx);   /* des_sound_banks.cp
 extern "C" bool des_sound_banks_full(ppu_context* ctx);
 extern "C" int des_sound_banks_most(void);
 extern "C" int des_chr_types_most(void);   /* des_chr_types.cpp: the slots past the game's 64 */
+extern "C" void des_chr_types_name(uint32_t key, char* out, unsigned n);
 
 extern "C" void des_limit_hook(ppu_context* ctx, uint32_t addr)
 {
     char d[64];
     switch (addr) {
-    case 0x002BE174u:   /* func_002BE008, li r31,-1: no free slot among the 64 (r28 the character type) */
-        std::snprintf(d, sizeof d, "c%04u", unsigned(uint32_t(ctx->gpr[28])));
+    case 0x002BE174u:   /* func_002BE008, li r31,-1: no free slot among the 64 (r28 the character type's name) */
+        des_chr_types_name(uint32_t(ctx->gpr[28]), d, sizeof d);
         hit(kChrTypes, d);
         break;
     case 0x003DF134u: {   /* func_003DF118, cmplwi r0,8998 with r0 = ID - 1 (r3 the ID; 0 is "no bank") */

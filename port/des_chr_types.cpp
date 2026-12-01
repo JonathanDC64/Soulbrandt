@@ -43,6 +43,25 @@ extern "C" PPU_THREAD_LOCAL void (*g_trampoline_fn)(void*);
 extern "C" void ps3_indirect_call(ppu_context* ctx);   /* ppu_loader.cpp: a call to the guest address in CTR */
 extern "C" int des_mods_heaps(void);                    /* des_vram.cpp: the game's heaps at their mods sizes */
 
+/* The name func_002BE008 is given (its r28: a UTF-16 string, "c2300" and the like), for the log here and
+ * des_limits.cpp's; "?" if it doesn't read as one. */
+extern "C" void des_chr_types_name(uint32_t key, char* out, unsigned n)
+{
+    if (!n) return;
+    unsigned i = 0;
+    for (; key && i + 1 < n; i++) {
+        const uint16_t c = vm_read16(key + 2u * i);
+        if (!c) break;
+        if (c < 0x20 || c > 0x7E) {
+            i = 0;
+            break;
+        }
+        out[i] = char(c);
+    }
+    if (!i && n > 1) out[i++] = '?';
+    out[i] = 0;
+}
+
 namespace {
 
 constexpr uint32_t kLoadedAsk = 0x002BA760u;   /* (type) -> whether its files have loaded; kept at +0x3C. A leaf */
@@ -138,24 +157,6 @@ void own(uint32_t mgr, bool fresh = false)
     s_owner = mgr;
 }
 
-/* The name func_002BE008 is given (r28: a UTF-16 string, "c2300" and the like), for the log; "?" if it doesn't read
- * as one. */
-void name_of(uint32_t p, char (&out)[16])
-{
-    int i = 0;
-    for (; p && i < 15; i++) {
-        const uint16_t c = vm_read16(p + 2u * uint32_t(i));
-        if (!c) break;
-        if (c < 0x20 || c > 0x7E) {
-            i = 0;
-            break;
-        }
-        out[i] = char(c);
-    }
-    if (!i) out[i++] = '?';
-    out[i] = 0;
-}
-
 /* func_002BE008's test of slot k (r31), at the game's last slot or past it. */
 void at_slot(ppu_context* ctx)
 {
@@ -188,7 +189,7 @@ void at_slot(ppu_context* ctx)
     ctx->crf[7] = 2;   /* "equal": free (the game writes the new type over the moved one next) */
     if (moves <= 8 || moves % 50 == 0 || fill()) {   /* (each one with the test knob) */
         char name[16];
-        name_of(uint32_t(ctx->gpr[28]), name);
+        des_chr_types_name(uint32_t(ctx->gpr[28]), name, sizeof name);
         std::fprintf(stderr, "[chrtypes] character type %s: the game's slots are full (%d of them%s), so a type moves "
                      "to slot %d past them (%d in use there)\n", name, last + 1, fill() ? " with DES_CHR_TYPES_FILL" : "",
                      kSlots + e, used);
