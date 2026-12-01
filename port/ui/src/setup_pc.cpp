@@ -149,22 +149,30 @@ std::filesystem::path user_dir(const std::filesystem::path& home, const char* ke
 }
 
 // The user's Downloads, Documents and Desktop, the home folder, then the mounted drives: each folder under /mnt,
-// /media/<user> and /run/media/<user> is a drive's root.
+// /media/<user> and /run/media/<user> is a drive's root (on a Mac, each under /Volumes).
 std::vector<std::filesystem::path> search_roots() {
     std::vector<std::filesystem::path> out;
     if (const std::string home = env("HOME"); !home.empty()) {
         out = {user_dir(home, "XDG_DOWNLOAD_DIR", "Downloads"), user_dir(home, "XDG_DOCUMENTS_DIR", "Documents"),
                user_dir(home, "XDG_DESKTOP_DIR", "Desktop"), home};
     }
+#ifdef __APPLE__
+    // (A Mac mounts its drives under /Volumes, the startup disk among them as a link to /: that one is left out.)
+    std::vector<std::filesystem::path> mounts = {"/Volumes"};
+#else
     std::vector<std::filesystem::path> mounts = {"/mnt"};
     if (const std::string user = env("USER"); !user.empty()) {
         mounts.push_back(std::filesystem::path("/media") / user);
         mounts.push_back(std::filesystem::path("/run/media") / user);
     }
+#endif
     for (const auto& m : mounts) {
         std::error_code ec;
         for (std::filesystem::directory_iterator it(m, ec), end; !ec && it != end; it.increment(ec)) {
             std::error_code dirEc;
+#ifdef __APPLE__
+            if (it->is_symlink(dirEc)) continue;  // (/Volumes/Macintosh HD -> /)
+#endif
             if (it->is_directory(dirEc)) out.push_back(it->path());
         }
     }
