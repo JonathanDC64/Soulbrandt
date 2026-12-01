@@ -137,6 +137,24 @@ void own(uint32_t mgr, bool fresh = false)
     s_owner = mgr;
 }
 
+/* The name func_002BE008 is given (r28: a UTF-16 string, "c2300" and the like), for the log; "?" if it doesn't read
+ * as one. */
+void name_of(uint32_t p, char (&out)[16])
+{
+    int i = 0;
+    for (; p && i < 15; i++) {
+        const uint16_t c = vm_read16(p + 2u * uint32_t(i));
+        if (!c) break;
+        if (c < 0x20 || c > 0x7E) {
+            i = 0;
+            break;
+        }
+        out[i] = char(c);
+    }
+    if (!i) out[i++] = '?';
+    out[i] = 0;
+}
+
 /* func_002BE008's test of slot k (r31), at the game's last slot or past it. */
 void at_slot(ppu_context* ctx)
 {
@@ -167,9 +185,13 @@ void at_slot(ppu_context* ctx)
         moves = ++s_moves;
     }
     ctx->crf[7] = 2;   /* "equal": free (the game writes the new type over the moved one next) */
-    if (moves <= 8 || moves % 50 == 0)
-        std::fprintf(stderr, "[chrtypes] character type c%04u: the game's %d slots are full, so a type moves to slot "
-                     "%d past them (%d in use there)\n", unsigned(uint32_t(ctx->gpr[28])), last + 1, kSlots + e, used);
+    if (moves <= 8 || moves % 50 == 0) {
+        char name[16];
+        name_of(uint32_t(ctx->gpr[28]), name);
+        std::fprintf(stderr, "[chrtypes] character type %s: the game's slots are full (%d of them%s), so a type moves "
+                     "to slot %d past them (%d in use there)\n", name, last + 1, fill() ? " with DES_CHR_TYPES_FILL" : "",
+                     kSlots + e, used);
+    }
 }
 
 /* func_002BE330, after its walk (r29 the manager): the types here are asked whether their files have loaded. */
