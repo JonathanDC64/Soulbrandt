@@ -16,7 +16,7 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from des_setup import eboot_mods as em, protocol  # noqa: E402
+from des_setup import eboot_mods as em, protocol, sfo  # noqa: E402
 
 CODE_VA, DATA_VA = 0x10000, 0x20000
 LIS_SITE = CODE_VA + 0x40          # a made-up heap-size site (the test's insn_hooks.txt names it)
@@ -164,6 +164,7 @@ class Folders:
         self.game = tmp / "game"
         (self.game / "PS3_GAME" / "USRDIR").mkdir(parents=True)
         (self.game / "PS3_GAME" / "USRDIR" / "EBOOT.BIN").write_bytes(self.disc_bin)
+        (self.game / "PS3_GAME" / "PARAM.SFO").write_bytes(sfo.build({"TITLE_ID": "BLUS30443", "CATEGORY": "DG"}))
         self.src = tmp / "src"
         (self.src / "port").mkdir(parents=True)
         (self.src / "port" / "insn_hooks.txt").write_text(
@@ -356,6 +357,49 @@ class EbootModsTest(unittest.TestCase):
         self.assertRegex(a, r"^PPU-[0-9a-f]{40}$")
         self.assertNotEqual(a, em.read_elf(self.new).key)
         self.assertEqual(a, em.read_elf(make_elf(*base_parts(), sections=False)).key)
+
+    def test_short_last_word_of_a_segment(self):
+        # (the data segment's file bytes end 2 bytes into a word; memory after them is zero up to memsz)
+        code, data = base_parts()
+        base = make_elf(code, data + bytes(2))
+        self.f.data.joinpath("inputs", "PS3_GAME", "USRDIR", "EBOOT.elf").write_bytes(base)
+        d = self.f.mod("short", {"EBOOT.ELF": make_elf(code, data + bytes([0, 7]))})
+        bad, lines, _ = self.f.run(d)
+        self.assertEqual(bad, 0, lines)
+        self.assertIn(f"- [ be32, 0x{DATA_VA + len(data):08X}, 0x00070000 ]", self.rows(d))
+
+    def test_damaged_files_are_problems_not_crashes(self):
+        selfb = bytearray(make_self(self.new))
+        struct.pack_into(">Q", selfb, 0x20 + 32, len(selfb) + 0x1000)       # phdr offset past the end
+        neg = b"ENDSLEY/BSDIFF43" + struct.pack(">Q", 1 << 63 | 5) + bz2.compress(b"")
+        huge = b"ENDSLEY/BSDIFF43" + struct.pack(">Q", 1 << 62) + bz2.compress(b"")
+        for name, b in (("EBOOT.BIN", bytes(selfb[:0x200])), ("n.bsdiff43", neg), ("h.bsdiff43", huge)):
+            with self.subTest(name=name):
+                d = self.f.mod("bad_" + name.split(".")[0], {name: b})
+                bad, lines, proto = self.f.run(d)
+                self.assertEqual(bad, 1, lines)
+                self.assertTrue((d / em.PROBLEM_NAME).is_file())
+                self.assertIn("@done failed", proto)
+
+    def test_no_game_folder_uses_the_recorded_title_or_refuses(self):
+        d = self.f.mod("big", {"big.xdelta": vcdiff(self.f.base, self.new)})
+        lines = []
+        self.assertEqual(em.run([str(d)], self.f.data, self.f.src, None, None, log=lines.append), 1)
+        self.assertFalse((d / em.OUT_NAME).exists())
+        (self.f.data / "setup").mkdir()
+        (self.f.data / "setup" / "disc_check.txt").write_text("format=1\ntitle=BLUS30443\n", encoding="utf-8")
+        self.assertEqual(em.run([str(d)], self.f.data, self.f.src, None, None, log=lines.append), 0, lines)
+        self.check_rows(self.rows(d))
+
+    def test_the_port_moving_its_sites_makes_the_file_again(self):
+        d = self.f.mod("big", {"big.xdelta": vcdiff(self.f.base, self.new)})
+        self.assertEqual(self.f.run(d)[0], 0)
+        hooks = self.f.src / "port" / "insn_hooks.txt"
+        hooks.write_text("# no heap sites\n", encoding="utf-8")
+        bad, lines, _ = self.f.run(d)
+        self.assertEqual(bad, 0, lines)
+        self.assertFalse(any("already turned" in ln for ln in lines), lines)
+        self.assertIn(f"0x{LIS_SITE:08X}, 0x3C600080", self.rows(d))
 
 
 if __name__ == "__main__":

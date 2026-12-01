@@ -110,6 +110,15 @@ class Encrypted(Problem):
     """An encrypted (retail-signed) program, and no RPCS3 to decrypt it with."""
 
 
+class Decrypting(Problem):
+    """RPCS3 is open, or could not decrypt the program: not the source's fault, so the next source isn't tried."""
+
+
+# What a damaged or misnamed file raises in the readers below, before any of their own checks: a Problem too.
+DAMAGED = (struct.error, ValueError, IndexError, OverflowError, MemoryError, EOFError, zlib.error)
+MAX_PROGRAM = 256 << 20     # (a bsdiff's new size: this game's program is about 20 MB)
+
+
 def vcdiff_apply(patch: bytes, source: bytes) -> bytes:
     """The target an xdelta3/VCDIFF patch makes from `source`. WrongSource when a window's Adler-32 (xdelta3's
     checksum) fails or the source is too short; Problem for what this reader doesn't take (secondary compression,
@@ -231,6 +240,8 @@ def bsdiff_apply(patch: bytes, source: bytes) -> bytes:
             parts = None
         elif patch[:16] == b"ENDSLEY/BSDIFF43":
             size = _off(patch, 16)
+            if size < 0:
+                raise Problem("The bsdiff file is damaged.")
             parts = bz2.decompress(patch[24:])
             steps = None
         else:
@@ -239,6 +250,8 @@ def bsdiff_apply(patch: bytes, source: bytes) -> bytes:
         if isinstance(e, Problem):
             raise
         raise Problem(f"The bsdiff file is damaged ({e}).")
+    if size > MAX_PROGRAM:
+        raise Problem("The bsdiff file is damaged (it makes a file far bigger than a program).")
     new = bytearray(size)
     newpos = oldpos = 0
     di = ei = pi = si = 0
@@ -404,7 +417,7 @@ def rpcs3_decrypter(exe, work: Path, log_path: Path, shared=False, **kw):
 
     def decrypt(b: bytes) -> bytes:
         if shared and rpcs3.running(exe):
-            raise Problem("The mod's program is encrypted, and RPCS3 is open. Close it so setup can start it to "
+            raise Decrypting("The mod's program is encrypted, and RPCS3 is open. Close it so setup can start it to "
                           "decrypt the program, then try again.")
         work.mkdir(parents=True, exist_ok=True)
         src = work / "EBOOT.BIN"
@@ -415,7 +428,7 @@ def rpcs3_decrypter(exe, work: Path, log_path: Path, shared=False, **kw):
             rpcs3.Unlock(exe, work / "unlock", [job], Quiet(), log_path, shared=shared, **kw).run()
             return job.out.read_bytes()
         except journal.StepFailed as e:
-            raise Problem(f"The mod's program is encrypted, and RPCS3 could not decrypt it: {e.message}")
+            raise Decrypting(f"The mod's program is encrypted, and RPCS3 could not decrypt it: {e.message}")
         finally:
             import shutil
             shutil.rmtree(work, ignore_errors=True)
@@ -439,13 +452,19 @@ def changed_words(base: Program, mod: Program):
         raise Problem("Its program is laid out differently from this game's (segments moved or grown), so it can't "
                       "be turned into changes. It may be for another version of the game.")
     out = []
-    for (_t, _f, vaddr, filesz, _m, a), (_t2, _f2, _v2, _fs2, _m2, b) in zip(base.segments, mod.segments):
+    for (_t, _f, vaddr, filesz, memsz, a), (_t2, _f2, _v2, _fs2, _m2, b) in zip(base.segments, mod.segments):
         step = 1 << 16
         for at in range(0, filesz, step):
             if a[at:at + step] == b[at:at + step]:
                 continue
             for w in range(at & ~3, min(at + step, filesz), 4):
                 x, y = a[w:w + 4], b[w:w + 4]
+                if x != y and len(y) < 4:
+                    # (the segment's file bytes end inside this word: memory after them is zero, up to memsz)
+                    if w + 4 > memsz:
+                        raise Problem("It changes the last bytes of a part of the program that ends inside a "
+                                      "4-byte word, which a patch row can't write on its own.")
+                    x, y = x.ljust(4, b"\0"), y.ljust(4, b"\0")
                 if x != y:
                     out.append((vaddr + w, x, y))
                     if len(out) > MAX_WORDS:
@@ -574,10 +593,16 @@ def convert(f: Path, base_elf: Path, disc_eboot, src: Path, title: str, mod: str
     mod = mod or folder.name
     raw = f.read_bytes()
     base_bytes = base_elf.read_bytes()
-    stamp = f"{f.name} {_sha(raw)[:16]} {_sha(base_bytes)[:16]}"
+    sites = covered_sites(src, title)
+    # (the port's covered sites are in it too: a port that moves them makes the file again)
+    stamp = (f"{f.name} {_sha(raw)[:16]} {_sha(base_bytes)[:16]} "
+             f"{_sha(repr(sorted(sites.items())).encode())[:16]}")
     out = folder / OUT_NAME
     try:
-        r = _convert(f, raw, base_bytes, disc_eboot, src, title, mod, log, stamp, out, decrypt)
+        try:
+            r = _convert(f, raw, base_bytes, disc_eboot, src, title, mod, log, stamp, out, decrypt, sites)
+        except DAMAGED as e:
+            raise Problem(f"The mod's {f.name} is damaged, or isn't what its name says ({type(e).__name__}).")
     except Problem as e:
         _write_problem(folder / PROBLEM_NAME, stamp, str(e))
         raise
@@ -588,7 +613,7 @@ def convert(f: Path, base_elf: Path, disc_eboot, src: Path, title: str, mod: str
     return r
 
 
-def _convert(f, raw, base_bytes, disc_eboot, src, title, mod, log, stamp, out, decrypt=None):
+def _convert(f, raw, base_bytes, disc_eboot, src, title, mod, log, stamp, out, decrypt=None, sites=None):
     if made_from(out) == stamp:
         log(f"[eboot-mods] {mod}: {f.name}: already turned into {OUT_NAME}")
         return {"out": out, "rows": None}
@@ -613,23 +638,33 @@ def _convert(f, raw, base_bytes, disc_eboot, src, title, mod, log, stamp, out, d
                     raise WrongSource("the result isn't laid out as this game's program")
                 patched, used = p, name
                 break
-            except WrongSource as e:
+            except (Encrypted, Decrypting):
+                raise                       # (it fits: the result is a program, one to decrypt)
+            except Problem as e:            # (this source doesn't fit: the next one)
                 why.append(f"{name}: {e}")
-            except Problem as e:
-                if "isn't a PS3 program" in str(e) or "cut short" in str(e) or "damaged" in str(e):
-                    why.append(f"{name}: {e}")
-                    continue
-                raise
+            except DAMAGED as e:
+                why.append(f"{name}: no program came out ({type(e).__name__})")
         if patched is None:
             log(f"[eboot-mods] {mod}: {f.name}: no source fits ({'; '.join(why)})")
             raise Problem(f"The {kind} file was made from another version of the game's program than yours (or "
                           f"from a program already patched).")
     words = changed_words(base, patched)
-    data, code, skip = classify(base, words, covered_sites(src, title))
+    data, code, skip = classify(base, words, covered_sites(src, title) if sites is None else sites)
     write_yml(out, mod, f.name, base.key, title, data, code, skip, stamp)
     log(f"[eboot-mods] {mod}: {f.name} ({kind}{', from ' + used if used else ''}): {len(data)} data rows, "
         f"{len(code)} code rows, {len(skip)} left out (the port does them) -> {OUT_NAME}")
     return {"out": out, "rows": (data, code, skip)}
+
+
+def _recorded_title(data: Path) -> str:
+    """The TITLE_ID setup's last build checked (setup/disc_check.txt's title= line, disc.record), or ""."""
+    try:
+        for line in (Path(data) / "setup" / "disc_check.txt").read_text("utf-8").splitlines():
+            if line.startswith("title="):
+                return line[6:].strip()
+    except OSError:
+        pass
+    return ""
 
 
 def mod_files(folder: Path) -> list:
@@ -675,6 +710,11 @@ def run(targets, data: Path, src: Path, game=None, mods_dir=None, log=print, emi
         if exe is not None:
             decrypt = rpcs3_decrypter(exe, data / "setup" / "eboot_mods_unlock", data / "setup" / "logs" /
                                       "eboot_mods_unlock.log", shared=rpcs3.is_shared(data, exe), **(unlock_kw or {}))
+    if not title:
+        title = _recorded_title(data)
+    if not title:
+        log("[eboot-mods] setup doesn't know which disc this is (no game folder, no setup/disc_check.txt)")
+        return fail("Setup doesn't know which version of the game you have. Set the game up again, then try again.")
     files = []
     if not targets and mods_dir and Path(mods_dir).is_dir():
         targets = sorted(p for p in Path(mods_dir).iterdir() if p.is_dir())
