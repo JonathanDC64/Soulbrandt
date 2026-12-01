@@ -501,7 +501,8 @@ Boletarian Palace) and BB the block. A mod can add both. Scripts take the player
 ### Another world's banks: `soulbrandt/areas.toml`
 
 A new world can use the banks of a world it is made from instead of copies under its own number. The mod names them
-in `soulbrandt/areas.toml`, beside its game folders:
+in `soulbrandt/areas.toml`, in the same folder as its `chr`, `map` and `sfx` folders (in a mod laid out as the disc,
+that is `PS3_GAME/USRDIR/soulbrandt/areas.toml`, not beside `PS3_GAME`):
 
 ```toml
 # World 9 uses the Nexus's effects, sound effects and music.
