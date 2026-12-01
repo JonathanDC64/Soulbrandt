@@ -361,7 +361,9 @@ replaces one the way it replaces a track (section 4a), with these differences:
   for one line, the number is used, and the log says so. A music track has a cue as well (`m010000000`).
 - **Mono:** the game's line is mono. A mono file plays as it is; a stereo file is mixed down to one channel. Other
   rates are resampled to 48 kHz, as for music.
-- **The length:** any; the stand-in has the file's length.
+- **The length:** any; the stand-in has the file's length. A stand-in that doesn't loop has only its frames' place-holder
+  bytes (a looping music track's has at least 512 KB, section 4a), so a mod with every line of the Nexus's bank
+  replaced, 751 one-second lines, writes a bank of about 28 MB, not 400 MB.
 - **The loop:** voice lines don't loop; a `.loop` file isn't needed.
 - **The log:** a `[mods] voice:` line for each line used (and for each it can't use, with the reason), beside the
   `[mods] music:` lines. A cue the bank doesn't have gives `the bank has no cue <name>`.
@@ -371,8 +373,9 @@ Where the stand-ins are written, and `DES_MODS_MUSIC` and `DES_MODS_MUSIC_DIR`, 
 **Memory.** A voice line is read from its bank when it plays, into the sound engine's stream buffer, and decoded
 there; the bank itself stays on disk. A line in an open format is decoded on the PC from its file, outside the
 game's memory, and the game reads only the stand-in's place-holder data into the same buffer. So a mod's voice
-lines, however many or long, cost the game no more memory than the game's own: the stream buffer is the same size
-for any line.
+lines cost the game no more memory than its own lines of the same length: the game's ATRAC3plus mono is about 4 KB a
+second, and the sound itself is decoded outside game memory. (Seen from the banks and the music route; a voice
+line's `[cellAtrac] SetData` line hasn't been read in a run yet.)
 
 ## 4b. Movies in an open format
 
