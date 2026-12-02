@@ -59,6 +59,7 @@ Settings preset_settings(Preset preset, int displayHeight, bool hdr) {
         {"RSX_HDR", e && hdr ? "1" : "0"},  // (the game's HDR shows only while Windows has HDR on for its display)
         {"DES_FULLSCREEN", e ? "1" : "0"},
         {"DES_MOTION_BLUR", "1"},
+        {"DES_SHADOW_DIST", "100"},
         {"DES_DOF", "1"},
         {"DES_ASPECT", ""},
         {"RSX_TEXFILTER", "0"},
