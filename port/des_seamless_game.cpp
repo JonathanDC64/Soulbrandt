@@ -1923,6 +1923,10 @@ void requeue(ppu_context* ctx, uint32_t sm)
 // weapon swap, its request (controller +0x284) going 66, 61, 66 for good). So the BACK waits (false): one made with
 // that HP above 0 is kept, one seen dead is made again once that HP is back, as a character made then starts out
 // alive. The same wait covers a character that is there but whose HP here is still 0.
+// A character already there when the BACK comes, though never seen dead, is made again too: a load's placement made it
+// while its player was down with its HP back (a friend dead and watching a boss fight gets it back before its BACK),
+// and a character made from a player still in its death plays that death: only its name plate shows (a Discord report,
+// 12-02: a friend that died in the tutorial's boss fight stayed unseen after the host's next load, until the Nexus).
 bool make_again(ppu_context* ctx, uint32_t sm, uint32_t id, bool first)
 {
     const uint32_t man = rd(DES_AT(kChrMan));
@@ -1942,10 +1946,17 @@ bool make_again(ppu_context* ctx, uint32_t sm, uint32_t id, bool first)
     }
     const uint32_t gd = rd(chr + 0x49C);
     const bool alive = !guest_ok(gd) || (int32_t)vm_read32(gd + 0xC) > 0;
-    if (!sDeadCopies.count(chr)) {   // not one seen dead: a new character since (a load's placement made it)
-        if (!alive) return false;    // dead_copies_tick takes it as seen dead
-        std::fprintf(stderr, "[coop] player %u is back: its character is a new one already\n", id);
-        return true;
+    if (!sDeadCopies.count(chr)) {   // not one seen dead
+        if (!first) {   // made since the BACK came (the placement, after a wait for one): it is kept once alive
+            if (!alive) return false;    // dead_copies_tick takes it as seen dead
+            std::fprintf(stderr, "[coop] player %u is back: its character is a new one already\n", id);
+            return true;
+        }
+        // here when the BACK came: made while its player was still down (a load's placement, after its HP was back
+        // but before its BACK), or here through its death unseen. It is made again too, as one seen dead.
+        std::fprintf(stderr, "[coop] player %u is back after its death: its character here was made while it was "
+                     "down; it is made again\n", id);
+        sDeadCopies.insert(chr);
     }
     if (!alive) {   // its game data still says dead: a character made now would start out dead too
         if (first) std::fprintf(stderr, "[coop] player %u is back after its death: made again once its HP is here\n", id);
