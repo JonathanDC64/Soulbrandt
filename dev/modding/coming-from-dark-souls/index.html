@@ -1,0 +1,1282 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A PC port of Demon's Souls (PS3, 2009). How to play it, mod it, and get help.">
+      
+      
+      
+        <link rel="canonical" href="https://jonathandc64.github.io/Soulbrandt/dev/modding/coming-from-dark-souls/">
+      
+      
+        <link rel="prev" href="../plugins/">
+      
+      
+        <link rel="next" href="../../help/">
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.6.14">
+    
+    
+      
+        <title>Coming from Dark Souls or Elden Ring - Soulbrandt</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.342714a4.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.06af60db.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=IBM+Plex+Sans:300,300i,400,400i,700,700i%7CIBM+Plex+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"IBM Plex Sans";--md-code-font:"IBM Plex Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/quiet.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+    
+  </head>
+  
+  
+    
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#coming-from-dark-souls-or-elden-ring" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Soulbrandt" class="md-header__button md-logo" aria-label="Soulbrandt" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Soulbrandt
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Coming from Dark Souls or Elden Ring
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+    
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/JonathanDC64/Soulbrandt" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.7.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2024 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../play/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Play
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Modding
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../help/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Help
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Soulbrandt" class="md-nav__button md-logo" aria-label="Soulbrandt" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Soulbrandt
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/JonathanDC64/Soulbrandt" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.7.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2024 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Home
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../play/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    Play
+    
+  </span>
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            Play
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../play/settings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Settings
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../play/online/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Online and co-op
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../play/linux-and-mac/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Linux and Mac
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    Modding
+    
+  </span>
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            Modding
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../making-mods/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Making a mod
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../media/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Music, movies and textures
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../limits/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Memory and limits
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../managers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Mod managers and profiles
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../plugins/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Native plugins
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    Coming from Dark Souls or Elden Ring
+    
+  </span>
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    Coming from Dark Souls or Elden Ring
+    
+  </span>
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-works-the-same" class="md-nav__link">
+    <span class="md-ellipsis">
+      What works the same
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#whats-different" class="md-nav__link">
+    <span class="md-ellipsis">
+      What's different
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#whats-missing" class="md-nav__link">
+    <span class="md-ellipsis">
+      What's missing
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#which-tool-for-which-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      Which tool for which file
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#testing-a-change" class="md-nav__link">
+    <span class="md-ellipsis">
+      Testing a change
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../help/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    Help
+    
+  </span>
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            Help
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../help/problems/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Common problems
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-works-the-same" class="md-nav__link">
+    <span class="md-ellipsis">
+      What works the same
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#whats-different" class="md-nav__link">
+    <span class="md-ellipsis">
+      What's different
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#whats-missing" class="md-nav__link">
+    <span class="md-ellipsis">
+      What's missing
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#which-tool-for-which-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      Which tool for which file
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#testing-a-change" class="md-nav__link">
+    <span class="md-ellipsis">
+      Testing a change
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="coming-from-dark-souls-or-elden-ring">Coming from Dark Souls or Elden Ring<a class="headerlink" href="#coming-from-dark-souls-or-elden-ring" title="Permanent link">&para;</a></h1>
+<p>If you have modded <em>Dark Souls</em>, <em>Dark Souls III</em> or <em>Elden Ring</em> on PC, most of what you know carries over. Mods
+are packaged the same way, the same mod profile format is read, and most of the same tools open the files. The files
+themselves are <em>Demon's Souls'</em> own: older versions of the formats you know. A few kinds of file have no tool that
+writes them yet.</p>
+<h2 id="what-works-the-same">What works the same<a class="headerlink" href="#what-works-the-same" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>A mod is a folder of the game's files.</strong> It holds the files it changes, laid out as the game's folders, and the
+  game reads them in place of its own, as Mod Engine 2 and me3 do. Nothing in the game's files is changed. See
+  <a href="../making-mods/#a-mods-folder">Making a mod</a>.</li>
+<li><strong>The order.</strong> When two mods have the same file, one wins, as with a mod loader's packages. See
+  <a href="../#the-order">The order</a>.</li>
+<li><strong>The mod profile.</strong> The game reads me3's profile format: packages, their order (<code>load_after</code>, <code>load_before</code>) and
+  natives. A mod manager that writes a profile for me3 can manage mods here too, once the profile names this game
+  (<code>game = "demonssouls"</code> under <code>[[supports]]</code>): one that lists only other games isn't used. See
+  <a href="../managers/#a-mod-profile">Mod managers and profiles</a>.</li>
+<li><strong>The tools.</strong> WitchyBND unpacks and repacks archives (<code>.bnd</code>, <code>.dcx</code>). Smithbox edits params, text, map layouts and
+  models. DSAnimStudio and soulstruct-blender work too. See <a href="#which-tool-for-which-file">Which tool for which file</a>.</li>
+<li><strong>Params</strong> are rows of values, edited with the same param definitions (Paramdex) the tools use for other games.</li>
+<li><strong>Text</strong> is in FMG files inside message archives (<code>msg/na_english/*.msgbnd.dcx</code>).</li>
+</ul>
+<h2 id="whats-different">What's different<a class="headerlink" href="#whats-different" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>The formats are older.</strong> <em>Demon's Souls</em> came before <em>Dark Souls</em>, so its files are the earliest versions of the
+  series' formats: models are FLVER0, not FLVER2; textures are the PS3's TPF; map layouts and params are this game's
+  own versions. Archives are BND3, as in <em>Dark Souls</em>. A tool must support <em>Demon's Souls</em> to save these files: one
+  made only for the later games can't.</li>
+<li><strong>No big archives to unpack.</strong> The disc keeps each file on its own, below <code>PS3_GAME\USRDIR</code>, so there is nothing
+  like UXM to run first.</li>
+<li><strong>Map scripts are Lua, not EMEVD.</strong> Each world's event scripts are Lua 5.0 source text in the world's script
+  archive (<code>script/mWW.luabnd.dcx.sdat</code>). The disc's copy is locked (<code>.sdat</code>): unpack an unlocked copy with
+  WitchyBND and edit the text in any editor.
+  DarkScript3 and other EMEVD tools don't apply. Ship the script as a plain file under its usual name: see
+  <a href="../making-mods/#a-mods-folder">Making a mod</a>.</li>
+<li><strong>Textures are DXT1, DXT3 or DXT5.</strong> There is no BC7. Such a texture can be any size, cube maps aside: see
+  <a href="../media/#textures-bigger-than-the-discs">Textures bigger than the disc's</a>.</li>
+<li><strong>Sound is in Sony's banks,</strong> not FMOD's (<code>.fsb</code>) as in <em>Dark Souls</em>, nor Wwise's as in <em>Elden Ring</em>. Each bank is
+  three files (<code>sound/&lt;bank&gt;.mowb</code>, <code>.mosb</code>, <code>.moib</code>). Music and voice lines can be replaced with WAV, FLAC, Ogg
+  Vorbis or Opus files, no bank editing needed: see <a href="../media/#music">Music, movies and textures</a>. Sound effects can't
+  yet (see below).</li>
+<li><strong>Movies</strong> are replaced with WebM files, not Bink: see <a href="../media/#movies">Movies</a>.</li>
+<li><strong>The game merges some files itself.</strong> When two mods change the param archives, the text or an equipment piece, the
+  game keeps both mods' changes at start, row by row and value by value. There's no need to merge them first. See
+  <a href="../making-mods/#mods-that-change-the-same-file">Mods that change the same file</a>.</li>
+<li><strong>Changes to the game's program.</strong> The program here is the PS3 game's code, translated to run on the PC. So a DLL
+  made for <em>Dark Souls</em> or <em>Elden Ring</em> can't work here: it looks for those games' code. A mod changes the program
+  in two ways:<ul>
+<li><strong>A patch file</strong> in RPCS3's format (<code>patch.yml</code>), with the PS3 program's addresses. Patches written for RPCS3
+  that change the program's data work as they are. Patches that change its code are built in at the next start,
+  with some rules. See <a href="../making-mods/#program-patches">Program patches</a>.</li>
+<li><strong>A native plugin</strong>, a <code>.dll</code> or <code>.so</code> written for this version, which finds the game's functions by their PS3
+  addresses. Plugins load on Windows and Linux only, not on a Mac. See <a href="../plugins/">Native plugins</a>.</li>
+</ul>
+</li>
+<li><strong>Online play is decided for you.</strong> You don't turn it off by hand: a mod that changes how the game plays keeps the
+  session offline, and a mod that changes only how it looks keeps it online. Seamless co-op works with any mod. See
+  <a href="../#online-play">Online play</a>.</li>
+<li><strong>me3's settings for its own games</strong> in a profile, such as <code>savefile</code> and <code>start_online</code>, are passed over, and the
+  log names them.</li>
+<li><strong>Memory.</strong> The game was made for a PS3's memory. With mods on it gets much more, but it still has limits the later
+  PC games don't: see <a href="../limits/">Memory and limits</a>.</li>
+<li><strong>New areas.</strong> A mod can add a new block to a world, or a whole new world. See
+  <a href="../making-mods/#new-worlds-and-new-blocks">New worlds and new blocks</a>.</li>
+</ul>
+<h2 id="whats-missing">What's missing<a class="headerlink" href="#whats-missing" title="Permanent link">&para;</a></h2>
+<p>These have no tool that writes them for <em>Demon's Souls</em> yet:</p>
+<ul>
+<li><strong>Sound effects.</strong> No tool makes new Sony sound banks. A mod can use the game's own banks: a new world can use
+  another world's (see <a href="../making-mods/#another-worlds-banks-areastoml"><code>areas.toml</code></a>).</li>
+<li><strong>Talk scripts and other state machines</strong> (ESD): what NPCs say and the menus they open. ESDLang reads them but
+  doesn't write them, and no released editor does.</li>
+<li><strong>Cutscenes</strong> (<code>remo/*.remobnd.dcx</code>): no editor. Smithbox's cutscene editor covers <em>Dark Souls III</em> and later.</li>
+<li><strong>Menu layouts</strong> (DRB): no editor. Menu textures and fonts can be replaced.</li>
+<li><strong>New effects.</strong> WitchyBND turns effects (<code>sfx/*.ffxbnd.dcx</code>) into XML, so values can be changed, but no tool
+  builds new ones.</li>
+</ul>
+<h2 id="which-tool-for-which-file">Which tool for which file<a class="headerlink" href="#which-tool-for-which-file" title="Permanent link">&para;</a></h2>
+<p>The tools as of December 2026. Each tool's own page says which games it supports; check that it lists
+<em>Demon's Souls</em>.</p>
+<table>
+<thead>
+<tr>
+<th>The files</th>
+<th>Where</th>
+<th>Tools</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Archives</td>
+<td><code>.bnd</code>, <code>.dcx</code></td>
+<td>WitchyBND</td>
+<td>BND3, and DCX with EDGE or DFLT compression</td>
+</tr>
+<tr>
+<td>Params</td>
+<td><code>param/gameparam/*.parambnd.dcx</code></td>
+<td>Smithbox, WitchyBND</td>
+<td>Save with the disc's param versions: see <a href="../making-mods/#what-the-mods-screen-checks">What the Mods screen checks</a></td>
+</tr>
+<tr>
+<td>Draw params (lighting, fog)</td>
+<td><code>param/drawparam/</code></td>
+<td>Smithbox, WitchyBND</td>
+<td>A look change: online play stays on</td>
+</tr>
+<tr>
+<td>Text</td>
+<td><code>msg/*/*.msgbnd.dcx</code></td>
+<td>Smithbox, WitchyBND</td>
+<td></td>
+</tr>
+<tr>
+<td>Models</td>
+<td><code>.flver</code> in <code>chr</code>, <code>obj</code>, <code>parts</code>, <code>map</code></td>
+<td>Smithbox, soulstruct-blender</td>
+<td>FLVER0</td>
+</tr>
+<tr>
+<td>Textures</td>
+<td><code>.tpf</code>, and inside model archives</td>
+<td>WitchyBND, then any DDS editor</td>
+<td>DXT1, DXT3, DXT5; any size</td>
+</tr>
+<tr>
+<td>Map layouts</td>
+<td><code>map/MapStudio/*.msb</code></td>
+<td>Smithbox, DSMapStudio, soulstruct-blender</td>
+<td></td>
+</tr>
+<tr>
+<td>Collision</td>
+<td><code>.hkx</code> in <code>map</code></td>
+<td>soulstruct-blender</td>
+<td>Havok 5.5</td>
+</tr>
+<tr>
+<td>Navigation</td>
+<td><code>.nvm</code>, <code>.mcg</code>, <code>.mcp</code> in <code>map</code></td>
+<td>soulstruct-blender</td>
+<td></td>
+</tr>
+<tr>
+<td>Animations</td>
+<td><code>chr/*.anibnd.dcx</code></td>
+<td>DSAnimStudio, Smithbox, soulstruct-blender</td>
+<td>Havok 5.5, with TAE events</td>
+</tr>
+<tr>
+<td>Map scripts</td>
+<td><code>script/mWW.luabnd.dcx.sdat</code></td>
+<td>WitchyBND, then any text editor</td>
+<td>Lua 5.0</td>
+</tr>
+<tr>
+<td>Talk scripts</td>
+<td><code>script/talk/mWW.talkesdbnd.dcx.sdat</code></td>
+<td>None writes them yet</td>
+<td>ESD</td>
+</tr>
+<tr>
+<td>Effects</td>
+<td><code>sfx/*.ffxbnd.dcx</code></td>
+<td>WitchyBND (as XML)</td>
+<td>Values only</td>
+</tr>
+<tr>
+<td>Music, voice lines</td>
+<td><code>sound/ds_bgm_*</code></td>
+<td>Any audio editor</td>
+<td>WAV, FLAC, Ogg Vorbis, Opus: see <a href="../media/#music">Music</a></td>
+</tr>
+<tr>
+<td>Sound effects</td>
+<td><code>sound/ds_se_*</code></td>
+<td>None yet</td>
+<td></td>
+</tr>
+<tr>
+<td>Movies</td>
+<td><code>movie/*.pam</code></td>
+<td>Any video tool that makes WebM</td>
+<td>See <a href="../media/#movies">Movies</a></td>
+</tr>
+<tr>
+<td>Cutscenes</td>
+<td><code>remo/scnNNNNNN.remobnd.dcx</code></td>
+<td>None yet</td>
+<td></td>
+</tr>
+<tr>
+<td>Menu layouts</td>
+<td><code>menu/*.drb</code></td>
+<td>None yet</td>
+<td></td>
+</tr>
+<tr>
+<td>The game's program</td>
+<td></td>
+<td>A patch file, or a native plugin</td>
+<td>See <a href="../making-mods/#program-patches">Program patches</a> and <a href="../plugins/">Native plugins</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="testing-a-change">Testing a change<a class="headerlink" href="#testing-a-change" title="Permanent link">&para;</a></h2>
+<p>Change a file in your mod's folder, then close the game and start it again. (<strong>Restart now</strong> on the Mods screen shows
+only when the list of mods that are on changes.) The game reads the mods afresh at each start, so there is no cache
+to clear. The log names the files each mod gives, and why it left any out: see
+<a href="../making-mods/#testing-your-mod">Testing your mod</a>.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../plugins/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Native plugins">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Native plugins
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../../help/" class="md-footer__link md-footer__link--next" aria-label="Next: Reporting a problem">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Reporting a problem
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      <script id="__config" type="application/json">{"base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.footer", "navigation.indexes", "toc.follow", "search.suggest", "search.highlight", "content.code.copy"], "search": "../../assets/javascripts/workers/search.d50fe291.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.13a4f30d.min.js"></script>
+      
+    
+  </body>
+</html>
