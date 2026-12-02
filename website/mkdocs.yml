@@ -66,6 +66,7 @@ nav:
       - Memory and limits: modding/limits.md
       - Mod managers and profiles: modding/managers.md
       - Native plugins: modding/plugins.md
+      - Coming from Dark Souls or Elden Ring: modding/coming-from-dark-souls.md
   - Help:
       - help/index.md
       - Common problems: help/problems.md
