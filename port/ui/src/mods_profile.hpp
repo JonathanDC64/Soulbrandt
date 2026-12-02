@@ -26,9 +26,9 @@
 //   package that has it). The port's order is the other way round (the first mod gives a file), so the packages
 //   come out reversed: the last to load first.
 // `enabled = false` keeps a package off (it is still sorted, as in me3). `[[package]]` and `[[native]]` are read as
-// `[[packages]]` and `[[natives]]`, and a package's `source` as its `path`, as me3's aliases do. Natives are listed
-// but not loaded (the port has no plugins yet). Keys me3 has for its own games (savefile, start_online,
-// debug_properties, ...) are noted and not used.
+// `[[packages]]` and `[[natives]]`, and a package's `source` as its `path`, as me3's aliases do. Natives are the
+// port's plugins: each loads once the player allows that exact file (mods.cpp's apply, des_plugins.cpp). Keys me3 has
+// for its own games (savefile, start_online, debug_properties, ...) are noted and not used.
 //
 // Read with a small TOML reader: comments, bare, quoted and dotted keys, basic and literal strings, booleans,
 // integers, arrays (over several lines too), inline tables, [table], [a.b] and [[array.of.tables]] headers (me3's

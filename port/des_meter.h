@@ -18,8 +18,9 @@ typedef struct DesMeterRow {
 /* des_memstat.cpp: the heaps a mod can fill, how many rows were written (0 while nothing reads them: no mods). */
 unsigned des_memstat_meter(DesMeterRow* rows, unsigned n);
 
-/* des_limits.cpp: the point lights in use now and the most in this area, of the game's 512. */
-void des_limits_lights(unsigned* now, unsigned* area_most);
+/* des_limits.cpp: the point lights in use now, the most in this area, and how many there can be: the game's 512, or
+ * 1024 with mods (des_point_lights.cpp's second pool, when the heaps are at their mods sizes). */
+void des_limits_lights(unsigned* now, unsigned* area_most, unsigned* limit);
 
 #ifdef __cplusplus
 }

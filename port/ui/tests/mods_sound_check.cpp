@@ -663,17 +663,10 @@ int main() {
         check(sorted, "2.ogg and 2.wav in one mod, written in either order: the first by name (2.ogg) is used every time");
         ps3_setenv("PS3_VFS_MODS", modList.c_str());
 
-        // A movie's name in another case than the game's: on Linux the runtime doesn't find it
-#if defined(_WIN32) || defined(__APPLE__)
-        const bool caseMatters = false;
-#else
-        const bool caseMatters = true;
-#endif
-        check(ui::mods::movie_found("movie/ds_title.webm") &&
-                  ui::mods::movie_found("movie/DS_TITLE.webm") == !caseMatters &&
-                  ui::mods::movie_found("movie/ds_title.WEBM") == !caseMatters && ui::mods::movie_found("menu/x.webm"),
-              caseMatters ? "Linux: movie/DS_TITLE.webm and ds_title.WEBM aren't found for ds_title.pam"
-                          : "Windows and macOS: a movie's name in any case is found");
+        // A movie's name in another case than the game's: the runtime finds it on every system (docs/143)
+        check(ui::mods::movie_found("movie/ds_title.webm") && ui::mods::movie_found("movie/DS_TITLE.webm") &&
+                  ui::mods::movie_found("movie/ds_title.WEBM") && ui::mods::movie_found("menu/x.webm"),
+              "a movie's name in any case is found");
         ps3_setenv("PS3_VFS_MODS", "");
         ps3_setenv("DES_MODS_MUSIC_DIR", "");
         ps3_setenv("PS3_VFS_ROOT", "");

@@ -283,9 +283,14 @@ endif()
 # PS3_VFS_MODS from the mods that are on (docs/143), in made-up folders under the system's temporary folder. The same
 # on every platform; CI runs it on both (host.yml). Built on demand:
 #   cmake --build <build> --target mods_check, then mods_check
+# The Mods screens' state (mods_state.cpp: moving a mod, turning it on or off, saving the order file) and the memory
+# meter (mods_limits.cpp) are in it too, with stand-ins for the UI and the game side (tests/mods_check_stubs.cpp).
 add_executable(mods_check EXCLUDE_FROM_ALL tests/mods_check.cpp src/mods.cpp src/sha256.cpp src/mods_merge.cpp
-  src/stb_impl.cpp src/program_mods.cpp)
-target_include_directories(mods_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${stb_SOURCE_DIR})
+  src/stb_impl.cpp src/program_mods.cpp src/mods_state.cpp src/mods_limits.cpp tests/mods_check_stubs.cpp)
+target_include_directories(mods_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${stb_SOURCE_DIR}
+  ${rmlui_SOURCE_DIR}/Include ${DES_VERSION_DIR})
+target_compile_definitions(mods_check PRIVATE RMLUI_STATIC_LIB)
+add_dependencies(mods_check des_version)
 target_compile_definitions(mods_check PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
 if(MSVC)
   target_compile_options(mods_check PRIVATE /EHsc /W3)
