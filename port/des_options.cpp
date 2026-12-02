@@ -2961,11 +2961,14 @@ extern "C" void des_game_error(ppu_context* ctx, uint32_t)
 {
     static std::atomic<unsigned> s_count{0};
     const unsigned k = ++s_count;
+    if (k > 32 && k % 100) {   /* (a flood: counted, and nothing else, before any text, lock or heap read) */
+        des_limit_game_error(nullptr, 0, nullptr);
+        return;
+    }
     char file[160], msg[256];
     guest_text((uint32_t)ctx->gpr[3], file, sizeof file);
     guest_text((uint32_t)ctx->gpr[5], msg, sizeof msg);
     des_limit_game_error(file, (int)(int32_t)ctx->gpr[4], msg);   /* (the problem report's "Limits reached" line) */
-    if (k > 32 && k % 100) return;
     fprintf(stderr, "[des] game error #%u: %s:%d: %s (called from %08X)\n", k, file, (int)(int32_t)ctx->gpr[4], msg,
             (uint32_t)ctx->lr);
     des_memstat_report("a game error");   /* (DES_MEMSTAT) a full heap ends in this report */

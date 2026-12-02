@@ -36,6 +36,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <filesystem>
 #include <initializer_list>
@@ -67,9 +69,11 @@ constexpr int kFirstSet = 30;
 struct Slot {
     int32_t id = -1;
     uint32_t count = 0;
+    bool loading = false;   /* taken, and its bank still loading (by the thread that took it) */
 };
 
 std::mutex s_mtx;   /* the table; never held across a call into the game */
+std::condition_variable s_loaded;   /* a slot's load ended (loaded, or the slot given back) */
 Slot s_x[kExtra];
 uint32_t s_owner = 0;   /* the module's object the slots belong to */
 int s_most = 0;         /* the most slots here in use at once, this run */
@@ -227,6 +231,16 @@ int find(int32_t id)
     return -1;
 }
 
+/* (s_mtx held in `lock`) The ID's slot once no load of it is under way (another thread's load ends first: the slot
+ * is the bank's only when its bank is in), or -1. Waits at most 2 s, so a load that never ends stops nothing. */
+int find_loaded(std::unique_lock<std::mutex>& lock, int32_t id)
+{
+    int e = find(id);
+    if (e >= 0 && s_x[e].loading)
+        s_loaded.wait_for(lock, std::chrono::seconds(2), [&] { return (e = find(id)) < 0 || !s_x[e].loading; });
+    return e;
+}
+
 /* Releases every slot here (the object's teardown). */
 void release_all(ppu_context* ctx)
 {
@@ -266,11 +280,11 @@ extern "C" bool des_sound_banks_entry(ppu_context* ctx)
     const bool extra = on();
     const int32_t id = int32_t(uint32_t(ctx->gpr[3]));
     {
-        std::lock_guard<std::mutex> lock(s_mtx);
+        std::unique_lock<std::mutex> lock(s_mtx);
         if (!s_filled) fill(module_object(ctx));   /* (with or without the slots here: a test can hear a full table) */
-        if (!extra) return false;
-        const int e = find(id);
-        if (e < 0 || id < 0) return false;
+        if (!extra || id < 0) return false;
+        const int e = find_loaded(lock, id);
+        if (e < 0) return false;
         s_x[e].count++;
     }
     ctx->crf[7] = 4;   /* "greater": the function's own branch to its end */
@@ -298,18 +312,25 @@ extern "C" bool des_sound_banks_full(ppu_context* ctx)
                 break;
             }
         if (e < 0) return false;
-        s_x[e].id = id;   /* (taken before the load, which calls into the game) */
+        s_x[e].id = id;   /* (taken before the load, which calls into the game; another thread's load of the same ID
+                           * waits for it: find_loaded) */
         s_x[e].count = 1;
+        s_x[e].loading = true;
         int n = 0;
         for (const Slot& s : s_x) n += s.id >= 0;
         if (n > s_most) s_most = n;
     }
     bool there = false;
-    if (!bank(ctx, id, kFirstSet + e, &there)) {
+    const bool done = bank(ctx, id, kFirstSet + e, &there);
+    {
         std::lock_guard<std::mutex> lock(s_mtx);
-        s_x[e] = Slot{};
-        return false;
+        if (!done)
+            s_x[e] = Slot{};
+        else
+            s_x[e].loading = false;
     }
+    s_loaded.notify_all();
+    if (!done) return false;
     std::fprintf(stderr, "[sound] bank ds_se_c%04d: the game's 16 slots are full, so slot %d past them (bank set %d)%s\n",
                  int(id), kSlots + e, kFirstSet + e, there ? "" : ", but the sound engine doesn't have it after");
     return true;
@@ -325,8 +346,8 @@ extern "C" void des_sound_bank_hook(ppu_context* ctx, uint32_t addr)
         if (id_past_8999(id)) ctx->crf[7] = 8;   /* "less": in range, the game's walk looks for it too */
         bool last = false;
         {
-            std::lock_guard<std::mutex> lock(s_mtx);
-            const int e = id < 0 ? -1 : find(id);
+            std::unique_lock<std::mutex> lock(s_mtx);
+            const int e = id < 0 ? -1 : find_loaded(lock, id);
             if (e < 0) return;
             if (s_x[e].count > 1) {
                 s_x[e].count--;

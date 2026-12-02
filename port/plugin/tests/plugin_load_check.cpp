@@ -4,12 +4,16 @@
 //
 // Checks: a plugin that isn't allowed is not loaded and one that is, is; its hook fires with the original still
 // called; the table's version, size, disc, guest, find, gpr, fpr and on_frame; unhook; a file that isn't a library, a
-// library with no des_plugin_init and a plugin whose init fails are not used, and why reaches the Mods screens.
+// library with no des_plugin_init and a plugin whose init fails are not used, and why reaches the Mods screens; a
+// plugin whose init fails has its hooks and frame calls taken out. A plugin's set (review 12-01, D4): allowing a
+// plugin allows the libraries in its folder, an added or changed one asks again, a lone plugin's old line still
+// counts, and the loader reads the set again right before loading. A relative path in DES_PLUGINS loads.
 // Prints "PASS name" or "FAIL name: why" a line; exit 1 on a failure.
 //
 //   plugin_load_check <sample plugin> <probe plugin> <library without des_plugin_init> <game module>
+//                     <probe whose init fails>
 //
-// Built on demand: cmake --build <build> --target plugin_load_check_run (host.yml runs it on Linux).
+// Built on demand: cmake --build <build> --target plugin_load_check_run (host.yml runs it on Windows and Linux).
 #include "des_region.h"
 #include "mods.hpp"
 #include "plugin/des_plugin.h"
@@ -236,8 +240,8 @@ void check_probe(const fs::path& probe, const fs::path& noinit) {
     copy_plugin(noinit, pdir / "noinit.so", "");
     write(pdir / "text.so", "this is not a library");
     copy_plugin(probe, pdir / "probe_na.so", "not allowed");
-    std::string list = "# made up\n";
-    for (const char* n : {"probe.so", "noinit.so", "text.so"}) list += ui::sha256_file(pdir / n) + " " + n + "\n";
+    std::string list = "# made up\n";   // (each one's set: on Linux the others in the folder are libraries of its set)
+    for (const char* n : {"probe.so", "noinit.so", "text.so"}) list += plugin_set_sum(pdir / n) + " " + n + "\n";
     write(dir / "plugins_allowed.txt", list);
     start(dir);
     const std::vector<Plugin> p = plugins(dir);
@@ -296,6 +300,130 @@ void check_probe(const fs::path& probe, const fs::path& noinit) {
                  expect(c.gpr[4] == 0 && c.gpr[3] == 6, "r3 " + std::to_string(c.gpr[3]))}));
 }
 
+// The extension of a library the system loads beside a plugin (the set's files).
+#ifdef _WIN32
+const std::string kLib = ".dll";
+#else
+const std::string kLib = ".so";
+#endif
+
+// A plugin's set (review 12-01, D4). The plugin here is the library without des_plugin_init: handed over, it is opened
+// and closed again, so each start leaves nothing behind.
+void check_sets(const fs::path& noinit) {
+    const std::string name = "set" + kLib;
+    const fs::path dir = make_folder("set", {"plugins/" + name});
+    const fs::path pdir = dir / "mods" / "plugins";
+    const fs::path file = pdir / name;
+    copy_plugin(noinit, file, "set");
+    write(pdir / "sub" / ("helper" + kLib), "helper 1");
+    write(pdir / "readme.txt", "not a library");
+    auto handed = [&] { return env("DES_PLUGINS").find(name) != std::string::npos; };
+    auto row = [&] {
+        const std::vector<Plugin> p = plugins(dir);
+        return p.size() == 1 ? p[0] : Plugin{};
+    };
+
+    Plugin p = row();
+    const std::string allowed = allow_plugin(dir, p);
+    start(dir);
+    report("set: allowing a plugin allows the libraries in its folder",
+           join({expect(p.besides.size() == 1 && p.besides[0] == "sub/helper" + kLib,
+                        "besides: " + std::to_string(p.besides.size())),
+                 expect(p.sum != ui::sha256_file(file), "the sum is the file's alone"),
+                 expect(allowed.empty(), "Allow: " + allowed),
+                 expect(handed(), "not handed over: DES_PLUGINS " + env("DES_PLUGINS")),
+                 expect(row().consent == Consent::Allowed, "its row isn't allowed")}));
+
+    write(pdir / "readme.txt", "still not a library");
+    start(dir);
+    report("set: a file that isn't a library doesn't count", expect(handed(), "not handed over"));
+
+    write(pdir / ("added" + kLib), "added");
+    start(dir);
+    p = row();
+    report("set: a library added beside it asks again",
+           join({expect(!handed(), "handed over"), expect(p.consent != Consent::Allowed, "its row is allowed"),
+                 expect(p.besides.size() == 2, "besides: " + std::to_string(p.besides.size()))}));
+
+    const std::string again = allow_plugin(dir, p);
+    start(dir);
+    report("set: allowed again with the added library",
+           join({expect(again.empty(), "Allow: " + again), expect(handed(), "not handed over")}));
+
+    write(pdir / "sub" / ("helper" + kLib), "helper 2");
+    start(dir);
+    report("set: a changed library asks again",
+           join({expect(!handed(), "handed over"), expect(row().consent != Consent::Allowed, "its row is allowed")}));
+
+    // Read again right before loading: allowed when the game started, changed before the loader runs.
+    allow_plugin(dir, row());
+    for (const char* n : {"PS3_VFS_MODS", "DES_MODS_DIR", "PS3_VFS_ROOT", "DES_MODS_PROFILE", "DES_PLUGINS"})
+        ps3_setenv(n, "");
+    apply(dir);
+    const bool given = handed();
+    write(pdir / ("added" + kLib), "changed after the start");
+    des_plugins_init();
+    p = row();
+    report("set: a library changed after the start isn't loaded",
+           join({expect(given, "not handed over at the start"),
+                 expect(logged("its files changed since they were allowed"), "no loader line"),
+                 expect(!p.loaded && p.notLoaded.find("changed after you allowed it") != std::string::npos,
+                        "row: " + p.notLoaded)}));
+
+    // A lone plugin's line in the old form (the file's own sum) still counts: its set is the file alone.
+    const fs::path lone = make_folder("lone", {"plugins/lone" + kLib});
+    const fs::path lone_file = lone / "mods" / "plugins" / ("lone" + kLib);
+    copy_plugin(noinit, lone_file, "lone");
+    write(lone / "plugins_allowed.txt", ui::sha256_file(lone_file) + " lone" + kLib + "\n");
+    start(lone);
+    report("set: a lone plugin's old line still counts",
+           join({expect(plugin_set_sum(lone_file) == ui::sha256_file(lone_file), "its set sum isn't its own"),
+                 expect(env("DES_PLUGINS").find("lone" + kLib) != std::string::npos, "not handed over")}));
+}
+
+// A relative path in DES_PLUGINS (a test's, or a player's): the loader makes it whole (LoadLibraryExW's flags refuse
+// a relative one with error 87).
+void check_relative(const fs::path& noinit) {
+    const fs::path dir = g_root / "relative";
+    copy_plugin(noinit, dir / ("rel" + kLib), "rel");
+    std::error_code ec;
+    const fs::path was = fs::current_path(ec);
+    fs::current_path(g_root, ec);
+    const std::string rel = "relative/rel" + kLib;
+    ps3_setenv("DES_PLUGINS", rel.c_str());
+    des_plugins_init();
+    ps3_setenv("DES_PLUGINS", "");
+    fs::current_path(was, ec);
+    report("a relative path loads",
+           join({expect(logged("[plugin] " + rel + ": has no des_plugin_init"), "the library wasn't opened"),
+                 expect(!logged("[plugin] " + rel + ": can't be loaded"), "it couldn't be loaded")}));
+}
+
+// A plugin whose init fails after hooking: its hook and its frame call are taken out.
+void check_failed_init(const fs::path& failinit) {
+    const fs::path dir = make_folder("failinit", {"plugins/fail" + kLib});
+    const fs::path file = dir / "mods" / "plugins" / ("fail" + kLib);
+    copy_plugin(failinit, file, "fail");
+    write(dir / "plugins_allowed.txt", plugin_set_sum(file) + " fail" + kLib + "\n");
+    start(dir);
+    auto get = reinterpret_cast<const ProbeState* (*)()>(symbol(file, "probe_get"));
+    const ProbeState* s = get ? get() : nullptr;
+    ppu_context c{};
+    c.gpr[3] = 9;
+    call_game(0x00100000, &c);
+    des_plugins_frame();
+    const std::vector<Plugin> p = plugins(dir);
+    report("init fails after hooking: its hooks and frame calls are taken out",
+           join({expect(s != nullptr, "no probe_get (it was unloaded)"),
+                 expect(s && s->hook_rc == 0, "it didn't hook"),
+                 expect(s && s->fired == 0, "its hook fired"),
+                 expect(s && s->frames == 0, "its frame call ran"),
+                 expect(c.gpr[3] == 10, "the original didn't run"),
+                 expect(logged("its init returned 7, so it is not used (the hooks it put in are taken out)"),
+                        "no loader line"),
+                 expect(p.size() == 1 && !p[0].loaded, "its row")}));
+}
+
 }  // namespace
 
 extern "C" const void* des_game_function_table(uint64_t* count) {   // des_game_host.cpp's, in the split build
@@ -304,9 +432,9 @@ extern "C" const void* des_game_function_table(uint64_t* count) {   // des_game_
 }
 
 int main(int argc, char** argv) {
-    if (argc != 5) {
+    if (argc != 6) {
         std::fprintf(stderr, "usage: plugin_load_check <sample plugin> <probe plugin> <library without des_plugin_init> "
-                             "<game module>\n");
+                             "<game module> <probe whose init fails>\n");
         return 2;
     }
     std::error_code ec;
@@ -341,6 +469,9 @@ int main(int argc, char** argv) {
 
     check_sample(fs::absolute(argv[1]));
     check_probe(fs::absolute(argv[2]), fs::absolute(argv[3]));
+    check_sets(fs::absolute(argv[3]));
+    check_relative(fs::absolute(argv[3]));
+    check_failed_init(fs::absolute(argv[5]));   // (after check_probe's unhook: the same game function)
 
     std::printf("plugin_load_check: %d passed, %d failed\n", g_passed, g_failed);
     if (g_failed) std::printf("--- the log ---\n%s", read_text(g_log).c_str());

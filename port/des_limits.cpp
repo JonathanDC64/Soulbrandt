@@ -96,10 +96,12 @@ extern "C" void des_limit_loader_heap(const char* file, double mb, unsigned heap
     hit(kLoaderHeap, d);
 }
 
-/* For des_game_error (des_options.cpp): each of the game's error reports. */
+/* For des_game_error (des_options.cpp): each of the game's error reports. Those the log leaves out (past the first
+ * 32, all but every 100th) come with no file: they are counted only, so the report's "last" is the last logged. */
 extern "C" void des_limit_game_error(const char* file, int line, const char* msg)
 {
     ++s_errors;
+    if (!file || !msg) return;
     {
         std::lock_guard<std::mutex> lock(s_mtx);
         s_last_error = std::string(file) + ":" + std::to_string(line) + " " + msg;

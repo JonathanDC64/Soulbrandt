@@ -187,29 +187,61 @@ uint32_t bank_world(uint32_t world, int des_areas_file::Area::*pick)
 constexpr uint8_t kLess = 8;      /* a compare's "less than" in a condition field (crf) */
 constexpr uint8_t kGreater = 4;   /* its "greater than" */
 
+/* Whether any mod has files in use (PS3_VFS_MODS): only then can a world the disc's tests leave out have one of
+ * these files. No disc has any of them for those worlds (checked on the US, European, Japanese and Asian discs), and
+ * with no mods the tests below are not even asked, so a game without mods opens only what the original opens. */
+bool mod_files_on()
+{
+    static const bool on = [] {
+        const char* v = std::getenv("PS3_VFS_MODS");
+        return v && *v;
+    }();
+    return on;
+}
+
+/* The value an extsw or mr left in a register, as the game had it; the bank's world in its place only when
+ * areas.toml gives another (the register is written only then, so a negative world keeps its sign extension). */
+void bank_into(uint64_t& reg, uint32_t world, int des_areas_file::Area::*pick)
+{
+    const uint32_t b = bank_world(world, pick);
+    if (b != world) reg = b;
+}
+
 }  // namespace
 
 /* Instruction hooks (port/insn_hooks.txt), with the US disc's addresses as keys. Each runs after the instruction
- * and only when the game's test fails, so the disc's worlds are untouched. */
+ * and changes nothing unless a mod is in use and asks for it: a register is written only when areas.toml gives
+ * another bank, and a failed test is passed only for a file the game would find (no disc has one for the worlds
+ * those tests leave out, so with mods on it is a mod's). */
 extern "C" void des_area_hook(ppu_context* ctx, uint32_t addr)
 {
     using des_areas_file::Area;
+    if (!mod_files_on()) return;
     switch (addr) {
-    case 0x0051574Cu:   /* func_00515728, mr r31,r3: r31 the world whose effects bank loads (its tests and name) */
-        ctx->gpr[31] = bank_world(uint32_t(ctx->gpr[31]), &Area::effects);
-        ctx->gpr[3] = ctx->gpr[31];   /* (the next test, "this bank is loaded already", reads r3) */
+    case 0x0051574Cu: { /* func_00515728, mr r31,r3: r31 the world whose effects bank loads (its tests and name) */
+        const uint32_t w = uint32_t(ctx->gpr[31]), b = bank_world(w, &Area::effects);
+        if (b != w) {
+            ctx->gpr[31] = b;
+            ctx->gpr[3] = b;   /* (the next test, "this bank is loaded already", reads r3) */
+        }
         break;
+    }
     case 0x003DDFF4u:   /* func_003DDF38, extsw r29,r28: r29 the world in ds_se_m%02d (r28 the world) */
-        ctx->gpr[29] = bank_world(uint32_t(ctx->gpr[28]), &Area::sounds);
+        bank_into(ctx->gpr[29], uint32_t(ctx->gpr[28]), &Area::sounds);
         break;
-    case 0x003DE04Cu:   /* func_003DDF38, mr r5,r29: r5 the world in ds_bgm_m%02d */
-        ctx->gpr[5] = bank_world(uint32_t(ctx->gpr[28]), &Area::music);
+    case 0x003DE04Cu: { /* func_003DDF38, mr r5,r29: r5 the world in ds_bgm_m%02d (r29 maybe the sounds' bank above) */
+        const uint32_t w = uint32_t(ctx->gpr[28]), b = bank_world(w, &Area::music);
+        if (b != w)
+            ctx->gpr[5] = b;
+        else if (uint32_t(ctx->gpr[29]) != w)   /* (r29 has the sounds' bank: the music keeps the world, as extsw) */
+            ctx->gpr[5] = uint64_t(int64_t(int32_t(w)));
         break;
+    }
     case 0x003DDE08u:   /* func_003DDD28, extsw r5,r5: the world in ds_se_m%02d, the bank released */
-        ctx->gpr[5] = bank_world(uint32_t(ctx->gpr[5]), &Area::sounds);
+        bank_into(ctx->gpr[5], uint32_t(ctx->gpr[5]), &Area::sounds);
         break;
     case 0x003DDE5Cu:   /* func_003DDD28, extsw r5,r5: the world in ds_bgm_m%02d, the bank released */
-        ctx->gpr[5] = bank_world(uint32_t(ctx->gpr[5]), &Area::music);
+        bank_into(ctx->gpr[5], uint32_t(ctx->gpr[5]), &Area::music);
         break;
     case 0x005157F8u:   /* func_00515728, cmplwi r31,8 (bgt: no effects bank): r31 the world */
         if ((ctx->crf[7] & kGreater) && uint32_t(ctx->gpr[31]) <= 99u && has_effects(unsigned(ctx->gpr[31])))

@@ -3,7 +3,10 @@
  * A plugin is a .dll (.so on Linux) that a mod profile lists ([[natives]], as me3's profiles do). The game loads it
  * once its program is in memory and before any of the game's code runs, and calls the plugin's export
  *
- *     int des_plugin_init(const des_plugin_api* api);   (0: loaded; anything else: not used, but left loaded)
+ *     int des_plugin_init(const des_plugin_api* api);   (0: loaded; anything else: not used)
+ *
+ * A plugin whose init returns non-zero stays loaded, but the hooks it put in and the frame calls it asked for during
+ * its init are taken out again, so it changes nothing.
  *
  * with the table below. Everything a plugin uses goes through that table, so it links with nothing of ours.
  *
@@ -19,12 +22,15 @@
  *     ... in des_plugin_init: api->hook(api->find(0x003DF118), my_load, &s_orig);
  *
  * Rules:
- * - Addresses are the running disc's: `disc` says which ("BLUS30443", "BLES00932", "BCJS30022", "BCAS20071").
- *   A plugin made for one disc checks it and returns non-zero on another.
+ * - Check before you use anything: `disc` (addresses are the running disc's: "BLUS30443", "BLES00932", "BCJS30022",
+ *   "BCAS20071"; a plugin made for one disc returns non-zero on another), and `version` and `size` (a field past
+ *   `size` isn't there on an older game: don't call it).
  * - Hook in des_plugin_init (or before the game's code can run the function), not later from another thread.
  * - The PS3's memory is big-endian: `guest` gives a pointer to its bytes; swap them yourself.
  * - Native code runs with the player's rights, like any program. The game loads a plugin only after the player has
- *   allowed that file (section 8 of docs/143).
+ *   allowed it: the plugin and every library (.dll, .so) in its folder and the folders below, all read and checked
+ *   again before loading, so a library the plugin loads from beside it is allowed with it. A changed or added
+ *   library there means asking the player again (section 8 of docs/143).
  *
  * The table only grows: a field is never moved or changed, `version` goes up when one is added, and `size` is the
  * table's size, so a plugin built against an older header works with a newer game. */
@@ -57,7 +63,8 @@ typedef struct des_plugin_api {
     /* Takes a hook out again. 0 when done. */
     int (*unhook)(des_game_fn target);
 
-    /* A pointer to the PS3's memory at `ps3_addr` (big-endian), NULL outside it. */
+    /* A pointer to the PS3's memory at `ps3_addr` (big-endian). Never NULL once the game runs: every 32-bit address
+     * has one, and reading or writing one the game hasn't mapped crashes the game, as on the PS3. */
     void* (*guest)(uint32_t ps3_addr);
     /* The registers of a game thread, in a hooked function: r0-r31 and f0-f31. */
     uint64_t* (*gpr)(des_plugin_ctx* ctx);

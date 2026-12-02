@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -57,6 +58,10 @@ struct Frame {
 };
 std::mutex s_mtx;
 std::vector<Frame> s_frames;
+/* The hooks the plugin whose init runs now has put in (only des_plugins_init's thread runs an init): taken out again
+ * when its init fails, so a plugin that isn't used changes nothing. */
+bool s_in_init = false;
+std::vector<des_game_fn> s_init_hooks;
 
 const char* disc_id()
 {
@@ -92,8 +97,10 @@ int api_hook(des_game_fn target, des_game_fn replacement, des_game_fn* original)
 {
 #if DES_PLUGINS_HOOKS
     if (!target || !replacement || !original) return -1;
-    return DobbyHook(reinterpret_cast<void*>(target), reinterpret_cast<void*>(replacement),
-                     reinterpret_cast<void**>(original));
+    const int r = DobbyHook(reinterpret_cast<void*>(target), reinterpret_cast<void*>(replacement),
+                            reinterpret_cast<void**>(original));
+    if (r == 0 && s_in_init) s_init_hooks.push_back(target);
+    return r;
 #else
     (void)target; (void)replacement; (void)original;
     return -1;
@@ -103,14 +110,23 @@ int api_hook(des_game_fn target, des_game_fn replacement, des_game_fn* original)
 int api_unhook(des_game_fn target)
 {
 #if DES_PLUGINS_HOOKS
-    return target ? DobbyDestroy(reinterpret_cast<void*>(target)) : -1;
+    if (!target) return -1;
+    const int r = DobbyDestroy(reinterpret_cast<void*>(target));
+    if (r == 0 && s_in_init)
+        for (std::size_t i = 0; i < s_init_hooks.size(); i++)
+            if (s_init_hooks[i] == target) {
+                s_init_hooks.erase(s_init_hooks.begin() + std::ptrdiff_t(i));
+                break;
+            }
+    return r;
 #else
     (void)target;
     return -1;
 #endif
 }
 
-void* api_guest(uint32_t ps3_addr) { return vm_base ? vm_base + ps3_addr : nullptr; }
+void* api_guest(uint32_t ps3_addr) { return vm_base ? vm_base + ps3_addr : nullptr; }   /* (NULL only before the
+                                                                                         * game's memory is made) */
 uint64_t* api_gpr(des_plugin_ctx* ctx) { return reinterpret_cast<ppu_context*>(ctx)->gpr; }
 double* api_fpr(des_plugin_ctx* ctx) { return reinterpret_cast<ppu_context*>(ctx)->fpr; }
 
@@ -141,10 +157,27 @@ std::vector<std::string> split(const char* list)
 }
 
 extern "C" void des_ui_plugin_result(const char* path, const char* why);   /* des_ui.h: for the Mods screens */
+extern "C" int des_ui_plugin_check(const char* path, char* why, unsigned n);   /* des_ui.h: its files as allowed */
 
-/* Loads one plugin and runs its init; false when either fails (unloaded only when it has no init), with why in the player's words. */
-bool load(const std::string& path, std::string* why)
+/* Loads one plugin (its path as DES_PLUGINS names it) and runs its init; false when either fails (unloaded only when
+ * it has no init; its hooks taken out when its init fails), with why in the player's words. */
+bool load(const std::string& listed, std::string* why)
 {
+    /* The files the player allowed, read again now (apply() read them at the start; this is later): a plugin, or a
+     * library in its folder, changed since is not loaded. */
+    char changed[256] = "";
+    if (!des_ui_plugin_check(listed.c_str(), changed, sizeof changed)) {
+        std::fprintf(stderr, "[plugin] %s: its files changed since they were allowed, so it isn't loaded\n",
+                     listed.c_str());
+        *why = changed;
+        return false;
+    }
+    /* The whole path, from the folder the game started in (LoadLibraryExW's search flags refuse a relative one:
+     * error 87). */
+    std::error_code ec;
+    const std::filesystem::path whole = std::filesystem::absolute(std::filesystem::u8path(listed), ec);
+    const auto u8 = whole.u8string();
+    const std::string path = ec ? listed : std::string(u8.begin(), u8.end());
 #ifdef _WIN32
     const int wn = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
     std::wstring w(wn > 0 ? size_t(wn) : 0, L'\0');
@@ -154,7 +187,7 @@ bool load(const std::string& path, std::string* why)
     HMODULE m = LoadLibraryExW(w.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     if (!m) {
         const unsigned long e = GetLastError();
-        std::fprintf(stderr, "[plugin] %s: can't be loaded (Windows error %lu)\n", path.c_str(), e);
+        std::fprintf(stderr, "[plugin] %s: can't be loaded (Windows error %lu)\n", listed.c_str(), e);
         *why = e == ERROR_BAD_EXE_FORMAT ? "it isn't a program for this PC (Windows error 193)"
              : e == ERROR_MOD_NOT_FOUND  ? "a file it needs isn't there (Windows error 126)"
                                          : "Windows can't load it (error " + std::to_string(e) + ")";
@@ -165,14 +198,14 @@ bool load(const std::string& path, std::string* why)
     void* m = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!m) {
         const char* e = dlerror();
-        std::fprintf(stderr, "[plugin] %s: can't be loaded (%s)\n", path.c_str(), e ? e : "?");
+        std::fprintf(stderr, "[plugin] %s: can't be loaded (%s)\n", listed.c_str(), e ? e : "?");
         *why = std::string("it can't be loaded (") + (e ? e : "?") + ")";
         return false;
     }
     auto init = reinterpret_cast<des_plugin_init_fn>(dlsym(m, "des_plugin_init"));
 #endif
     if (!init) {
-        std::fprintf(stderr, "[plugin] %s: has no des_plugin_init, so it isn't a plugin for this game\n", path.c_str());
+        std::fprintf(stderr, "[plugin] %s: has no des_plugin_init, so it isn't a plugin for this game\n", listed.c_str());
         *why = "it isn't a plugin for this game";
 #ifdef _WIN32
         FreeLibrary(m);
@@ -181,14 +214,31 @@ bool load(const std::string& path, std::string* why)
 #endif
         return false;
     }
+    std::size_t frames;
+    {
+        std::lock_guard<std::mutex> lock(s_mtx);
+        frames = s_frames.size();
+    }
+    s_init_hooks.clear();
+    s_in_init = true;
     const int r = init(&s_api);
+    s_in_init = false;
     if (r != 0) {
-        /* (its hooks stay: a plugin that hooked and then failed must undo them itself before it returns) */
-        std::fprintf(stderr, "[plugin] %s: its init returned %d, so it is not used\n", path.c_str(), r);
+        /* Not used: its hooks come out and its frame calls go (it stays loaded: code of its may still run) */
+        int undone = 0;
+        for (auto it = s_init_hooks.rbegin(); it != s_init_hooks.rend(); ++it) undone += api_unhook(*it) == 0;
+        s_init_hooks.clear();
+        {
+            std::lock_guard<std::mutex> lock(s_mtx);
+            if (s_frames.size() > frames) s_frames.resize(frames);
+        }
+        std::fprintf(stderr, "[plugin] %s: its init returned %d, so it is not used%s\n", listed.c_str(), r,
+                     undone ? " (the hooks it put in are taken out)" : "");
         *why = "it stopped at its start (" + std::to_string(r) + ")";
         return false;
     }
-    std::fprintf(stderr, "[plugin] %s: loaded\n", path.c_str());
+    s_init_hooks.clear();
+    std::fprintf(stderr, "[plugin] %s: loaded\n", listed.c_str());
     return true;
 }
 

@@ -76,6 +76,8 @@ struct Shadow {
 std::mutex s_mtx;                 /* the shadows; never held across a call into the game */
 std::atomic<bool> s_no_room{false};   /* the heap had no room for a shadow: not tried again until a new pool */
 std::vector<Shadow*> s_shadows;   /* (few: one per pool that ever filled) */
+std::atomic<bool> s_any{false};   /* a shadow was made: until then no light is past the 512, and the hooks that read
+                                   * the shadows (each light's update and drawing, each frame) return at once */
 int s_most = 0;                   /* the most lights here in use at once, this run */
 unsigned s_made = 0;              /* lights made here, this run (for the log's pace) */
 
@@ -187,6 +189,7 @@ Shadow* get(ppu_context* ctx, uint32_t pool)
         s->block = b;
         std::lock_guard<std::mutex> lock(s_mtx);
         s_shadows.push_back(s);
+        s_any.store(true, std::memory_order_release);
     }
     if (!s->made) {
         const uint32_t toc = uint32_t(ctx->gpr[2]);
@@ -305,6 +308,7 @@ extern "C" int des_point_lights_add(ppu_context* ctx)
 /* For des_limit_hook's count: the lights in use past the game's pool now (in all pools). */
 extern "C" int des_point_lights_extra(void)
 {
+    if (!s_any.load(std::memory_order_acquire)) return 0;   /* (each light made, with none past the 512: no lock) */
     std::lock_guard<std::mutex> lock(s_mtx);
     int n = 0;
     for (const Shadow* s : s_shadows) n += s->n;
@@ -314,6 +318,7 @@ extern "C" int des_point_lights_extra(void)
 /* For des_limits' report line: the most lights past the game's pool at once this run (0: none). */
 extern "C" int des_point_lights_most(void)
 {
+    if (!s_any.load(std::memory_order_acquire)) return 0;
     std::lock_guard<std::mutex> lock(s_mtx);
     return s_most;
 }
@@ -321,6 +326,19 @@ extern "C" int des_point_lights_most(void)
 /* Instruction hooks (port/insn_hooks.txt), with the US disc's addresses as keys. */
 extern "C" void des_point_lights_hook(ppu_context* ctx, uint32_t addr)
 {
+    if (!s_any.load(std::memory_order_acquire)) {   /* no shadow yet: no handle past 511, nothing of ours to read */
+        switch (addr) {
+        case 0x005E3F60u:
+        case 0x005E3C6Cu:
+        case 0x005E3F90u:
+        case 0x005E431Cu:
+        case 0x005E440Cu:
+        case 0x005E4500u:
+            return;
+        default:
+            break;
+        }
+    }
     switch (addr) {
     case 0x005E3F60u:   /* func_005E3F58 (a light's drawing object), cmplwi r4,511 (r3 the pool, r4 the handle) */
     case 0x005E3C6Cu: { /* func_005E3C58 (update a light), the same */
