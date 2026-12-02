@@ -420,6 +420,13 @@ jobs:
           cmake --build build/host --target mods_sound_check
           build/host/ui/mods_sound_check.exe
 
+      # Native plugins (docs/143 section 8): the loader (des_plugins.cpp) with Dobby, the Allow step and the sample
+      # plugin as a .dll, on made-up game functions in a library of their own: what is allowed (a plugin and the
+      # libraries in its folder), loaded, hooked and taken out again. Linux runs it below.
+      - name: Native plugins
+        shell: bash
+        run: cmake --build build/host --target plugin_load_check_run
+
       # The menus' keys on their own (port/ui/tests/input_map_check.cpp): a pad's buttons as keys with the menu
       # chord's rule, each key's command in the F1 menu, what is held, the prompts' buttons. Linux runs it below.
       - name: The menus' keys
@@ -1030,8 +1037,8 @@ jobs:
           cmake --build build/host --target mods_sound_check
           build/host/ui/mods_sound_check
 
-      # Native plugins (docs/143 section 8), on Linux only: the loader (des_plugins.cpp) with Dobby, the Allow step and
-      # the sample plugin as a .so, on made-up game functions in a library of their own. A plugin that isn't allowed
+      # Native plugins (docs/143 section 8), as on Windows above: the loader (des_plugins.cpp) with Dobby, the Allow step
+      # and the sample plugin as a .so, on made-up game functions in a library of their own. A plugin that isn't allowed
       # isn't loaded, one that is gets its hook called, and a file the loader can't use is passed over with its reason.
       - name: Native plugins
         run: cmake --build build/host --target plugin_load_check_run
