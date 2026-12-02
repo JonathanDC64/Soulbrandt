@@ -6,6 +6,9 @@ its own. Nothing is copied into the game's files, so turning a mod off gives the
 Mods for the PS3 game or for RPCS3 that replace the game's files work as they are: textures, fonts, text, models,
 parameters and scripts.
 
+Modded *Dark Souls* or *Elden Ring* on PC before? See
+[Coming from Dark Souls or Elden Ring](coming-from-dark-souls.md) for what is the same here and what isn't.
+
 ## Adding a mod
 
 1. Open **Mods**, from the menu (F1) or the start screen, then **Open the mods folder.**
