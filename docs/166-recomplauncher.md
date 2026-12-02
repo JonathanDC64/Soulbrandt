@@ -71,7 +71,9 @@ file names one place, `{data}/data/settings.ini`, on every system, and the launc
 of it with the game.
 
 Files an earlier launcher install wrote in the places above stay there and are not read under the launcher. Players
-move their saves by hand (the launcher is a beta; its backups restore the saves it knew about into the new place).
+copy their `gamedata` folder into `{data}` by hand (the launcher is a beta). The launcher's earlier save backups do
+not follow: `saves` went from two entries to one, so a backup made before is copied into `{data}` by hand too. Setup
+builds the game again in `{data}` at the first start, from the player's copy.
 
 ### 2.2 The program starts itself again
 
