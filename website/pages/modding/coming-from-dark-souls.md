@@ -30,8 +30,9 @@ writes them yet.
 - **No big archives to unpack.** The disc keeps each file on its own, below `PS3_GAME\USRDIR`, so there is nothing
   like UXM to run first.
 - **Map scripts are Lua, not EMEVD.** Each world's event scripts are Lua 5.0 source text in the world's script
-  archive (`script/mWW.luabnd.dcx.sdat`). The disc's copy is locked (`.sdat`): unpack an unlocked copy with
-  WitchyBND and edit the text in any editor.
+  archive (`script/mWW.luabnd.dcx.sdat`). Setup keeps a readable copy of each in the data folder, under
+  `inputs/PS3_GAME/USRDIR/script/` (`mWW.luabnd.dcx.sdat.unedat`): unpack that copy with WitchyBND and edit the text
+  in any editor.
   DarkScript3 and other EMEVD tools don't apply. Ship the script as a plain file under its usual name: see
   [Making a mod](making-mods.md#a-mods-folder).
 - **Textures are DXT1, DXT3 or DXT5.** There is no BC7. Such a texture can be any size, cube maps aside: see
