@@ -279,10 +279,6 @@ std::vector<TabDesc> make_tabs() {
                 {{"0", "With render resolution", true}, {"100", "2048"}, {"200", "4096"}, {"400", "8192"}},
                 "Detail in the shadows. With render resolution is the game's 2048, growing with Render resolution. "
                 "Higher is sharper and uses more graphics memory. Integrated graphics stop at 4096.")),
-            preview(choice("Shadow distance", "DES_SHADOW_DIST",
-                {{"100", "Original", true}, {"150", "1.5x"}, {"200", "2x"}},
-                "How far out shadows reach. Original is each area's own distance. Farther draws more shadows, which "
-                "costs some frame rate in open areas. Cutscenes keep their own.")),
         }},
         {"Effects", {
             preview(toggle("Depth of field", "DES_DOF", "The game's blur on distant scenery. Off keeps it sharp.")),
