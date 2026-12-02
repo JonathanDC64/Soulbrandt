@@ -672,6 +672,23 @@ void note_program(Mod& m) {
     }
 }
 
+// A file that gives a world only mods give (Mod::worlds), by the runtime's own test (des_areas.cpp world_loads): world
+// 7's map layout, "map/mapstudio/m07_00_00_00.msb", or a new world's load list,
+// "map/mWW_00_00_00/mWW_00_00_00.arealoadlist" with WW 9 to 99. `low` is the path below the root, lower case, '/'.
+void note_world(Mod& m, const std::string& low) {
+    int world = -1;
+    if (low == "map/mapstudio/m07_00_00_00.msb") {
+        world = 7;
+    } else if (low.size() > 7 && low.compare(0, 5, "map/m") == 0 && std::isdigit(static_cast<unsigned char>(low[5])) &&
+               std::isdigit(static_cast<unsigned char>(low[6]))) {
+        const std::string ww = low.substr(5, 2);
+        if (low == "map/m" + ww + "_00_00_00/m" + ww + "_00_00_00.arealoadlist") world = std::stoi(ww);
+        if (world < 9) world = -1;
+    }
+    if (world < 0) return;
+    if (std::find(m.worlds.begin(), m.worlds.end(), world) == m.worlds.end()) m.worlds.push_back(world);
+}
+
 // A mod's files below its root: the count, the game folders they are in, and the first few that make it a gameplay
 // mod. Notes, pictures and file managers' leftovers beside the game's folders are not the mod's, nor are files the
 // game never opens (unused_file). Patch files beside the game's folders go into m.patches.
@@ -709,6 +726,7 @@ void walk(Mod& m) {
         ++m.files;
         const std::string area = top ? std::string("(top)") : low.substr(0, low.find('/'));
         if (std::find(m.areas.begin(), m.areas.end(), area) == m.areas.end()) m.areas.push_back(area);
+        note_world(m, low);
         if (gameplay_file(low)) {
             m.kind = Kind::Gameplay;
             if (m.gameplay.size() < kGameplayShown) m.gameplay.push_back(generic);
@@ -722,6 +740,7 @@ void walk(Mod& m) {
         }
     }
     std::sort(m.areas.begin(), m.areas.end());
+    std::sort(m.worlds.begin(), m.worlds.end());
     add_patches(m, std::move(beside));
     note_patches(m);
     if (!m.usable()) return;

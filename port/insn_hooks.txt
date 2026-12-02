@@ -414,6 +414,11 @@
 0x003DDFF4=des_area_hook   # extsw r29,r28 in func_003DDF38: the world in ds_se_m%02d, the sound effects bank loaded
 0x003DE04C=des_area_hook   # mr r5,r29 in func_003DDF38: the world in ds_bgm_m%02d, the music bank loaded
 0x0051574C=des_area_hook   # mr r31,r3 in func_00515728: the world whose effects bank loads
+# A save in a world no mod in use gives (7 without the mod that restores it, 9 to 99 without a load list) loads the
+# Nexus instead of failing or starting at the Tutorial; a save in a mod's world that is there loads where it was
+0x001427D4=des_area_hook   # lwz r29,0x30(r9) in func_001425D8: the save's area, loaded next
+0x0018CE48=des_area_hook   # cmplwi r0,8 in func_0018CC88: the title's Load Game takes worlds 1 to 8 only
+0x0018CE50=des_area_hook   # lis r0,0x800 in func_0018CC88: the Tutorial, its fallback for other worlds
 
 # des_limit_hook (port/des_limits.cpp): the game's fixed limits, named when a mod fills one (docs/184 stage 1a). Each
 # only reads registers after its instruction; the game does what it did, except that the two sound bank lines call

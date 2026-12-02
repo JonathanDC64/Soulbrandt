@@ -26,6 +26,7 @@ std::mutex sMtx;
 std::vector<Reached> sReached;
 std::vector<std::string> sToasts;   // the texts still to show
 std::atomic<bool> sPending{false};
+std::atomic<int> sWorld{-1};   // the last area's world, -1 before the first
 // This area's files from mods: each one once (the hook hears of a file at each open and stat), and the bytes by mod
 std::set<std::string> sSeen;
 std::map<std::string, std::uint64_t> sBytes;
@@ -140,6 +141,8 @@ std::string reached_rml() {
     return rml;
 }
 
+int current_world() { return sWorld.load(std::memory_order_acquire); }
+
 bool pending() { return sPending.load(std::memory_order_acquire); }
 
 void drain() {
@@ -208,6 +211,7 @@ extern "C" void des_ui_limit_reached(int kind, const char* limit, const char* wh
 
 // des_ui.h: a new area began (des_memstat.cpp): the mods' share starts again.
 extern "C" void des_ui_mods_area(int world) {
+    sWorld.store(world, std::memory_order_release);
     std::lock_guard<std::mutex> lk(sMtx);
     if (!sInArea) {   // (what came before the first area stays loaded: it counts in every one)
         sInArea = true;
