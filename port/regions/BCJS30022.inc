@@ -142,6 +142,7 @@ DES_REGION_ADDR(0x002117E8, 0x0020F848)  /* hook des_coop_hook: the save step's 
 DES_REGION_ADDR(0x00217E70, 0x00215ED0)  /* hook des_motion_blur */
 DES_REGION_ADDR(0x0021830C, 0x0021636C)  /* hook des_bloom */
 DES_REGION_ADDR(0x002184DC, 0x0021653C)  /* hook des_dof */
+DES_REGION_ADDR(0x002187C8, 0x00216828)  /* hook des_shadow_dist */
 DES_REGION_ADDR(0x00226778, 0x002247D8)  /* call */
 DES_REGION_ADDR(0x0025C5EC, 0x0025A64C)  /* call des_coop_hook: the area items' remove, its taken flag's set (a friend keeps its pickups) */
 DES_REGION_ADDR(0x0025CB6C, 0x0025ABCC)  /* hook des_coop_hook: the area items' add after lwz r9,0x8C(r9) (a friend gets the items too) */

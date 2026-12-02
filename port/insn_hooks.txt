@@ -93,6 +93,10 @@
 # again each frame: no ease, so no des_cam_rate site.)
 0x001107C0=des_cam_step   # lfs f13, 0x13C(r31): the zoom step (0.1)
 
+# des_shadow_dist (port/des_options.cpp): DES_SHADOW_DIST (100..200%) scales the
+# shadows' end and fade distances that the shadow update blends from SHADOW_BANK.
+0x002187C8=des_shadow_dist   # lfs f0, 0xB0(r1), the first instruction after the blend (bl 0x005DB7F0)
+
 # des_dof (port/des_options.cpp): DES_DOF=0 zeroes the two depth-of-field
 # strengths that the image-process update blends from the area's DOF_BANK rows.
 0x002184DC=des_dof   # lbz r0, 0x1C4(r31), the first instruction after the blend (bl 0x005EAF18)
