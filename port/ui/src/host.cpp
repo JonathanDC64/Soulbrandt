@@ -130,8 +130,9 @@ std::unique_ptr<Renderer> make_renderer(void* device, void* queue) {
 
 #else
 
-// RmlUi's system interface: the time, its warnings and errors printed, and the cursor's shape (set on the window's
-// thread, mouse_sdl.cpp). The clipboard is RmlUi's own (within the game).
+// RmlUi's system interface: the time, its warnings and errors printed, the cursor's shape and the desktop's clipboard
+// (both on the window's thread, mouse_sdl.cpp). The menus keep their own copy too, for a paste before the window is
+// up or when the desktop's clipboard doesn't answer.
 class System final : public Rml::SystemInterface {
 public:
     explicit System(void*) {}
@@ -154,9 +155,17 @@ public:
         else if (name == "unavailable") shape = SDL_SYSTEM_CURSOR_NOT_ALLOWED;
         mouse::set_cursor(shape);
     }
+    void SetClipboardText(const Rml::String& text) override {
+        mClipboard = text;
+        mouse::set_clipboard(text.c_str());
+    }
+    void GetClipboardText(Rml::String& text) override {
+        if (!mouse::get_clipboard(text)) text = mClipboard;
+    }
 
 private:
     const std::chrono::steady_clock::time_point mStart = std::chrono::steady_clock::now();
+    Rml::String mClipboard;
 };
 
 // The desktop's scale for the window's display, as dots per inch (96 at 100%), as GetDpiForWindow gives on Windows.
