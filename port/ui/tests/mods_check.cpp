@@ -155,6 +155,9 @@ int bench(const char* modsFolder) {
     ps3_setenv("DES_MODS_DIR", modsFolder);
     ps3_setenv("PS3_VFS_MODS", "");
     auto t = clock::now();
+    game_opens("menu/menu.tpf.dcx");   // (the disc's file list, read once a session, on its own)
+    const double disc = ms(t);
+    t = clock::now();
     apply(fs::path(modsFolder).parent_path());
     const double start = ms(t);
     const std::size_t on = in_use().size();
@@ -164,8 +167,8 @@ int bench(const char* modsFolder) {
     t = clock::now();
     scan(from_utf8(modsFolder));
     const double again = ms(t);
-    std::printf("bench: %zu mods, %zu on: start %.1f ms, Mods window %.1f ms, again %.1f ms\n", n, on, start, first,
-                again);
+    std::printf("bench: %zu mods, %zu on: disc list %.1f ms, start %.1f ms, Mods window %.1f ms, again %.1f ms\n", n,
+                on, disc, start, first, again);
     return 0;
 }
 
