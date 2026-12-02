@@ -977,8 +977,9 @@ x.y = 1
         write(t / "plugins" / "yes.dll", "plugin one");
         write(t / "plugins" / "no.dll", "plugin two");
         write(t / "plugins" / "off.dll", "plugin three");
-        write(t / "plugins_allowed.txt", "# allowed\n" + ui::sha256_file(t / "plugins" / "yes.dll") + " yes.dll\n" +
-                                             ui::sha256_file(t / "plugins" / "off.dll") + " off.dll\n");
+        // (one folder: on Windows each one's set has the other two in it, so the list has the set sums)
+        write(t / "plugins_allowed.txt", "# allowed\n" + plugin_set_sum(t / "plugins" / "yes.dll") + " yes.dll\n" +
+                                             plugin_set_sum(t / "plugins" / "off.dll") + " off.dll\n");
         write(t / "mods" / "soulbrandt.me3",
               "profileVersion = \"v1\"\n[[packages]]\npath = 'A'\n[[natives]]\npath = '" + utf8(t / "plugins" / "no.dll") +
                   "'\n[[natives]]\npath = '" + utf8(t / "plugins" / "yes.dll") + "'\n[[natives]]\npath = '" +

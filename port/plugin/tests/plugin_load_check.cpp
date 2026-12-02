@@ -323,6 +323,7 @@ void check_sets(const fs::path& noinit) {
         return p.size() == 1 ? p[0] : Plugin{};
     };
 
+    start(dir);   // (plugins() lists the profile the last start read)
     Plugin p = row();
     const std::string allowed = allow_plugin(dir, p);
     start(dir);
