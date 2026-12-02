@@ -294,6 +294,9 @@ std::vector<TabDesc> make_tabs() {
                     .format = [](int v) { return v == 0 ? std::string("Off") : std::to_string(v) + "%"; }},
                 .help = "The glow around bright light and the sky. 100% is the game's own; lower dims it, Off "
                         "removes it."}),
+            preview(choice("Effects quality", "RSX_FX", {{"0", "Original", true}, {"1", "High"}},
+                "Depth of field and motion blur at the render resolution. Original is the game's, which turns "
+                "blocky or shimmers above 100% render resolution. High costs a little frame rate.")),
         }},
     }});
 
