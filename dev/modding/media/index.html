@@ -931,13 +931,16 @@
 
 
 <h1 id="music-movies-and-textures">Music, movies and textures<a class="headerlink" href="#music-movies-and-textures" title="Permanent link">&para;</a></h1>
-<p>The PC version reads some kinds of files the PS3 can't, so these need no converting.</p>
+<p>The PC version reads some kinds of files the PS3 can't, so these need no converting. They play on Windows, Linux
+and Mac alike.</p>
 <h2 id="music">Music<a class="headerlink" href="#music" title="Permanent link">&para;</a></h2>
 <p>The game's music is in banks (<code>sound/&lt;bank&gt;.mowb</code>, one track per entry from 1 up). Put a track in an open format
 beside where the bank would be:</p>
 <div class="highlight"><pre><span></span><code>sound/ds_bgm_m01/1.wav      plays in place of the bank ds_bgm_m01's first track
 sound/ds_bgm_m01/1.loop     optional: the loop
 </code></pre></div>
+<p>A file can also be named by the track's cue instead of its number, as voice lines are (see below):
+<code>sound/ds_bgm_m01/m010000000.wav</code>, with <code>m010000000.loop</code> for its loop.</p>
 <ul>
 <li><strong>Formats:</strong> WAV (16, 24 or 32-bit PCM, or 32-bit float; 8 to 384 kHz; mono to 8 channels, the first two played),
   FLAC, Ogg Vorbis and Opus.</li>
@@ -970,7 +973,7 @@ the one behind the title menu.</p>
 <li><strong>Formats:</strong> WebM with VP9 or VP8 pictures and Opus or Vorbis sound. No H.264, AAC or MP4.</li>
 <li><strong>Size:</strong> any. Each picture is scaled to 1280x720.</li>
 <li><strong>Sound</strong> is made 48 kHz stereo. A file with no sound plays silence with its pictures.</li>
-<li><strong>On Linux,</strong> the name is the game's movie's name in its case, with <code>.webm</code> in lowercase.</li>
+<li><strong>The name's case</strong> doesn't matter, on Linux and Mac too.</li>
 <li>When the file can't be played, the game's movie plays, and the log says why.</li>
 </ul>
 <h2 id="textures-bigger-than-the-discs">Textures bigger than the disc's<a class="headerlink" href="#textures-bigger-than-the-discs" title="Permanent link">&para;</a></h2>

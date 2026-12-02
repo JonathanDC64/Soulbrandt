@@ -945,7 +945,7 @@ folder, one line per plugin (<code>&lt;SHA-256&gt; &lt;file name&gt;</code>).</p
 <li>A small game function the compiler copied into its callers isn't called there, so a hook on it misses those
   callers.</li>
 <li>Hook in <code>des_plugin_init</code>, not later from another thread.</li>
-<li>Windows and Linux on x86-64 only for now.</li>
+<li>Windows and Linux on x86-64 only. A Mac doesn't load plugins: every other kind of mod works there.</li>
 </ul>
 
 
