@@ -26,9 +26,13 @@
 #include <SDL3/SDL.h>
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <string>
 
 extern "C" {
 void cellPad_host_mouse_buttons(unsigned mask);  // ps3recomp, libs/input/cellPad.h
@@ -43,6 +47,8 @@ namespace {
 constexpr UINT WM_DES_MOUSE = WM_APP + 0x5D;         // look again (as mouse.cpp)
 constexpr UINT WM_DES_CURSOR = WM_APP + 0x5E;        // the cursor's shape: wp = an SDL_SystemCursor
 constexpr UINT WM_DES_OWN_CURSOR = WM_APP + 0x5F;    // the UI's own cursor came (wp 1) or went (0): shown or hidden
+constexpr UINT WM_DES_CLIP_SET = WM_APP + 0x60;      // hand sClipSet to the desktop's clipboard
+constexpr UINT WM_DES_CLIP_GET = WM_APP + 0x61;      // read the desktop's clipboard into sClipGot: wp = the ask's number
 constexpr UINT WM_RSX_MOUSE_MOTION = WM_APP + 0x53;  // the runtime's relative motion: wp = x, lp = y (signed)
 
 // Presented frames without a take of the counts after which the game's camera counts as not running (mouse.cpp).
@@ -56,6 +62,14 @@ std::atomic<bool> sUiOpen{false};   // a document of the UI is open
 std::atomic<bool> sGameMenu{false}; // a menu of the game is open (set_game_menu)
 std::atomic<bool> sWindowUp{false}; // the window's thread has handed this a message: posts have somewhere to go
 std::atomic<bool> sQuiet{false};    // the cursor is hidden for the pad, until the mouse moves (quiet)
+
+// The clipboard (set_clipboard, get_clipboard): the render thread asks, the window's thread answers.
+std::mutex sClipLock;
+std::condition_variable sClipCv;
+std::string sClipSet;            // the text to copy, the latest
+std::string sClipGot;            // the desktop's text, for the ask numbered sClipAnswered
+unsigned long long sClipAsked = 0, sClipAnswered = 0;
+bool sClipOk = false;            // the answer had text
 
 // The window's thread only.
 SDL_Window* sWindow = nullptr;
@@ -233,6 +247,30 @@ bool wndproc(void* hwnd, unsigned msg, unsigned long long wp, long long lp, long
         *result = 0;
         return true;
     }
+    case WM_DES_CLIP_SET: {
+        std::string text;
+        {
+            std::lock_guard<std::mutex> lock(sClipLock);
+            text = sClipSet;
+        }
+        if (!SDL_SetClipboardText(text.c_str()) && log_on())
+            std::fprintf(stderr, "[mouse] clipboard: not set: %s\n", SDL_GetError());
+        *result = 0;
+        return true;
+    }
+    case WM_DES_CLIP_GET: {
+        char* text = SDL_HasClipboardText() ? SDL_GetClipboardText() : nullptr;
+        {
+            std::lock_guard<std::mutex> lock(sClipLock);
+            sClipOk = text && *text;
+            sClipGot = sClipOk ? text : "";
+            sClipAnswered = wp;
+        }
+        if (text) SDL_free(text);
+        sClipCv.notify_all();
+        *result = 0;
+        return true;
+    }
     case WM_DES_OWN_CURSOR:  // (relative mouse mode, mouse look, hides it whatever this says)
         sOwnCursor = wp != 0;
         cursor_again();
@@ -311,6 +349,31 @@ void set_cursor(int shape) {
     if (shape == sShape) return;
     sShape = shape;
     if (sWindowUp.load()) rsx_d3d12_post_message(WM_DES_CURSOR, (unsigned long long)shape, 0);
+}
+
+bool set_clipboard(const char* text) {
+    if (!sWindowUp.load()) return false;
+    {
+        std::lock_guard<std::mutex> lock(sClipLock);
+        sClipSet = text ? text : "";
+    }
+    rsx_d3d12_post_message(WM_DES_CLIP_SET, 0, 0);
+    return true;
+}
+
+bool get_clipboard(std::string& text) {
+    if (!sWindowUp.load()) return false;
+    std::unique_lock<std::mutex> lock(sClipLock);
+    const unsigned long long ask = ++sClipAsked;
+    lock.unlock();
+    rsx_d3d12_post_message(WM_DES_CLIP_GET, ask, 0);
+    lock.lock();
+    // A quarter of a second: the window's thread answers between its events; on X11 the owner of the clipboard
+    // (another program) answers SDL first. Past that the paste uses the menus' own copy.
+    if (!sClipCv.wait_for(lock, std::chrono::milliseconds(250), [&] { return sClipAnswered >= ask; })) return false;
+    if (!sClipOk) return false;
+    text = sClipGot;
+    return true;
 }
 
 // In pixels, as the positions map_mouse divides by it: the window thread hands them over in the drawable's pixels

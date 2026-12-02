@@ -4,6 +4,8 @@
 // which takes the counts with des_mouse_take (des_ui.h).
 #pragma once
 
+#include <string>
+
 namespace ui::mouse {
 
 // Called first in the overlay's window procedure, on the window's thread, for every message the overlay sees. True
@@ -33,6 +35,13 @@ void hold_buttons(void* hwnd, bool down);
 #ifndef _WIN32
 // The cursor's shape over the UI (an SDL_SystemCursor), from RmlUi on the render thread: set on the window's thread.
 void set_cursor(int shape);
+
+// The desktop's clipboard, through SDL on the window's thread (SDL's clipboard calls belong to the thread that made
+// the window; there X11 also answers other programs' paste requests). From RmlUi on the render thread. set_clipboard
+// posts the text; get_clipboard asks for it and waits up to a quarter of a second. False when there is no window yet
+// or no answer came: the caller keeps the menus' own copy then.
+bool set_clipboard(const char* text);
+bool get_clipboard(std::string& text);
 #endif
 
 // A menu of the game opened or closed (game_menu.cpp, the render thread). While one is open the mouse is the menu's:
