@@ -101,17 +101,18 @@ jobs:
           cmake --version
           ninja --version
 
-      # FFmpeg for the movies (docs/178, step M10): libavcodec with only the MPEG-2 video decoder and its parser,
-      # and libavutil, as host.yml builds them for the Linux host (the same options), for macOS 13.3 on arm64. The
-      # runtime opens them when a movie starts (PS3RECOMP_FFMPEG_RUNTIME): an app's Contents/Frameworks first, then
-      # beside the program. Their install names are @loader_path ones, so libavcodec finds libavutil in its own
-      # folder wherever the two are.
+      # FFmpeg for the movies and mods' music and sound files (docs/178, step M10; docs/184 stage 4a): libavcodec with
+      # the MPEG-2 video decoder and the open formats' decoders and parsers, libavformat with only their readers
+      # (files only), libswresample and libavutil, as host.yml builds them for Windows and Linux (the same options),
+      # for macOS 13.3 on arm64. The runtime opens them when a movie or a mod's sound starts
+      # (PS3RECOMP_FFMPEG_RUNTIME): an app's Contents/Frameworks first, then beside the program. Their install names
+      # are @loader_path ones, so each finds the others in its own folder wherever they are.
       - name: Restore FFmpeg
         id: ffmpeg-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.FFMPEG_DIR }}
-          key: mac-native-ffmpeg-${{ env.FFMPEG_SHA256 }}-macos-arm64-13.3-v1
+          key: mac-native-ffmpeg-${{ env.FFMPEG_SHA256 }}-macos-arm64-13.3-v2
 
       - name: Build FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
@@ -127,8 +128,10 @@ jobs:
           tar xf ffmpeg.tar.xz
           cd "ffmpeg-$FFMPEG_VERSION"
           opts=(--enable-shared --disable-static --disable-programs --disable-doc --disable-autodetect
-                --disable-network --disable-everything --disable-avdevice --disable-avformat --disable-avfilter
-                --disable-swscale --disable-swresample --enable-decoder=mpeg2video --enable-parser=mpegvideo)
+                --disable-network --disable-everything --disable-avdevice --disable-avfilter --disable-swscale
+                --enable-decoder=mpeg2video,vp8,vp9,opus,vorbis,flac,pcm_s16le,pcm_s24le,pcm_f32le
+                --enable-parser=mpegvideo,vp8,vp9,opus,vorbis,flac
+                --enable-demuxer=matroska,ogg,flac,wav --enable-protocol=file)
           mac=(--install-name-dir=@loader_path --extra-cflags=-mmacosx-version-min=13.3
                --extra-ldflags=-mmacosx-version-min=13.3)
           ./configure --prefix="$FFMPEG_DIR" "${opts[@]}" "${mac[@]}" | tee configure.txt
@@ -139,7 +142,7 @@ jobs:
           mkdir -p "$FFMPEG_DIR/share/licenses/ffmpeg"
           cp COPYING.LGPLv2.1 LICENSE.md CREDITS "$FFMPEG_DIR/share/licenses/ffmpeg/"
           {
-            echo "FFmpeg $FFMPEG_VERSION, unchanged: libavcodec and libavutil, LGPL 2.1 or later."
+            echo "FFmpeg $FFMPEG_VERSION, unchanged: libavcodec, libavformat, libswresample and libavutil, LGPL 2.1 or later."
             echo "Source: ffmpeg-$FFMPEG_VERSION.tar.xz at https://github.com/JonathanDC64/Soulbrandt/releases/tag/third-party-sources,"
             echo "the same archive as https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz (SHA-256 $FFMPEG_SHA256)."
             echo "Configured with: ./configure ${opts[*]} ${mac[*]}"
@@ -153,23 +156,24 @@ jobs:
           path: ${{ env.FFMPEG_DIR }}
           key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
 
-      # The two libraries by their major names (the files the runtime opens), arm64, for macOS 13.3, loading only
+      # The four libraries by their major names (the files the runtime opens), arm64, for macOS 13.3, loading only
       # macOS's own libraries and each other (a player's Mac has nothing else).
       - name: The FFmpeg libraries
         run: |
           mkdir -p ffmpeg-mac
-          for f in "$FFMPEG_DIR"/lib/libav*.dylib; do
+          for f in "$FFMPEG_DIR"/lib/lib{av,sw}*.dylib; do
             n=$(basename "$f")
-            [[ "$n" =~ ^libav(util|codec)\.[0-9]+\.dylib$ ]] && cp -L "$f" ffmpeg-mac/
+            [[ "$n" =~ ^lib(avutil|avcodec|avformat|swresample)\.[0-9]+\.dylib$ ]] && cp -L "$f" ffmpeg-mac/
           done
           ls -l ffmpeg-mac
-          [ "$(ls ffmpeg-mac | wc -l | tr -d ' ')" = 2 ] || { echo "::error::expected libavutil and libavcodec"; exit 1; }
+          [ "$(ls ffmpeg-mac | wc -l | tr -d ' ')" = 4 ] \
+            || { echo "::error::expected libavutil, libavcodec, libavformat and libswresample"; exit 1; }
           bad=0
           for f in ffmpeg-mac/*.dylib; do
             lipo -info "$f" | grep -q arm64 || { echo "::error::$f is not arm64"; bad=1; }
             otool -l "$f" | grep -A4 LC_BUILD_VERSION | grep -q "minos 13.3" || { echo "::error::$f is not for macOS 13.3"; bad=1; }
             otool -L "$f" | tee -a ffmpeg_libs.txt
-            if otool -L "$f" | tail -n +2 | grep -Ev '^[[:space:]]+(/usr/lib/|/System/Library/|@loader_path/libav)'; then
+            if otool -L "$f" | tail -n +2 | grep -Ev '^[[:space:]]+(/usr/lib/|/System/Library/|@loader_path/lib(av|sw))'; then
               echo "::error::$f loads a library from outside macOS (above)"; bad=1
             fi
           done
@@ -187,7 +191,7 @@ jobs:
           grep -q "FFmpeg: *run-time loaded" rt_cfg.log
 
       # The runtime's own FFmpeg loader (ffmpeg_runtime.c) with ps3recomp's smoke test, in an app's layout
-      # (Contents/MacOS, Contents/Frameworks) and started from /, as the Finder starts an app: it must load the two
+      # (Contents/MacOS, Contents/Frameworks) and started from /, as the Finder starts an app: it must load the
       # libraries and open the MPEG-2 decoder and parser the movies use.
       - name: The movies' decoder opens from an app's Frameworks
         run: |
@@ -254,6 +258,15 @@ jobs:
           cmake --build build/host --target setup_rpcs3_check
           build/host/ui/setup_rpcs3_check
 
+      # Mods on a Mac, as host.yml runs them on Windows and Linux (port/ui/tests/mods_*_check.cpp, made-up folders
+      # and files): mod folders found and sorted, mod textures split, param files merged, mod music as a stand-in.
+      - name: Mods
+        run: |
+          for t in mods_check mods_split_check mods_merge_check mods_sound_check; do
+            cmake --build build/host --target $t
+            build/host/ui/$t
+          done
+
       # The program folder: des_host, the FFmpeg libraries beside it and their licence files (package.py takes the
       # folder as host.yml's host-linux one).
       - name: The program folder
@@ -262,6 +275,9 @@ jobs:
           cp build/host/des_host ffmpeg-mac/*.dylib dist/host-mac/
           cp -R "$FFMPEG_DIR/share/licenses/ffmpeg" dist/host-mac/licenses/
           ls -lR dist/host-mac
+
+      - name: Not a developer build
+        run: python tools/ci/check_release_no_dev.py dist/host-mac/des_host
 
       - name: Keep des_host for the window check
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -467,8 +483,9 @@ jobs:
           tail -n 200 app.log
           [ "$alive" = 1 ] || { echo "::error::the app's program ended before the screenshot"; exit 1; }
           grep -q "the app's own Vulkan loader" app.log || { echo "::error::it did not take the app's loader"; exit 1; }
-          ls "$app"/Contents/Frameworks/libavutil.*.dylib "$app"/Contents/Frameworks/libavcodec.*.dylib \
-            || { echo "::error::no FFmpeg in the app's Frameworks"; exit 1; }
+          for l in avutil avcodec avformat swresample; do
+            ls "$app"/Contents/Frameworks/lib$l.*.dylib || { echo "::error::no lib$l in the app's Frameworks"; exit 1; }
+          done
           grep -q "^\[VK\] device:" app.log || { echo "::error::no Vulkan device"; exit 1; }
           grep -q "setup opens" app.log || { echo "::error::it did not start setup"; exit 1; }
 

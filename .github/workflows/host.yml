@@ -1133,6 +1133,13 @@ jobs:
           [ -f ps3recomp/third_party/smaa/LICENSE.txt ] || { echo "::error::no licence file for SMAA"; exit 1; }
           mkdir -p dist/host-linux/licenses/smaa
           cp ps3recomp/third_party/smaa/LICENSE.txt dist/host-linux/licenses/smaa/
+          # Dobby (native plugins' hooks, port/plugin/dobby.cmake) is compiled into the Linux host too, under
+          # Apache-2.0, with TinySTL (BSD-2-Clause) in it: the licence and the notices go along, as on Windows.
+          dobby=build/host/_deps/dobby-src
+          [ -f "$dobby/LICENSE" ] || { echo "::error::no licence file for Dobby in $dobby"; exit 1; }
+          mkdir -p dist/host-linux/licenses/dobby
+          cp "$dobby/LICENSE" dist/host-linux/licenses/dobby/
+          cp port/plugin/DOBBY_NOTICES.txt dist/host-linux/licenses/dobby/
           # The portable renderer compiles in glslang and SPIRV-Tools, with SPIRV-Headers, volk and the Vulkan headers,
           # and the runtime SDL3: each licence goes along, from where the build took the sources, as in the Windows job.
           src_of() {

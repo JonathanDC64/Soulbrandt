@@ -23,12 +23,22 @@
  * func_003DDF38 loads the two sound banks and func_003DDD28 releases them, each by name), so the game loads, plays
  * and releases that world's bank. The world's other files keep its own number.
  *
+ * A save in a world no mod in use gives (docs/185 8.15): the title's Load Game takes the saved area's world (the
+ * slot's summary, +0x30) and loads it only for worlds 1 to 8; any other world starts at the Tutorial's beginning
+ * (func_0018CC88), so a character saved in a mod's new world lost its place even with the mod on. des_area_hook lets
+ * a world 9 to 99 through when its load list is there (a mod gives it), and sends a save in a world that no mod in
+ * use gives to the Nexus instead, with its default arrival (the statue): worlds 9 to 99 without a load list, and
+ * world 7, whose disc files stop the load with a game error unless a mod gives its map (the overhaul's restored
+ * Northern Limit). A toast says why (des_ui_area_moved). Nothing is written to the save: the game's next own save
+ * records the Nexus.
+ *
  * A world past 99 doesn't fit the file names' two digits. The area name in the game's menus and the HUD comes from
  * the message files, which a mod edits as for any area. */
 #include "ps3emu/ppu_lift.h"   /* ppu_context */
 
 #include "des_areas_file.hpp"
 
+#include <atomic>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
@@ -43,6 +53,7 @@
 
 extern "C" const char* ppu_vfs_root;                                /* ps3recomp ppu_fs.cpp: the game folder */
 extern "C" void ps3_vfs_ps3game_fallback(char* path, size_t cap);   /* ps3recomp sys_fs.c: the disc layout, mods */
+extern "C" void des_ui_area_moved(unsigned area);                  /* des_ui.h: the toast, why the Nexus */
 
 namespace {
 
@@ -184,6 +195,67 @@ uint32_t bank_world(uint32_t world, int des_areas_file::Area::*pick)
     return it != areas.end() && it->second.*pick ? uint32_t(it->second.*pick) : world;
 }
 
+/* Whether a mod in use has this file (below USRDIR, '/' between the names, any case): the mods' folders in
+ * PS3_VFS_MODS. For a file the disc has too, where game_has can't tell. */
+bool mod_has(const char* rel)
+{
+    const char* env = std::getenv("PS3_VFS_MODS");
+    const std::string list = env ? env : "", file = rel;
+    for (std::size_t at = 0; at <= list.size();) {
+        std::size_t bar = list.find('|', at);
+        if (bar == std::string::npos) bar = list.size();
+        const std::string root = list.substr(at, bar - at);
+        at = bar + 1;
+        if (root.empty()) continue;
+        std::filesystem::path p = std::filesystem::u8path(root);
+        for (std::size_t from = 0; !p.empty() && from < file.size();) {
+            std::size_t slash = file.find('/', from);
+            if (slash == std::string::npos) slash = file.size();
+            p = named(p, file.substr(from, slash - from).c_str());
+            from = slash + 1;
+        }
+        std::error_code ec;
+        if (!p.empty() && std::filesystem::is_regular_file(p, ec)) return true;
+    }
+    return false;
+}
+
+/* Whether a save in this world can be loaded where it is: the disc's worlds 1 to 6 and 8; world 7 when a mod in use
+ * gives its map (the disc's own files stop the load with a game error, tested 12-01: BinderFileCap.cpp:80); a new
+ * world 9 to 99 when its load list is there (func_00179018 builds its name from the world alone). Other numbers are
+ * left to the game. Kept per world (the mods don't change while the game runs). */
+bool world_loads(unsigned world)
+{
+    if (world != 7 && (world < 9 || world > 99)) return true;
+    static std::mutex mtx;
+    static std::map<unsigned, bool> known;
+    std::lock_guard<std::mutex> lock(mtx);
+    if (auto it = known.find(world); it != known.end()) return it->second;
+    char rel[96];
+    bool loads;
+    if (world == 7) {
+        loads = mod_has("map/MapStudio/m07_00_00_00.msb");
+    } else {
+        std::snprintf(rel, sizeof rel, "map/m%02u_00_00_00/m%02u_00_00_00.arealoadlist", world, world);
+        loads = game_has(rel);
+    }
+    known.emplace(world, loads);
+    return loads;
+}
+
+/* The save's area can't load: the Nexus instead (its point -1, the default arrival, is what the game passes next) */
+constexpr uint32_t kNexusArea = 1u << 24;   /* m01_00 */
+uint32_t to_nexus(uint32_t area)
+{
+    std::fprintf(stderr, "[des] the save is in m%02u_%02u, which no mod in use gives: the character starts in the Nexus "
+                 "(the save keeps the area until the game saves)\n", area >> 24, (area >> 16) & 0xFF);
+    des_ui_area_moved(area);
+    return kNexusArea;
+}
+
+/* The area the title's load step (func_0018CC88) found past its world test, for its fallback store (0x0018CE50) */
+std::atomic<uint32_t> s_title_area{0};
+
 constexpr uint8_t kLess = 8;      /* a compare's "less than" in a condition field (crf) */
 constexpr uint8_t kGreater = 4;   /* its "greater than" */
 
@@ -264,6 +336,24 @@ extern "C" void des_area_hook(ppu_context* ctx, uint32_t addr)
         if ((ctx->crf[7] & kGreater) && world >= 1u && world <= 99u && has_talk(world)) ctx->crf[7] = kLess;
         break;
     }
+    case 0x001427D4u: {   /* func_001425D8, lwz r29,0x30(r9): r29 the save's area, which the next lines load */
+        const uint32_t area = uint32_t(ctx->gpr[29]);
+        if (!world_loads(area >> 24)) ctx->gpr[29] = to_nexus(area);
+        break;
+    }
+    case 0x0018CE48u: {   /* func_0018CC88, cmplwi r0,8 (ble: load r9, the save's area; else the Tutorial): r0 its world */
+        const unsigned world = unsigned(ctx->gpr[0]);
+        if (!world_loads(world)) {
+            s_title_area = uint32_t(ctx->gpr[9]);
+            ctx->crf[7] = kGreater;   /* (to the fallback store below, for world 7 too) */
+        } else if (world >= 9 && world <= 99) {
+            ctx->crf[7] = kLess;      /* a mod's world that is there: loaded where it was saved */
+        }
+        break;
+    }
+    case 0x0018CE50u:   /* func_0018CC88, lis r0,0x800: r0 the fallback area (the Tutorial's), stored next */
+        if (const uint32_t area = s_title_area.exchange(0)) ctx->gpr[0] = to_nexus(area);
+        break;
     default:
         break;
     }

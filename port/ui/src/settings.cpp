@@ -198,6 +198,7 @@ std::map<std::string, std::string, std::less<>> sInEffect;
 std::string sPath;
 bool sPathResolved = false;
 bool sModsApplied = false;   // mods::apply has run (apply_mods_early, or load_and_apply_env)
+bool sModsAdoptedEarly = false;   // apply_mods_early moved settings.ini's DES_MODS to the order file (cleared later)
 
 bool env_set(const char* name) {
     const char* v = std::getenv(name);
@@ -935,6 +936,26 @@ std::string seamless_endpoint() {
     return intro;
 }
 
+namespace {
+// settings.ini's DES_MODS, read on its own: apply_mods_early runs before the file is (load_and_apply_env). The last
+// line wins, as in load_file.
+std::string file_mods() {
+    const std::string& file = path();
+    if (file.empty()) return {};
+    FILE* f = report::open_file(report::widen(file), "r");
+    if (!f) return {};
+    char line[8192];
+    std::string mods;
+    while (std::fgets(line, sizeof line, f)) {
+        const std::string l = trim(line);
+        const size_t eq = l.find('=');
+        if (eq != std::string::npos && trim(l.substr(0, eq)) == "DES_MODS") mods = trim(l.substr(eq + 1));
+    }
+    std::fclose(f);
+    return mods;
+}
+}  // namespace
+
 void apply_mods_early() {
     if (sModsApplied) return;
     // (The same as load_and_apply_env's step: the environment's DES_MODS is what pinned_value would give, and with an
@@ -945,8 +966,16 @@ void apply_mods_early() {
         if (const std::filesystem::path dir = mods::folder(report::data_dir()); !dir.empty()) {
             mods::read_order(dir, &order);
             if (mods::profile_usable(dir)) order = true;   // (a mod profile names them)
+            // The first start after an update from before the order file: settings.ini's DES_MODS moves there now, so
+            // the mods are known before the guest space is sized and their files merged and split (des_vram.cpp).
+            if (!order) {
+                if (const std::string before = file_mods(); !before.empty() && mods::adopt_setting(dir, before)) {
+                    sModsAdoptedEarly = true;
+                    order = true;
+                }
+            }
         }
-        if (!order) return;   // (settings.ini's DES_MODS may name some: load_and_apply_env)
+        if (!order) return;   // (nothing to apply: load_and_apply_env's step finds the same)
     }
     sModsApplied = true;
     if (given && *given)
@@ -979,6 +1008,7 @@ void load_and_apply_env() {
     // Mods before the network: a gameplay mod keeps it off. Which mods are on is the mods folder's order file
     // (mods.hpp); settings.ini's DES_MODS, from before it, moves there once. DES_MODS in the environment still wins
     // (a test run's mods). (Usually done already: apply_mods_early.)
+    if (sModsAdoptedEarly && !pinned("DES_MODS")) store("DES_MODS", "");   // (moved to the order file early)
     if (!sModsApplied) {
         sModsApplied = true;
         if (pinned("DES_MODS")) {

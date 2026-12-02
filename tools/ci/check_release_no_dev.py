@@ -3,8 +3,9 @@
 
 A DES_DEV build compiles in the dev cheats and the settings window's Developer
 tab. Both carry DES_DEV_MARKER, and the cheats read the knobs named below.
-Release files must contain none of them. No workflow runs this yet: run it by
-hand on the folder or archive you are about to share.
+Release files must contain none of them. CI runs it on each program it builds
+(host.yml on the Windows and Linux des_host, mac-native.yml on the Mac one);
+run it by hand too on the folder or archive you are about to share.
 
     python tools/ci/check_release_no_dev.py dist/<name>-<version>-windows.zip
     python tools/ci/check_release_no_dev.py port/build/des_boot.exe
@@ -44,7 +45,7 @@ import zipfile
 
 MARKER = b"DES-DEV-BUILD"  # the start of DES_DEV_MARKER (port/des_dev_marker.h)
 KNOBS = [b"DES_GOD", b"DES_ATK", b"DES_SPEED", b"DES_WARP", b"DES_KILLSELF", b"DES_KILLALL", b"DES_AREA",
-         b"DES_FLAGWATCH", b"DES_WARP_NEAR"]
+         b"DES_FLAGWATCH", b"DES_WARP_NEAR", b"DES_GIVE"]
 NEEDLES = [MARKER] + KNOBS
 TEXT_SKIP = (".md", ".txt", ".html")  # docs may name the knobs; binaries may not
 MAX_DEPTH = 8  # archives nested deeper than this are not opened, and fail the check

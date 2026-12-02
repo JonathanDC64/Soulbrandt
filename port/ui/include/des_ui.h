@@ -76,6 +76,10 @@ void des_ui_limit_reached(int kind, const char* limit, const char* what, const c
 void des_ui_mods_area(int world);
 void des_ui_mods_file_seen(const char* rel, int index, const char* host);
 
+/* From des_areas.cpp: the save being loaded is in area (w<<24|b<<16|...), a world no mod in use gives a map, so the
+ * character starts in the Nexus instead. A toast says why. */
+void des_ui_area_moved(unsigned area);
+
 /* Mod textures bigger than the disc's (mods_split.cpp, docs/184 stage 3a): the
  * game gets stand-ins at the disc's size, ahead of the mods in PS3_VFS_MODS,
  * and RSX_TEXTURE_PACK names the store of the full ones the renderer draws.

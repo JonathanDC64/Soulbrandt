@@ -144,6 +144,14 @@ int run_case(const std::string& name) {
         ps3_setenv("DES_MODS_DIR", mods.string().c_str());
         ps3_setenv("DES_MODS", "Rebalance");
     }
+    std::string earlyMods;
+    if (name == "legacy-mods-early") {   // settings.ini's DES_MODS, no order file yet: the mods known before the settings
+        const auto mods = std::filesystem::path(data) / "mods";
+        std::filesystem::create_directories(mods / "Look" / "menu");
+        std::ofstream(mods / "Look" / "menu" / "menu.tpf") << "made up";
+        settings::apply_mods_early();   // (des_vram.cpp's step, before the guest space is sized)
+        earlyMods = env("PS3_VFS_MODS");
+    }
     settings::load_and_apply_env();
     const bool has = settings::find("RSX_BACKEND") != nullptr;
     check(has == g_row, std::string("the Renderer row is ") + (has ? "there" : "not there"));
@@ -275,6 +283,13 @@ int run_case(const std::string& name) {
             check(env("DES_KICK") == "0" && env("PAD_MAP").empty() && env("DES_KICK_PAD").empty(),
                   "still the original: DES_KICK " + env("DES_KICK") + ", PAD_MAP " + env("PAD_MAP"));
         }
+    } else if (name == "legacy-mods-early") {
+        check(earlyMods.find("Look") != std::string::npos, "the mods early: " + earlyMods);
+        check(read_text(std::filesystem::path(data) / "mods" / "load_order.txt").find("on Look") != std::string::npos,
+              "the order file");
+        check(read_text(std::filesystem::path(data) / "settings.ini").find("Look") == std::string::npos,
+              "settings.ini's DES_MODS kept");
+        check(env("PS3_VFS_MODS") == earlyMods, "the mods changed later: " + env("PS3_VFS_MODS"));
     } else if (name == "coop-mods") {  // a gameplay mod doesn't keep seamless co-op off
         check(ui::mods::gameplay_in_use(), "the mod counts as gameplay");
         check(!settings::net_mods_held(), "not held by the mod");
@@ -367,6 +382,7 @@ const Case kCases[] = {
      {{"TEST_SEAMLESS", "host"}, {"DES_SEAMLESS_INTRO", "127.0.0.1:36200"}}},
     {"coop-test-run", "DES_NET_NAME = tester\n", {{"TEST_SEAMLESS", "host"}, {"PS3_PIDFILE", "test.pid"}}},
     {"coop-mods", "DES_NET_NAME = tester\n", {{"TEST_SEAMLESS", "host"}}},
+    {"legacy-mods-early", "DES_MODS = Look\n", {}},
     {"online-mods", "DES_NET_NAME = tester\n", {}},
     {"sword-new", nullptr, {}},                                     // no settings.ini: a new player
     {"sword-saved", "DES_CURSOR_SWORD = moonlight\n", {}},          // a setup's file from before 0.2.0

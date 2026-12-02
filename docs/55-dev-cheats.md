@@ -11,7 +11,7 @@ Two labels are used below:
 - **Three cheats, three live knobs, all off by default.** `DES_GOD=1` keeps the player's HP, MP and stamina from dropping. `DES_ATK=<x>` multiplies the damage the player's hits do. `DES_SPEED=<x>` multiplies how far the player moves. Test scripts and the console can change them at any time, like the other `DES_*` knobs.
 - **12 instruction hooks.** All of them go through one host function, `des_dev_hook`, with the existing `--insn-hooks` list. Every hook checks that the character is the player first, because the same code runs for every enemy. Every store to the player's HP, MP and stamina in the game code was checked against them (section 2.4).
 - **Dev builds only.** A CMake option `DES_DEV` (default OFF) compiles in the cheats and a Developer tab in the settings. A release build has an empty `des_dev_hook` and nothing else. One macro guards it all.
-- **A marker.** Dev builds carry the string `DES-DEV-BUILD`. A small scanner, `tools/ci/check_release_no_dev.py`, fails a release that contains it or the knob names, or a file it cannot look inside. No CI runs it yet; it is run by hand (section 7).
+- **A marker.** Dev builds carry the string `DES-DEV-BUILD`. A small scanner, `tools/ci/check_release_no_dev.py`, fails a release that contains it or the knob names, or a file it cannot look inside. CI runs it on each program it builds (Windows, Linux and Mac), and it can be run by hand too (section 7).
 - **"dev" in the version.** Dev builds are to add `+dev` to the version string. That needs one input in lane 4's new `DesVersion.cmake` (port #62), so it waits for it (section 15).
 - **Cheats force offline.** The online state is decided at start. Cheats on at start: the network knobs are cleared before the network modules start. Online at start, or the network turned on later: the cheats stay off until the next start.
 - **Effort: about 3 to 4 days**, including lane 4's part and one run (section 12).
@@ -203,9 +203,9 @@ Cheats must never reach other players. Today the port is offline unless `PS3_NET
 
 ## 7. The CI check
 
-- **What it looks for.** In every file of the release: `DES-DEV-BUILD`, `DES_GOD`, `DES_ATK`, `DES_SPEED` and `DES_WARP`, each in ASCII and in UTF-16LE. Zip, tar, gzip, bzip2 and xz files are opened, nested up to 8 deep, zip self-extractors included. Text documents (`.md`, `.txt`, `.html`) are not searched, because docs may name the knobs. None of these strings appear in master's sources today (read).
+- **What it looks for.** In every file of the release: `DES-DEV-BUILD` and the knob names (`DES_GOD`, `DES_ATK`, `DES_SPEED`, `DES_WARP`, `DES_KILLSELF`, `DES_KILLALL`, `DES_AREA`, `DES_FLAGWATCH`, `DES_WARP_NEAR` and `DES_GIVE`), each in ASCII and in UTF-16LE. Zip, tar, gzip, bzip2 and xz files are opened, nested up to 8 deep, zip self-extractors included. Text documents (`.md`, `.txt`, `.html`) are not searched, because docs may name the knobs. None of these strings appear in master's sources today (read).
 - **It fails closed.** A file it cannot look inside fails the check (exit 3, each file listed) instead of passing: other archives (7z, RAR, CAB, MSI, zstd, lz4, ISO, DMG, xar, squashfs, AppImage and the like, by their first bytes or their name), installers (NSIS, Inno Setup, WiX bundles, an executable with a 7z, RAR, CAB or MSI inside), executables packed with UPX and similar packers (by their section names), archives nested deeper than 8, encrypted or damaged archive members, and files it cannot read. Such a file's bytes are still searched. After checking one another way (unpacked), `--skip PATTERN` leaves it out; each skipped file is listed.
-- **Where it runs.** Nowhere by itself yet: there is no release workflow (section 8). Run it by hand on any build before sharing it: `python tools/ci/check_release_no_dev.py <folder or zip>`. Exit 0 means nothing found, 1 dev build code found (each hit with its file and offset), 3 files not checked, 2 a usage error.
+- **Where it runs.** CI runs it on each program it builds: host.yml on the Windows and Linux `des_host`, mac-native.yml on the Mac one. Run it by hand too on any build before sharing it: `python tools/ci/check_release_no_dev.py <folder or zip>`. Exit 0 means nothing found, 1 dev build code found (each hit with its file and offset), 3 files not checked, 2 a usage error.
 - **A self-test.** CI builds `des_ui` alone with `-DDES_DEV=ON` (it needs no game files) and runs the scanner with `--expect-dev`, which must find the marker. The same library built with OFF must pass. That proves the scanner works and the gate holds. Not set up yet.
 - **Tested** on 30 small sample files (each format above, zips nested 8 and 9 deep, a zip self-extractor, an encrypted member, `--skip`, `--expect-dev`) and on the developer and release `des_boot.exe` of this branch (section 15).
 
@@ -324,7 +324,7 @@ The build follows sections 1 to 11, with these differences:
   `#if DES_DEV`. A release build ignores `DES_WARP`. No script in the repo uses it.
 - **The Developer tab's help texts** end with the knob name in brackets, as the other rows do.
 - **The frame log** (`DES_FRAMELOG`) gained HP and MP columns at the end of each line, in a separate tooling commit.
-- **The scanner** is `tools/ci/check_release_no_dev.py`. No workflow runs it yet (lane 4, section 8).
+- **The scanner** is `tools/ci/check_release_no_dev.py`. host.yml and mac-native.yml run it on each program they build.
 - **Not done:** ps3recomp's `ps3_net_lock_offline()` (what is left of section 6's gap stays until then), the `+dev`
   version suffix (above), the version resource's `PrivateBuild` field, the CI self-test job, and lane 4's steps.
 

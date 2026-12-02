@@ -29,6 +29,9 @@ std::vector<Reached> reached();
 // loaded), "" while no mod served one.
 std::string largest_share();
 
+// The world of the area that began last (des_ui_mods_area), -1 before any area began this session.
+int current_world();
+
 // The memory meter, closest first: a limit's name, its most use in this area as a share of it (0 to 1), and the
 // value as the player reads it ("62%", "140 of 512"). Empty while nothing is measured (no mods).
 struct Meter {

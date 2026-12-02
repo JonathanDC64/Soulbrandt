@@ -12,9 +12,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <set>
+#include <sstream>
 #include <system_error>
 
 extern "C" void ps3_setenv(const char* name, const char* value);  // boot_main.cpp: through the getenv cache
@@ -46,6 +48,9 @@ std::optional<mods_profile::Profile> sProfileData;   // what it said, read once 
 // name is for the reader; the sum decides), '#' starts a comment. A changed file has another sum, so it must be
 // allowed again. The Mods screens write it too (allow_plugin, disallow_plugin).
 constexpr const char* kPluginsAllowed = "plugins_allowed.txt";
+// A plugin whose path has a '|' (Linux and macOS names can): DES_PLUGINS has '|' between paths, so it isn't loaded.
+constexpr const char* kPluginBar = "its path has a '|' in it, which the list of plugins uses between paths. Rename the "
+                                   "folder or file without it";
 
 // A line of the allowed list: its sum (lower case) and the file name after it; false for a comment or a blank line.
 bool allowed_line(const std::string& line, std::string* sum, std::string* name) {
@@ -135,9 +140,11 @@ constexpr const char* kGameFolders[] = {"chr", "facegen", "font", "item", "map",
 constexpr const char* kLookFolders[] = {
     "facegen", "font", "item", "menu", "movie", "msg", "mtd", "parts", "remo", "sfx", "shader", "sound"};
 
-// A mod archive's own files, never the game's: its notes and pictures, and what file managers leave.
+// A mod archive's own files, never the game's: its notes and pictures, a mod manager's or tool's settings, the
+// archive it came in, and what file managers leave. (The disc has no file of these kinds: a picture beside a
+// patch-only mod doesn't make it "No game files", and a stray .ini doesn't make a look-only mod a gameplay one.)
 constexpr const char* kNoteExtensions[] = {".txt", ".md", ".pdf", ".rtf", ".nfo", ".html", ".htm", ".url", ".jpg",
-    ".jpeg", ".gif", ".webp", ".bmp", ".doc", ".docx"};
+    ".jpeg", ".png", ".gif", ".webp", ".bmp", ".doc", ".docx", ".json", ".ini", ".zip", ".7z", ".rar"};
 constexpr const char* kJunkNames[] = {".ds_store", "desktop.ini", "thumbs.db"};
 
 constexpr std::size_t kMaxFiles = 200000;   // a folder this big is not a mod (or not one to read at every start)
@@ -290,10 +297,8 @@ bool locked_file(const fs::path& p, const std::string& low) {
 // The room a file takes in the game's file loader, which holds a whole file at once (docs/59 1.5): a DCX's unpacked
 // size (its DCS part: "DCX\0" at 0, "DCS\0" at 0x18, the size big-endian at 0x1C), any other file's own size. Only
 // a .dcx file of 512 KB or more is opened: a smaller one can't unpack to anything near the loader's 12.25 MB.
-std::uint64_t load_size(const fs::path& p, const std::string& low) {
-    std::error_code ec;
-    const std::uint64_t size = fs::file_size(p, ec);
-    if (ec) return 0;
+// (`size` is the file's size as its folder listed it: no second look at each file, walk)
+std::uint64_t load_size(const fs::path& p, const std::string& low, std::uint64_t size) {
     if (!ends_with(low, ".dcx") || size < (512u << 10)) return size;
     std::ifstream f(p, std::ios::binary);
     unsigned char h[0x20] = {};
@@ -463,6 +468,47 @@ std::string best_place(const std::string& lowRel, const std::vector<std::string>
     return tie ? std::string() : best;
 }
 
+// The note kinds the disc has a few files of too (other/icon01.png to pic3.png, sound/magicorchestra2.ini): a mod's
+// file at one of those paths is one of the game's.
+constexpr const char* kNoteKindsOnDisc[] = {".png", ".ini"};
+
+// note_file, less the files at the game's own paths (kNoteKindsOnDisc). With the game's files not known, such a file
+// in one of the game's folders counts as the game's. Not under sGameLock.
+bool mod_note(const std::string& low) {
+    if (!note_file(low)) return false;
+    bool discKind = false;
+    for (const char* ext : kNoteKindsOnDisc) discKind = discKind || ends_with(low, ext);
+    if (!discKind) return true;
+    std::lock_guard<std::mutex> lock(sGameLock);
+    const GameFiles& game = game_files();
+    if (!game.paths.empty()) return game.paths.count(low) == 0;
+    const std::size_t slash = low.find('/');
+    return slash == std::string::npos || !one_of(low.substr(0, slash), kGameFolders);
+}
+
+// The walks below a mod's folder follow links to folders (a mod's `menu` may be a link to a folder kept elsewhere, as
+// the runtime reads it through the link), but not into a folder the walk is already in (a loop) nor twice into one.
+constexpr auto kWalkLinks = fs::directory_options::skip_permission_denied |
+                            fs::directory_options::follow_directory_symlink;
+// Called at each entry: a link to a folder that would loop, or that this walk entered already, isn't entered.
+void guard_link(fs::recursive_directory_iterator& it, std::set<std::string>& entered) {
+    std::error_code ec;
+    bool link = it->is_symlink(ec);
+#if defined(_MSVC_STL_VERSION)
+    link = link || it->symlink_status(ec).type() == fs::file_type::junction;   // (Windows' own kind of link)
+#endif
+    if (!link || !it->is_directory(ec)) return;
+    const fs::path target = fs::canonical(it->path(), ec);
+    if (ec) {
+        it.disable_recursion_pending();
+        return;
+    }
+    const fs::path here = fs::canonical(it->path().parent_path(), ec);
+    const fs::path up = here.lexically_relative(target);   // (".", or no ".." first: here is in the target)
+    const bool loop = !ec && !up.empty() && *up.begin() != "..";
+    if (loop || !entered.insert(utf8(target)).second) it.disable_recursion_pending();
+}
+
 // A file of a mod (below its root, lowercase, '/') that the game never opens (game_opens). The game's own files are
 // read only when it matters: for a file that would make the mod a gameplay mod, or one outside the game's folders.
 bool unused_file(const std::string& low) {
@@ -582,7 +628,7 @@ bool loose_files(const fs::path& folder) {
         std::string rel = utf8(it->path().lexically_relative(folder));
         std::replace(rel.begin(), rel.end(), '\\', '/');
         const std::string low = lower(rel), name = lower(utf8(it->path().filename()));
-        if (junk_file(low, name) || note_file(low)) continue;
+        if (junk_file(low, name) || mod_note(low)) continue;
         if (low.find('/') == std::string::npos && patch_file(name)) continue;
         if (program_place(low) && program_file(name)) continue;   // (setup reads it: note_program)
         return true;
@@ -651,22 +697,41 @@ void note_program(Mod& m) {
     }
 }
 
+// A file that gives a world only mods give (Mod::worlds), by the runtime's own test (des_areas.cpp world_loads): world
+// 7's map layout, "map/mapstudio/m07_00_00_00.msb", or a new world's load list,
+// "map/mWW_00_00_00/mWW_00_00_00.arealoadlist" with WW 9 to 99. `low` is the path below the root, lower case, '/'.
+void note_world(Mod& m, const std::string& low) {
+    int world = -1;
+    if (low == "map/mapstudio/m07_00_00_00.msb") {
+        world = 7;
+    } else if (low.size() > 7 && low.compare(0, 5, "map/m") == 0 && std::isdigit(static_cast<unsigned char>(low[5])) &&
+               std::isdigit(static_cast<unsigned char>(low[6]))) {
+        const std::string ww = low.substr(5, 2);
+        if (low == "map/m" + ww + "_00_00_00/m" + ww + "_00_00_00.arealoadlist") world = std::stoi(ww);
+        if (world < 9) world = -1;
+    }
+    if (world < 0) return;
+    if (std::find(m.worlds.begin(), m.worlds.end(), world) == m.worlds.end()) m.worlds.push_back(world);
+}
+
 // A mod's files below its root: the count, the game folders they are in, and the first few that make it a gameplay
 // mod. Notes, pictures and file managers' leftovers beside the game's folders are not the mod's, nor are files the
 // game never opens (unused_file). Patch files beside the game's folders go into m.patches.
 void walk(Mod& m) {
     std::error_code ec;
     std::vector<std::string> beside;   // (patch files)
-    for (fs::recursive_directory_iterator it(m.root, fs::directory_options::skip_permission_denied, ec), end;
-         !ec && it != end; it.increment(ec)) {
+    std::set<std::string> entered, counted;   // (links followed; each path once, whatever its case: the runtime
+                                              // finds a file in any case, docs/143, so two cases are one file)
+    for (fs::recursive_directory_iterator it(m.root, kWalkLinks, ec), end; !ec && it != end; it.increment(ec)) {
+        guard_link(it, entered);
         std::error_code e2;
         if (!it->is_regular_file(e2)) continue;
         std::string generic = utf8(it->path().lexically_relative(m.root));
         std::replace(generic.begin(), generic.end(), '\\', '/');
         const std::string low = lower(generic);
         const std::string name = lower(utf8(it->path().filename()));
-        // (notes and pictures anywhere: the game has no file of those kinds)
-        if (junk_file(low, name) || note_file(low)) continue;
+        // (notes and pictures anywhere, but at the game's own paths: mod_note)
+        if (junk_file(low, name) || mod_note(low) || !counted.insert(low).second) continue;
         const bool top = low.find('/') == std::string::npos;
         if (top && patch_file(name)) {   // (read by the runtime, not opened by the game)
             beside.push_back(utf8(it->path()));
@@ -686,6 +751,7 @@ void walk(Mod& m) {
         ++m.files;
         const std::string area = top ? std::string("(top)") : low.substr(0, low.find('/'));
         if (std::find(m.areas.begin(), m.areas.end(), area) == m.areas.end()) m.areas.push_back(area);
+        note_world(m, low);
         if (gameplay_file(low)) {
             m.kind = Kind::Gameplay;
             if (m.gameplay.size() < kGameplayShown) m.gameplay.push_back(generic);
@@ -693,12 +759,13 @@ void walk(Mod& m) {
         if (m.locked.size() < kGameplayShown && locked_file(it->path(), low)) m.locked.push_back(generic);
         check_npc_param(m, it->path(), low, generic);
         check_load_list(m, it->path(), low, generic);
-        if (const std::uint64_t load = load_size(it->path(), low); load > m.largestLoad) {
+        if (const std::uint64_t load = load_size(it->path(), low, it->file_size(e2)); !e2 && load > m.largestLoad) {
             m.largestLoad = load;
             m.largestLoadFile = generic;
         }
     }
     std::sort(m.areas.begin(), m.areas.end());
+    std::sort(m.worlds.begin(), m.worlds.end());
     add_patches(m, std::move(beside));
     note_patches(m);
     if (!m.usable()) return;
@@ -867,20 +934,8 @@ bool movie_file(const std::string& relIn, std::string* original) {
 }
 
 bool movie_found(const std::string& rel) {
-#if defined(_WIN32) || defined(__APPLE__)
-    (void)rel;   // (names in any case)
+    (void)rel;   // (the runtime finds a mod's file whatever its case, on every system: docs/143)
     return true;
-#else
-    std::string original;
-    if (!movie_file(rel, &original)) return true;
-    std::lock_guard<std::mutex> lock(sGameLock);
-    const GameFiles& game = game_files();
-    const auto it = game.byName.find(original.substr(original.rfind('/') + 1));
-    if (it == game.byName.end()) return true;   // (the game's files not known, or no such movie: game_opens says)
-    for (const std::string& p : it->second)
-        if (p.substr(0, p.rfind('.')) + ".webm" == rel) return true;
-    return false;
-#endif
 }
 
 bool game_opens(const std::string& relIn) {
@@ -925,7 +980,97 @@ std::string warning_note(const Mod& m) {
     return join(m.warnings, " ");
 }
 
+namespace {
+
+// A '|' in the paths the runtime is handed for a mod (its root, its patch files) splits the list they go in
+// (PS3_VFS_MODS, PS3_PATCHES), as one in its folder's name does: a folder in between ("Mod/v1|v2/USRDIR"), a patch
+// file's name, or the mods folder's own path. Windows' names can't have one; Linux's and macOS's can. True when one
+// does (the mod then has Problem::Name, and the card says "Rename its folder").
+bool bar_in_paths(Mod& m) {
+    std::string bad;
+    if (utf8(m.root).find('|') != std::string::npos) bad = utf8(m.root);
+    for (const std::string& p : m.patches)
+        if (bad.empty() && p.find('|') != std::string::npos) bad = p;
+    if (bad.empty()) return false;
+    const std::string folder = utf8(m.folder);
+    const bool below = bad.size() > folder.size() && bad.compare(0, folder.size(), folder) == 0 &&
+                       utf8(m.folder.parent_path()).find('|') == std::string::npos;
+    m.why = Problem::Name;
+    m.problem = "A folder or file in its path has a '|' in it (" +
+                (below ? m.name + bad.substr(folder.size()) : bad) +
+                "). The lists of mods and patch files the game is handed use '|' between them.";
+    return true;
+}
+
+// A mod folder's stamp: each entry below it (links followed, as the walks do) with each file's size and time. The
+// read of a folder is kept (sReads) and used again while its stamp is the same: reading a mod opens its big .dcx and
+// param files, and the start and every refresh of the Mods window read each mod.
+std::uint64_t folder_stamp(const fs::path& dir) {
+    std::uint64_t h = 1469598103934665603ull;
+    const auto mix = [&h](const void* p, std::size_t n) {
+        for (std::size_t i = 0; i < n; ++i) h = (h ^ static_cast<const unsigned char*>(p)[i]) * 1099511628211ull;
+    };
+    std::error_code ec;
+    std::set<std::string> entered;
+    std::size_t seen = 0;
+    for (fs::recursive_directory_iterator it(dir, kWalkLinks, ec), end; !ec && it != end; it.increment(ec)) {
+        if (++seen > kMaxFiles) break;   // (walk stops there too: TooManyFiles)
+        guard_link(it, entered);
+        const std::string rel = utf8(it->path().lexically_relative(dir));
+        mix(rel.data(), rel.size() + 1);
+        std::error_code e2;
+        if (!it->is_regular_file(e2)) continue;
+        const std::uint64_t size = it->file_size(e2);
+        const auto time = it->last_write_time(e2).time_since_epoch().count();
+        mix(&size, sizeof size);
+        mix(&time, sizeof time);
+    }
+    return h;
+}
+
+struct KeptRead {
+    std::uint64_t stamp = 0;
+    std::string gameRoot;   // (PS3_VFS_ROOT then: which of its files the game opens depends on the game's files)
+    Mod mod;
+};
+std::mutex sReadsLock;
+std::map<std::string, KeptRead> sReads;   // by the folder's path
+
+// A kept read's Mod::program, from this start's check of the program's patches (note_patches: known once it ran).
+void refresh_program(Mod& m) {
+    if (m.patches.empty() || std::all_of(m.patches.begin(), m.patches.end(), converted_without_rows)) return;
+    bool program = false;
+    for (const std::string& f : m.patches) program = program || program_mods::changes_program(f);
+    m.program = program;
+}
+
+Mod read_folder(const fs::path& modFolder);
+
+}  // namespace
+
 Mod read(const fs::path& modFolder) {
+    const std::string key = utf8(modFolder);
+    const char* root = std::getenv("PS3_VFS_ROOT");
+    const std::string game = root ? root : "";
+    const std::uint64_t stamp = folder_stamp(modFolder);
+    {
+        std::lock_guard<std::mutex> lock(sReadsLock);
+        if (const auto it = sReads.find(key); it != sReads.end() && it->second.stamp == stamp &&
+                                              it->second.gameRoot == game) {
+            Mod m = it->second.mod;
+            refresh_program(m);
+            return m;
+        }
+    }
+    Mod m = read_folder(modFolder);
+    std::lock_guard<std::mutex> lock(sReadsLock);
+    sReads[key] = KeptRead{stamp, game, m};
+    return m;
+}
+
+namespace {
+
+Mod read_folder(const fs::path& modFolder) {
     Mod m;
     m.name = utf8(modFolder.filename());
     m.folder = modFolder;
@@ -936,6 +1081,7 @@ Mod read(const fs::path& modFolder) {
     }
     m.root = find_root(modFolder, m);
     find_patches(m, modFolder);
+    if (bar_in_paths(m)) return m;
     if (m.root.empty()) {
         // Only patch files (and notes): nothing to put in place. With loose files too, it stays loose: plan() puts
         // them in place and leaves the patch files where they are.
@@ -949,9 +1095,12 @@ Mod read(const fs::path& modFolder) {
         return m;
     }
     walk(m);
+    if (bar_in_paths(m)) return m;   // (the patch files beside the game's folders, which walk adds)
     note_program(m);
     return m;
 }
+
+}  // namespace
 
 void plan(Mod& m) {
     m.moves.clear();
@@ -972,7 +1121,8 @@ void plan(Mod& m) {
         std::string rel = utf8(it->path().lexically_relative(m.folder));
         std::replace(rel.begin(), rel.end(), '\\', '/');
         const std::string low = lower(rel), name = lower(utf8(it->path().filename()));
-        if (junk_file(low, name) || note_file(low)) continue;
+        // (a note, unless it is named as one of the game's few files of those kinds: mod_note, under the lock here)
+        if (junk_file(low, name) || (note_file(low) && !game.count(name))) continue;
         if (low.find('/') == std::string::npos && patch_file(name)) continue;   // (the runtime reads it where it is)
         if (moves.size() == 1000) {
             why = "it has more than 1,000 files";
@@ -1018,6 +1168,57 @@ std::string place(const Mod& m) {
     return {};
 }
 
+namespace {
+
+// The order file's text as UTF-8: as it is (less a UTF-8 byte order mark, as Notepad may write), or from UTF-16 with
+// its byte order mark (as PowerShell's Out-File and some editors write). Other text with NUL bytes (UTF-16 without
+// a mark, UTF-32) can't be read: "" and *problem says so.
+std::string order_text(std::string raw, std::string* problem) {
+    if (starts_with(raw, "\xEF\xBB\xBF")) return raw.substr(3);
+    const bool utf32 = raw.compare(0, 4, std::string("\xFF\xFE\0\0", 4)) == 0;   // (UTF-32's mark starts as UTF-16's)
+    const bool le = !utf32 && starts_with(raw, "\xFF\xFE"), be = starts_with(raw, "\xFE\xFF");
+    if (!le && !be) {
+        if (raw.find('\0') == std::string::npos) return raw;
+        *problem = "it isn't UTF-8 text (UTF-16 without a byte order mark, or UTF-32?), so its order isn't used. Save "
+                   "it as UTF-8, or turn a mod on or off in the Mods screen to write it again";
+        return {};
+    }
+    std::string out;
+    const auto unit = [&](std::size_t i) -> unsigned {
+        const unsigned a = static_cast<unsigned char>(raw[i]), b = static_cast<unsigned char>(raw[i + 1]);
+        return le ? (a | (b << 8)) : ((a << 8) | b);
+    };
+    for (std::size_t i = 2; i + 1 < raw.size(); i += 2) {
+        unsigned c = unit(i);
+        if (c >= 0xD800 && c < 0xDC00 && i + 3 < raw.size()) {   // (a pair: a character past U+FFFF)
+            const unsigned lo = unit(i + 2);
+            if (lo >= 0xDC00 && lo < 0xE000) {
+                c = 0x10000 + ((c - 0xD800) << 10) + (lo - 0xDC00);
+                i += 2;
+            }
+        }
+        if (c >= 0xD800 && c < 0xE000) c = 0xFFFD;   // (half a pair: not a character)
+        if (c < 0x80) {
+            out += char(c);
+        } else if (c < 0x800) {
+            out += char(0xC0 | (c >> 6));
+            out += char(0x80 | (c & 0x3F));
+        } else if (c < 0x10000) {
+            out += char(0xE0 | (c >> 12));
+            out += char(0x80 | ((c >> 6) & 0x3F));
+            out += char(0x80 | (c & 0x3F));
+        } else {
+            out += char(0xF0 | (c >> 18));
+            out += char(0x80 | ((c >> 12) & 0x3F));
+            out += char(0x80 | ((c >> 6) & 0x3F));
+            out += char(0x80 | (c & 0x3F));
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
 std::vector<Entry> read_order(const fs::path& modsFolder, bool* found) {
     std::vector<Entry> out;
     if (found) *found = false;
@@ -1025,20 +1226,24 @@ std::vector<Entry> read_order(const fs::path& modsFolder, bool* found) {
     std::ifstream in(modsFolder / kOrderFile, std::ios::binary);
     if (!in) return out;
     if (found) *found = true;
+    std::string problem;
+    std::istringstream text(order_text(std::string(std::istreambuf_iterator<char>(in), {}), &problem));
+    if (!problem.empty())
+        std::fprintf(stderr, "[mods] %s: %s\n", utf8(modsFolder / kOrderFile).c_str(), problem.c_str());
     std::set<std::string> seen;
     std::string line;
-    for (bool first = true; std::getline(in, line); first = false) {
-        if (first && starts_with(line, "\xEF\xBB\xBF")) line.erase(0, 3);   // (a byte order mark, as Notepad may write)
-        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.pop_back();
+    while (std::getline(text, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
         std::size_t a = line.find_first_not_of(" \t");
         if (a == std::string::npos || line[a] == '#') continue;
         const std::size_t b = line.find_first_of(" \t", a);
         if (b == std::string::npos) continue;
         const std::string word = lower(line.substr(a, b - a));
         if (word != "on" && word != "off") continue;
-        const std::size_t c = line.find_first_not_of(" \t", b);
-        if (c == std::string::npos) continue;
-        std::string name = line.substr(c);
+        // The name as written, after one space: a folder's name may start or end with one (on Linux). Matching a
+        // folder takes it without them too (order_match), and says so.
+        std::string name = line.substr(b + 1);
+        if (name.find_first_not_of(" \t") == std::string::npos) continue;
         if (!seen.insert(name).second) continue;
         out.push_back({std::move(name), word == "on"});
     }
@@ -1078,10 +1283,51 @@ std::vector<Entry> entries(const std::vector<Mod>& mods) {
     return out;
 }
 
+namespace {
+
+std::string trimmed(const std::string& s) {
+    const std::size_t a = s.find_first_not_of(" \t"), b = s.find_last_not_of(" \t");
+    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+}
+
+// Whether a name the order file (or settings.ini's DES_MODS) gives is for the folder of that name, other than exactly:
+// without spaces at its ends, in any case. Windows' and macOS' folder names have no case, and the runtime finds a
+// mod's files whatever their case on every system (docs/143), so a name a tool or a hand wrote in another case is
+// the folder's.
+bool loose_name_match(const std::string& folder, const std::string& listed) {
+    return lower(trimmed(listed)) == lower(folder);
+}
+
+// The folder an order file's name is for: its index in subs, subs.size() for none. The name exactly first, then
+// loose_name_match (logged, so a name taken other than as written is never silent).
+std::size_t order_match(const std::vector<fs::path>& subs, const std::vector<bool>& taken, const std::string& name) {
+    for (std::size_t i = 0; i < subs.size(); ++i)
+        if (!taken[i] && utf8(subs[i].filename()) == name) return i;
+    for (std::size_t i = 0; i < subs.size(); ++i) {
+        const std::string folder = utf8(subs[i].filename());
+        if (taken[i] || !loose_name_match(folder, name)) continue;
+        std::fprintf(stderr, "[mods] %s: \"%s\" is taken as the folder \"%s\"\n", kOrderFile, name.c_str(),
+                     folder.c_str());
+        return i;
+    }
+    return subs.size();
+}
+
+// A mod that is off, at the start: its name and folder only (scan_order's offShallow).
+Mod shallow(const fs::path& modFolder) {
+    Mod m;
+    m.name = utf8(modFolder.filename());
+    m.folder = modFolder;
+    return m;
+}
+
+}  // namespace
+
 // The mods with a mod profile's order (mods_profile.hpp): its packages in its order, each a folder of the mods
 // folder or one anywhere else, then the mods folder's folders it doesn't name, off. Names tell mods apart in the
 // Mods window, so a folder elsewhere takes the profile's id for it, and two mods called the same get (2), (3), ...
-static std::vector<Mod> scan_profile(const fs::path& modsFolder, const mods_profile::Profile& p) {
+static std::vector<Mod> scan_profile(const fs::path& modsFolder, const mods_profile::Profile& p,
+                                     bool offShallow = false) {   // (as scan_order's)
     std::vector<Mod> out;
     std::vector<fs::path> subs = subfolders(modsFolder);   // (A to Z)
     std::vector<bool> taken(subs.size(), false);
@@ -1100,14 +1346,15 @@ static std::vector<Mod> scan_profile(const fs::path& modsFolder, const mods_prof
         std::size_t hit = subs.size();
         for (std::size_t i = 0; i < subs.size() && hit == subs.size(); ++i)
             if (!taken[i] && fs::equivalent(subs[i], dir, ec)) hit = i;
-        Mod m = read(hit < subs.size() ? subs[hit] : dir);
+        const fs::path& at = hit < subs.size() ? subs[hit] : dir;
+        Mod m = offShallow && !pkg.enabled ? shallow(at) : read(at);
         if (hit < subs.size()) taken[hit] = true;
         else if (pkg.named && !pkg.id.empty()) m.name = pkg.id;
         m.enabled = pkg.enabled;
         out.push_back(std::move(m));
     }
     for (std::size_t i = 0; i < subs.size(); ++i)
-        if (!taken[i]) out.push_back(read(subs[i]));
+        if (!taken[i]) out.push_back(offShallow ? shallow(subs[i]) : read(subs[i]));
     std::set<std::string> names;
     for (Mod& m : out) {
         const std::string base = m.name.empty() ? std::string("mod") : m.name;
@@ -1118,24 +1365,23 @@ static std::vector<Mod> scan_profile(const fs::path& modsFolder, const mods_prof
     return out;
 }
 
-// The mods with the order file's order.
-static std::vector<Mod> scan_order(const fs::path& modsFolder) {
+// The mods with the order file's order. With `offShallow` (the start), a mod that is off isn't read: only its name
+// and folder (the start uses only the mods that are on; the Mods window reads them all).
+static std::vector<Mod> scan_order(const fs::path& modsFolder, bool offShallow = false) {
     std::vector<Mod> out;
     if (modsFolder.empty() || !is_dir(modsFolder)) return out;
     std::vector<fs::path> subs = subfolders(modsFolder);   // (A to Z)
     std::vector<bool> taken(subs.size(), false);
     for (const Entry& e : read_order(modsFolder)) {
-        for (std::size_t i = 0; i < subs.size(); ++i) {
-            if (taken[i] || utf8(subs[i].filename()) != e.name) continue;
-            taken[i] = true;
-            Mod m = read(subs[i]);
-            m.enabled = e.on;
-            out.push_back(std::move(m));
-            break;
-        }
+        const std::size_t i = order_match(subs, taken, e.name);
+        if (i == subs.size()) continue;
+        taken[i] = true;
+        Mod m = offShallow && !e.on ? shallow(subs[i]) : read(subs[i]);
+        m.enabled = e.on;
+        out.push_back(std::move(m));
     }
-    for (std::size_t i = 0; i < subs.size(); ++i)
-        if (!taken[i]) out.push_back(read(subs[i]));   // (not in the file: new, off)
+    for (std::size_t i = 0; i < subs.size(); ++i)   // (not in the file: new, off)
+        if (!taken[i]) out.push_back(offShallow ? shallow(subs[i]) : read(subs[i]));
     return out;
 }
 
@@ -1146,6 +1392,15 @@ std::vector<Mod> scan(const fs::path& modsFolder) {
     std::error_code ec;
     if (sProfileData && fs::equivalent(sProfileDir, modsFolder, ec)) return scan_profile(modsFolder, *sProfileData);
     return scan_order(modsFolder);
+}
+
+// scan() at the start (apply): the mods that are off aren't read, only named.
+static std::vector<Mod> scan_at_start(const fs::path& modsFolder) {
+    if (modsFolder.empty() || !is_dir(modsFolder)) return {};
+    std::error_code ec;
+    if (sProfileData && fs::equivalent(sProfileDir, modsFolder, ec))
+        return scan_profile(modsFolder, *sProfileData, true);
+    return scan_order(modsFolder, true);
 }
 
 std::vector<Mod> scan(const fs::path& modsFolder, const std::string& enabledList) {
@@ -1163,7 +1418,9 @@ bool adopt_setting(const fs::path& modsFolder, const std::string& enabledList) {
     std::vector<Entry> order;
     for (const fs::path& sub : subfolders(modsFolder)) {
         const std::string name = utf8(sub.filename());
-        order.push_back({name, std::find(on.begin(), on.end(), name) != on.end()});
+        order.push_back({name, std::any_of(on.begin(), on.end(), [&](const std::string& n) {
+                             return n == name || loose_name_match(name, n);   // (as the order file's names)
+                         })});
     }
     if (order.empty() || !write_order(modsFolder, order)) return false;
     std::fprintf(stderr, "[mods] the mods that were on in settings.ini (DES_MODS) are now in %s\n",
@@ -1179,18 +1436,20 @@ std::map<std::string, std::vector<std::string>> owners_of(const std::vector<Mod>
     for (const Mod& m : mods) {
         if (m.root.empty()) continue;
         std::error_code ec;
-        for (fs::recursive_directory_iterator it(m.root, fs::directory_options::skip_permission_denied, ec), end;
-             !ec && it != end; it.increment(ec)) {
+        std::set<std::string> entered;   // (links followed, as walk does)
+        for (fs::recursive_directory_iterator it(m.root, kWalkLinks, ec), end; !ec && it != end; it.increment(ec)) {
+            guard_link(it, entered);
             std::error_code e2;
             if (!it->is_regular_file(e2)) continue;
             std::string rel = utf8(it->path().lexically_relative(m.root));
             std::replace(rel.begin(), rel.end(), '\\', '/');
             const std::string low = lower(rel);
             // (notes and such beside the folders or anywhere, and files the game never opens)
-            if (low.find('/') == std::string::npos || note_file(low) ||
+            if (low.find('/') == std::string::npos || mod_note(low) ||
                 junk_file(low, lower(utf8(it->path().filename()))) || unused_file(low))
                 continue;
-            owners[low].push_back(m.name);
+            std::vector<std::string>& by = owners[low];
+            if (by.empty() || by.back() != m.name) by.push_back(m.name);   // (two cases of one path: one file)
         }
     }
     return owners;
@@ -1316,7 +1575,7 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
                 sProfileData = std::move(p);
             }
         }
-        const std::vector<Mod> all = enabledList ? scan(dir, *enabledList) : scan(dir);
+        const std::vector<Mod> all = enabledList ? scan(dir, *enabledList) : scan_at_start(dir);
         std::vector<std::string> named;   // (the mods said to be on)
         if (enabledList) named = split(*enabledList, '|');
         else if (!fromProfile)
@@ -1334,7 +1593,9 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
             sInUse.push_back(m);
         }
         for (const std::string& name : named) {
-            const bool there = std::any_of(all.begin(), all.end(), [&](const Mod& m) { return m.name == name; });
+            const bool there = std::any_of(all.begin(), all.end(), [&](const Mod& m) {
+                return m.name == name || loose_name_match(m.name, name);   // (scan_order's order_match)
+            });
             if (!there) std::fprintf(stderr, "[mods] %s is on, but the mods folder has no such folder\n", name.c_str());
         }
         if (!roots.empty()) ps3_setenv("PS3_VFS_MODS", join(roots, "|").c_str());
@@ -1351,6 +1612,10 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
                 std::error_code ec;
                 if (!fs::is_regular_file(n, ec)) {
                     std::fprintf(stderr, "[mods]   plugin %s: not there\n", utf8(n).c_str());
+                    continue;
+                }
+                if (utf8(n).find('|') != std::string::npos) {   // (DES_PLUGINS has '|' between paths)
+                    std::fprintf(stderr, "[mods]   plugin %s: not loaded: %s\n", utf8(n).c_str(), kPluginBar);
                     continue;
                 }
                 if (!plugins_run_here()) {
@@ -1478,6 +1743,7 @@ std::vector<Plugin> plugins(const fs::path& dataDir) {
             std::lock_guard<std::mutex> lk(sPluginResultsMtx);
             if (const auto r = sPluginResults.find(utf8(n)); r != sPluginResults.end()) p.notLoaded = r->second;
         }
+        if (utf8(n).find('|') != std::string::npos) p.notLoaded = kPluginBar;   // (apply passed it over)
         p.loaded = handed && p.notLoaded.empty();
         out.push_back(std::move(p));
     }

@@ -118,12 +118,6 @@ extern "C" void des_limits_area(void)
     s_lights_most = s_lights.load();
 }
 
-/* des_meter.h: the lights in use now, and the most in this area. */
-extern "C" void des_limits_lights(unsigned* now, unsigned* area_most)
-{
-    if (now) *now = s_lights.load();
-    if (area_most) *area_most = s_lights_most.load();
-}
 
 /* Instruction hooks (port/insn_hooks.txt), with the US disc's addresses as keys. */
 extern "C" bool des_sound_banks_entry(ppu_context* ctx);   /* des_sound_banks.cpp: the slots past the game's 16 */
@@ -135,6 +129,16 @@ extern "C" void des_chr_types_name(uint32_t key, char* out, unsigned n);
 extern "C" int des_point_lights_add(ppu_context* ctx);   /* des_point_lights.cpp: the lights past the game's 512 */
 extern "C" int des_point_lights_extra(void);
 extern "C" int des_point_lights_most(void);
+extern "C" int des_point_lights_limit(void);   /* 512, or 1024 with the second pool */
+
+/* des_meter.h: the lights in use now, the most in this area, and how many there can be (the one count, so the Mods
+ * screens' meter reads the same limit the hooks keep). */
+extern "C" void des_limits_lights(unsigned* now, unsigned* area_most, unsigned* limit)
+{
+    if (now) *now = s_lights.load();
+    if (area_most) *area_most = s_lights_most.load();
+    if (limit) *limit = unsigned(des_point_lights_limit());
+}
 
 extern "C" void des_limit_hook(ppu_context* ctx, uint32_t addr)
 {

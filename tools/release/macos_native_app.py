@@ -20,9 +20,9 @@ The app:
   Contents/Resources/README.md, LICENSE, licenses/    the download's other files
   Contents/Frameworks/libvulkan.1.dylib               the Vulkan loader: the runtime looks here first (gpu_vk.c)
   Contents/Frameworks/libMoltenVK.dylib               Vulkan on Metal
-  Contents/Frameworks/libavutil.N.dylib, libavcodec.N.dylib
-                                                      the download's FFmpeg (the movies): the runtime looks here
-                                                      first (ffmpeg_runtime.c)
+  Contents/Frameworks/libavutil.N.dylib, libavcodec.N.dylib, libavformat.N.dylib, libswresample.N.dylib
+                                                      the download's FFmpeg (the movies, mods' music and sound
+                                                      files): the runtime looks here first (ffmpeg_runtime.c)
   Contents/Resources/vulkan/icd.d/MoltenVK_icd.json   where the loader looks for a driver inside an app
   Contents/Resources/THIRD-PARTY.txt                  what else the app carries, its licences and sources
 
@@ -214,8 +214,9 @@ def third_party_text(product, mvk, loader, ffmpeg=False):
     ]
     if ffmpeg:
         lines += [
-            "FFmpeg: libavcodec (only its MPEG-2 video decoder and parser) and libavutil, in Contents/Frameworks, for",
-            "the movies. Licence: LGPL 2.1 or later; how it was built and where its source is:",
+            "FFmpeg: libavcodec, libavformat, libswresample and libavutil (only the decoders and readers the movies",
+            "and mods' music and sound files use), in Contents/Frameworks. Licence: LGPL 2.1 or later; how it was",
+            "built and where its source is:",
             "Resources/licenses/ffmpeg/README.txt. You may replace them with your own build of the same majors.",
             "",
         ]
@@ -260,7 +261,7 @@ def build(program_tar, loader_path, moltenvk_tar, icns, out, pins, product):
     write(os.path.join(fw, "libMoltenVK.dylib"), mvk["dylib"], 0o755)
     write(os.path.join(res, "vulkan", "icd.d", "MoltenVK_icd.json"), icd_manifest(mvk["icd"]))
     write(os.path.join(res, "licenses", "MoltenVK", "LICENSE"), mvk["licence"])
-    ffmpeg = any(is_library(rel) and rel.startswith("libav") for rel in files)
+    ffmpeg = any(is_library(rel) and rel.startswith(("libav", "libsw")) for rel in files)
     write(os.path.join(res, "THIRD-PARTY.txt"),
           third_party_text(product, pins["moltenvk"], pins["vulkan_loader"], ffmpeg).encode("utf-8"))
     if icns:
