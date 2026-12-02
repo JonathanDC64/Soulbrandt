@@ -12,6 +12,7 @@ mod with loose files.
 |---|---|
 | Windows | `%LOCALAPPDATA%\Soulbrandt\mods` |
 | Linux | `$XDG_DATA_HOME/Soulbrandt/mods` (else `~/.local/share/Soulbrandt/mods`) |
+| Mac | `~/Library/Application Support/Soulbrandt/mods` |
 | A portable install | `data\mods` beside the program |
 
 An earlier version's settings folder is used when it holds anything (`%APPDATA%\DemonsSoulsRecomp\DemonsSouls`).

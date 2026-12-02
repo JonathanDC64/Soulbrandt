@@ -6,13 +6,19 @@
 // and "mods_check: N passed, M failed"; exit 1 on a failure. The same on every platform (CI runs it on Windows and
 // Linux, host.yml). Built on demand: cmake --build <build> --target mods_check.
 #include "mods.hpp"
+#include "mods_check_stubs.hpp"
+#include "mods_limits.hpp"
 #include "mods_profile.hpp"
+#include "mods_state.hpp"
 #include "program_mods.hpp"
 #include "sha256.hpp"
 #include "../../des_areas_file.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <fstream>
 #include <functional>
@@ -45,14 +51,6 @@ extern "C" void ps3_setenv(const char* name, const char* value) {
     else unsetenv(name);
 #endif
 }
-
-// crash_report.cpp's, for mods_merge.cpp (linked for its archive reader): no data folder here.
-namespace ui::report {
-const std::filesystem::path& data_dir() {
-    static const std::filesystem::path none;
-    return none;
-}
-}  // namespace ui::report
 
 namespace {
 
@@ -148,7 +146,35 @@ std::string all(std::initializer_list<std::string> problems) {
 
 }  // namespace
 
-int main() {
+// `mods_check --bench <mods folder>`: how long the start's apply() and two reads of the Mods window's list take with
+// that folder (its order file says which are on). Prints the times; changes nothing in the folder.
+int bench(const char* modsFolder) {
+    using clock = std::chrono::steady_clock;
+    const auto ms = [](clock::time_point a) {
+        return std::chrono::duration<double, std::milli>(clock::now() - a).count();
+    };
+    ps3_setenv("DES_MODS_DIR", modsFolder);
+    ps3_setenv("PS3_VFS_MODS", "");
+    auto t = clock::now();
+    game_opens("menu/menu.tpf.dcx");   // (the disc's file list, read once a session, on its own)
+    const double disc = ms(t);
+    t = clock::now();
+    apply(fs::path(modsFolder).parent_path());
+    const double start = ms(t);
+    const std::size_t on = in_use().size();
+    t = clock::now();
+    const std::size_t n = scan(from_utf8(modsFolder)).size();
+    const double first = ms(t);
+    t = clock::now();
+    scan(from_utf8(modsFolder));
+    const double again = ms(t);
+    std::printf("bench: %zu mods, %zu on: disc list %.1f ms, start %.1f ms, Mods window %.1f ms, again %.1f ms\n", n,
+                on, disc, start, first, again);
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc == 3 && std::strcmp(argv[1], "--bench") == 0) return bench(argv[2]);
     std::error_code ec;
     g_root = fs::temp_directory_path(ec) / ("mods_check-" + std::to_string(getpid()));
     fs::remove_all(g_root, ec);
@@ -185,6 +211,20 @@ int main() {
             if (gameplay_file(c.rel) != c.gameplay)
                 return std::string(c.rel) + (c.gameplay ? " should be gameplay" : " should be look only");
         return std::string();
+    });
+
+    // ---- Worlds only mods give ----
+    run("worlds", [](const fs::path& t) {
+        const fs::path usr = t / "A" / "PS3_GAME" / "USRDIR";
+        write(usr / "map" / "m09_00_00_00" / "m09_00_00_00.arealoadlist");
+        write(usr / "map" / "mapstudio" / "M07_00_00_00.msb");
+        write(usr / "map" / "MapStudio" / "m07_01_00_00.msb");          // (not world 7's layout)
+        write(usr / "map" / "MapStudio" / "m10_00_00_00.msb");          // (a new world's layout, no load list)
+        write(usr / "map" / "m02_00_00_00" / "m02_00_00_00.arealoadlist");  // (a disc world)
+        write(usr / "map" / "m11_01_00_00" / "m11_01_00_00.arealoadlist");  // (a block's list, not the world's)
+        const Mod m = read(t / "A");
+        return all({expect(m.usable(), "problem: " + m.problem),
+            expect(m.worlds == std::vector<int>{7, 9}, "worlds " + std::to_string(m.worlds.size()))});
     });
 
     // ---- Where the game's files are ----
@@ -646,7 +686,7 @@ int main() {
         write(t / "C" / "param" / "gameparam" / "gameparamna.parambnd");   // a new path, but named as the game's are
         fs::create_directories(t / "D" / "menu");
         write(t / "D" / "Old" / "param" / "x.parambnd.dcx");
-        write(t / "E" / "data.json");   // (beside the game's folders: not known, as before)
+        write(t / "E" / "data.bin");   // (beside the game's folders: not known, as before)
         write(t / "E" / "facegen" / "facegen.fgbnd");
         const Mod a = read(t / "A"), b = read(t / "B"), c = read(t / "C"), d = read(t / "D"), e = read(t / "E");
         const bool knownNo = !game_opens("Untouched/param/x.parambnd.dcx") && !game_opens("param/x.parambnd.dcx.bak");
@@ -662,7 +702,7 @@ int main() {
             expect(d.why == Problem::NoGameFiles && d.problem.find("never opens") != std::string::npos &&
                        d.problem.find("Old/param/x.parambnd.dcx") != std::string::npos,
                 "D: " + d.problem),
-            expect(e.kind == Kind::Gameplay && e.gameplay == std::vector<std::string>{"data.json"},
+            expect(e.kind == Kind::Gameplay && e.gameplay == std::vector<std::string>{"data.bin"},
                 "E: " + join(e.gameplay, ",")),
             expect(knownNo && knownYes, "game_opens with the game's files"),
             expect(unknown, "game_opens without them")});
@@ -729,8 +769,9 @@ int main() {
         std::vector<std::string> got;
         for (const Mod& m : all_) got.push_back(m.name + (m.enabled ? "+" : "-"));
         return all({expect(found, "no file found"),
+            // (the name as written, after one space: the folder is found without the extra one, order_case)
             expect(e.size() == 4 && e[0].name == "c" && e[0].on && e[1].name == "a" && !e[1].on && e[2].name == "gone" &&
-                       e[3].name == "name with  spaces" && e[3].on,
+                       e[3].name == " name with  spaces" && e[3].on,
                 std::to_string(e.size()) + " entries"),
             // the file's order (its folders), then the rest A to Z, off
             expect(join(got, " ") == "c+ a- name with  spaces+ b-", "scan: " + join(got, " "))});
@@ -1432,6 +1473,200 @@ x.y = 1
             expect(refused("[[area]]\nworld = 9\n[[area]]\nworld = 9\n"), "a world given twice taken"),
             expect(refused("[area]\nworld = 9\n"), "[area] taken for [[area]]"),
             expect(refused("world = 9\n"), "a key outside [[area]] taken")});
+    });
+
+    // ---- Notes, pictures and a mod manager's files beside a mod (kNoteExtensions), but the game's own few ----
+    run("notes_not_game_files", [](const fs::path& t) {
+        write(t / "P" / "soulbrandt_patch.yml", "# patches\n");   // a patch-only mod with a picture and a readme
+        write(t / "P" / "preview.png");
+        write(t / "P" / "screens" / "shot.jpg");
+        write(t / "L" / "menu" / "menu.tpf.dcx");   // a look-only mod with a tool's settings and its archive
+        write(t / "L" / "settings.ini");
+        write(t / "L" / "menu" / "meta.json");
+        write(t / "L" / "L.zip");
+        write(t / "L" / "old.7z");
+        write(t / "L" / "older.rar");
+        write(t / "G" / "other" / "icon01.png");   // the game's save icon (the disc has a few .png and .ini)
+        write(t / "G" / "sound" / "magicorchestra2.ini");
+        const Mod p = read(t / "P"), l = read(t / "L"), g = read(t / "G");
+        return all({expect(p.usable() && p.files == 0 && p.patches.size() == 1, "P: " + p.problem),
+            expect(l.usable() && l.kind == Kind::Look && l.files == 1, "L: " + join(l.gameplay, ",") + " " +
+                   std::to_string(l.files) + " files"),
+            expect(g.usable() && g.files == 2 && g.kind == Kind::Look, "G: " + g.problem + " " +
+                   std::to_string(g.files) + " files")});
+    });
+
+    // ---- Links to folders: followed, as the runtime reads through them, and never in a loop ----
+    run("symlinks", [](const fs::path& t) {
+        write(t / "kept" / "menu" / "menu.tpf.dcx");
+        write(t / "kept" / "menu" / "fe.tpf");
+        fs::create_directories(t / "mods" / "A");
+        std::error_code ec;
+        fs::create_directory_symlink(t / "kept" / "menu", t / "mods" / "A" / "menu", ec);
+        if (ec) return std::string();   // (this PC doesn't let a test make a link: Windows without developer mode)
+        write(t / "mods" / "A" / "param" / "x.parambnd");
+        fs::create_directory_symlink(t / "mods" / "A", t / "mods" / "A" / "param" / "loop", ec);   // (a loop)
+        fs::create_directory_symlink(t / "kept" / "menu", t / "mods" / "A" / "param" / "again", ec);   // (twice)
+        const Mod a = read(t / "mods" / "A");
+        // (menu's two files once, under menu/ or param/again/: whichever link the folder's listing gives first)
+        return expect(a.usable() && a.files == 3, "A: " + std::to_string(a.files) + " files: " + a.problem);
+    });
+
+    // ---- The order file: a folder's name in another case, UTF-16 ----
+    run("order_case", [](const fs::path& t) {
+        write(t / "mods" / "MyMod" / "menu" / "m.tpf");
+        write(t / "mods" / "Other" / "menu" / "m.tpf");
+        write(t / "mods" / kOrderFile, "on mymod\noff OTHER \n");
+        std::vector<std::string> got;
+        for (const Mod& m : scan(t / "mods")) got.push_back(m.name + (m.enabled ? "+" : "-"));
+        const bool adopted = adopt_setting(t / "adopt", "mymod");   // (no folder: nothing)
+        write(t / "adopt" / "MyMod" / "menu" / "m.tpf");
+        const bool adopted2 = adopt_setting(t / "adopt", "mymod");
+        const std::vector<Entry> e = read_order(t / "adopt");
+        return all({expect(join(got, " ") == "MyMod+ Other-", "scan: " + join(got, " ")),
+            expect(!adopted && adopted2 && e.size() == 1 && e[0].name == "MyMod" && e[0].on, "settings.ini's list")});
+    });
+    run("order_utf16", [](const fs::path& t) {
+        write(t / "mods" / "a" / "menu" / "m.tpf");
+        write(t / "mods" / "b\xC3\xA9" / "menu" / "m.tpf");   // ("bé")
+        const auto utf16 = [](const std::string& ascii, bool le, bool mark) {
+            std::string out = mark ? (le ? std::string("\xFF\xFE") : std::string("\xFE\xFF")) : std::string();
+            for (const char c : ascii) {
+                const char hi = c == '\x01' ? '\0' : '\0', lo = c == '\x01' ? '\xE9' : c;   // (\x01: é)
+                out += le ? std::string{lo, hi} : std::string{hi, lo};
+            }
+            return out;
+        };
+        write(t / "mods" / kOrderFile, utf16("off a\r\non b\x01\r\n", true, true));
+        const std::vector<Entry> le = read_order(t / "mods");
+        write(t / "mods" / kOrderFile, utf16("on a\n", false, true));
+        const std::vector<Entry> be = read_order(t / "mods");
+        write(t / "mods" / kOrderFile, utf16("on a\n", true, false));   // (no mark: not read)
+        bool found = false;
+        const std::vector<Entry> none = read_order(t / "mods", &found);
+        write(t / "mods" / kOrderFile, std::string("\xFF\xFE\0\0o\0\0\0n\0\0\0", 12));   // (UTF-32: not read)
+        bool found32 = false;
+        const std::vector<Entry> none32 = read_order(t / "mods", &found32);
+        return all({expect(le.size() == 2 && le[0].name == "a" && !le[0].on && le[1].name == "b\xC3\xA9" && le[1].on,
+                           "UTF-16 LE: " + std::to_string(le.size())),
+            expect(be.size() == 1 && be[0].name == "a" && be[0].on, "UTF-16 BE"),
+            expect(found && none.empty(), "UTF-16 without a mark read"),
+            expect(found32 && none32.empty(), "UTF-32 read as UTF-16")});
+    });
+
+#ifndef _WIN32
+    // ---- A '|' in a folder below the mod's, or in a patch file's name: the lists would split there ----
+    run("bar_in_sub_paths", [](const fs::path& t) {   // (Windows names can't have one)
+        write(t / "A" / "v1|v2" / "menu" / "m.tpf");
+        write(t / "B" / "menu" / "m.tpf");
+        write(t / "B" / "x|y_patch.yml", "# patches\n");
+        const Mod a = read(t / "A"), b = read(t / "B");
+        return all({expect(a.why == Problem::Name && a.problem.find("A/v1|v2") != std::string::npos, "A: " + a.problem),
+            expect(b.why == Problem::Name && b.problem.find("x|y_patch.yml") != std::string::npos, "B: " + b.problem),
+            expect(std::string(problem_label(a.why)) == "Rename its folder", "the card's label")});
+    });
+#endif
+
+    // ---- A mod's read is kept while its files are the same ----
+    run("read_kept", [](const fs::path& t) {
+        write(t / "A" / "menu" / "m.tpf");
+        const Mod first = read(t / "A");
+        const Mod again = read(t / "A");
+        write(t / "A" / "param" / "x.parambnd");   // (a new file: read again)
+        const Mod changed = read(t / "A");
+        return all({expect(first.files == 1 && again.files == 1 && again.kind == Kind::Look, "kept"),
+            expect(changed.files == 2 && changed.kind == Kind::Gameplay, "not read again after a change")});
+    });
+
+    // ---- At the start, a mod that is off isn't read ----
+    run("start_reads_only_on", [](const fs::path& t) {
+        write(t / "mods" / "on" / "menu" / "m.tpf");
+        write(t / "mods" / "off" / "menu" / "m.tpf");
+        write(t / "mods" / kOrderFile, "on on\noff off\n");
+        next_start(t);
+        const std::vector<Mod>& used = in_use();
+        return expect(used.size() == 1 && used[0].name == "on" && env("PS3_VFS_MODS").find("off") == std::string::npos,
+                      "in use: " + std::to_string(used.size()));
+    });
+
+    // ---- The Mods screens' state: moving and turning mods on, a save that fails, a change from outside ----
+    run("mods_state", [](const fs::path& t) {
+        g_data_dir = t;
+        g_toasts.clear();
+        write(t / "mods" / "a" / "menu" / "m.tpf");
+        write(t / "mods" / "b" / "menu" / "m.tpf");
+        write(t / "mods" / "c" / "menu" / "m.tpf");
+        write(t / "mods" / kOrderFile, "on a\noff b\non c\n");
+        next_start(t);   // (this session runs with a and c)
+        ui::ModsState s;
+        s.load();
+        const bool none = !s.restart_needed();
+        const std::size_t to = s.move(2, -1);   // c above b
+        const bool moved = to == 1 && s.all[1].name == "c" && read_order(t / "mods")[1].name == "c";
+        const bool order = s.restart_needed() == false;   // (the same mods on, in the same order: a, c)
+        const bool toggled = s.toggle(1) && !s.all[1].enabled && read_order(t / "mods")[1].on == false;
+        const bool restart = s.restart_needed() && s.pending(1);
+        s.toggle(1);   // (c on again)
+        // A save that fails: a folder where the new order file is written first (the order file can still be read)
+        const fs::path part = t / "mods" / (std::string(kOrderFile) + ".new");
+        fs::create_directories(part / "x");
+        g_toasts.clear();
+        const bool refused = !s.toggle(0) && s.all[0].enabled && s.move(1, -1) == s.all.size() && s.all[0].name == "a";
+        const bool told = g_toasts.size() == 2 && g_toasts[0].title == "Your change wasn't saved";
+        std::error_code ec;
+        fs::remove_all(part, ec);
+        // Another program changes the order file: nothing is written over it, and the list is read again
+        g_toasts.clear();
+        write(t / "mods" / kOrderFile, "on b\non a\non c\n");
+        const bool kept = !s.toggle(0) && s.lookAgain && read_order(t / "mods")[0].name == "b" && g_toasts.size() == 1;
+        s.lookAgain = false;
+        s.load();
+        const bool reread = s.all[0].name == "b" && s.all[0].enabled && s.toggle(0) && !s.all[0].enabled;
+        g_data_dir.clear();
+        return all({expect(none, "a restart asked for at once"), expect(moved, "not moved"),
+            expect(order, "a restart for an order with the same mods"), expect(toggled, "not turned off"),
+            expect(restart, "no restart asked for"), expect(refused, "the list changed on a failed save"),
+            expect(told, "the failed save not said"), expect(kept, "the other program's change written over"),
+            expect(reread, "not read again")});
+    });
+    run("toast_names_escaped", [](const fs::path& t) {
+        g_data_dir = t;
+        g_toasts.clear();
+        write(t / "R&D" / "mods" / "a" / "menu" / "m.tpf");   // (Windows names can't have a '<'; '&' starts RML's too)
+        g_data_dir = t / "R&D";
+        ui::ModsState s;
+        s.load();
+        fs::create_directories(t / "R&D" / "mods" / (std::string(kOrderFile) + ".new") / "x");   // (the save fails)
+        s.toggle(0);
+        g_data_dir.clear();
+        return expect(g_toasts.size() == 1 && g_toasts[0].content.rfind("<toast-message-text>", 0) == 0 &&
+                          g_toasts[0].content.find("R&D") == std::string::npos &&
+                          g_toasts[0].content.find("R&amp;D") != std::string::npos,
+                      "toast: " + (g_toasts.empty() ? std::string("none") : g_toasts[0].content));
+    });
+
+    // ---- The memory meter: each heap's share of its size, the point lights' of the game side's limit ----
+    run("mods_limits_meter", [](const fs::path&) {
+        g_meter_rows = {{"MAIN", 100, 50, 40}, {"LOCAL", 200, 190, 100}};
+        g_meter_lights_most = 600;
+        g_meter_lights_limit = 1024;   // (with mods: the second pool)
+        const std::vector<ui::mods_limits::Meter> m = ui::mods_limits::meter();
+        g_meter_lights_limit = 512;
+        g_meter_lights_most = 344;
+        const std::vector<ui::mods_limits::Meter> m2 = ui::mods_limits::meter();
+        g_meter_rows.clear();
+        const bool none = ui::mods_limits::meter().empty();   // (no heaps measured: no mods)
+        const auto find = [](const std::vector<ui::mods_limits::Meter>& v, const char* name) {
+            for (const auto& r : v)
+                if (r.name == name) return r;
+            return ui::mods_limits::Meter{};
+        };
+        const auto lights = find(m, "Point lights"), lights2 = find(m2, "Point lights");
+        return all({expect(m.size() == 3 && m[0].name == "Video memory" && m[0].value == "95%", "heaps: " + m[0].name),
+            expect(lights.value == "600 of 1024" && lights.share > 0.58 && lights.share < 0.59,
+                   "lights with mods: " + lights.value),
+            expect(lights2.value == "344 of 512", "lights without: " + lights2.value),
+            expect(none, "a meter with nothing measured")});
     });
 
     fs::remove_all(g_root, ec);

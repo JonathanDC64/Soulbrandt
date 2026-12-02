@@ -43,8 +43,10 @@ struct ModsState {
     bool consent_changed();
 
     void load();
-    // The order file, as `all` says now; a note over the game when it can't be written.
-    void save();
+    // The order file, as `all` says now; a note over the game when it can't be written (false then).
+    bool save();
+    // The order file differs from the one this list was read from or last wrote (a mod manager changed it since).
+    bool changed_outside() const;
     void refresh_overlaps();
 
     std::size_t usable() const;
@@ -63,9 +65,12 @@ struct ModsState {
     bool restart_shown() const;
 
     // all[i] moves past the next usable mod above (-1) or below (+1): where it went, or all.size() when it can't (the
-    // mods are fixed, or it is at that end already). Saves.
+    // mods are fixed, it is at that end already, the order file can't be written: the list stays as it was). Saves.
+    // When another program changed the order file since the list was read, nothing moves: the list is read again
+    // (lookAgain) and a note says so, so that change isn't written over.
     std::size_t move(std::size_t i, int step);
-    // all[i] on or off: whether it changed (not when the mods are fixed). Saves.
+    // all[i] on or off: whether it changed (not when the mods are fixed, nor when it couldn't be saved or the order
+    // file changed outside, as move()). Saves.
     bool toggle(std::size_t i);
     // all[i]'s loose files put in place (Problem::NotInPlace): "" when done, else why not. The folder is read again
     // after (lookAgain), and a note over the game says how it went.
@@ -93,6 +98,9 @@ private:
     struct Reading;   // setup's run on one mod's program (mods_state.cpp)
     std::unique_ptr<Reading> mReading;
     unsigned mConsentSeen = 0;
+    std::vector<mods::Entry> mOrderSeen;   // the order file as this list read or last wrote it
+    bool mOrderFound = false;              // (there was one)
+    bool keep_outside_change();
 };
 
 // What the Mods screens tell a player new to mods, in "Good to know". Moving a mod names the buttons of the device the

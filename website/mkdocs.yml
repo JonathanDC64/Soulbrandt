@@ -1,7 +1,7 @@
 # The site for players and modders (docs/187 section 7): MkDocs Material in the Quiet dark look, one version per
 # release plus dev (mike). .github/workflows/docs.yml builds and publishes it. The name and the address come from the
 # workflow (SITE_NAME from PRODUCT_NAME, SITE_URL from the repository), so a rename is still the one line.
-#   pip install -r website/requirements.txt
+#   pip install -r website/requirements.txt -c website/constraints.txt
 #   mkdocs serve -f website/mkdocs.yml
 site_name: !ENV [SITE_NAME, "Demon's Souls PC port"]
 site_url: !ENV [SITE_URL, ""]

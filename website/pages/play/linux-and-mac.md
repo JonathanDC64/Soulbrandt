@@ -36,3 +36,8 @@ Privacy & Security and choose **Open Anyway** (macOS 15 and later), or Control-c
 Setup works as on Windows and Linux, and finds RPCS3's Mac app. The game renders on Vulkan through MoltenVK, which
 comes inside the app. The app doesn't update itself: when a new version is out, download its app and put it in place
 of the old one.
+
+[Mods](../modding/index.md) work as on Windows and Linux, in `~/Library/Application Support/Soulbrandt/mods`. Music,
+voice lines and movies in open formats play too: the app carries the same FFmpeg libraries as the Windows and Linux
+downloads. [Native plugins](../modding/plugins.md) are the exception: they are Windows and Linux only, and a Mac
+doesn't load them.

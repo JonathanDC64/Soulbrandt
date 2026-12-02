@@ -47,9 +47,10 @@ unsigned des_memstat_meter(DesMeterRow* rows, unsigned n) {
     for (; k < n && k < sizeof kRows / sizeof kRows[0]; k++) rows[k] = kRows[k];
     return k;
 }
-void des_limits_lights(unsigned* now, unsigned* area_most) {
+void des_limits_lights(unsigned* now, unsigned* area_most, unsigned* limit) {
     if (now) *now = g_ui_compare_meter ? 300 : 0;
     if (area_most) *area_most = g_ui_compare_meter ? 344 : 0;
+    if (limit) *limit = 512;
 }
 uint64_t des_frame_count(void) { return 0; }  // (des_options.cpp: the frame rate counter's frames)
 uint64_t des_frame_at_us(uint64_t n) {

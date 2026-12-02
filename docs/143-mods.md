@@ -62,7 +62,7 @@ Everything is in one list, so Up and Down reach it all with a pad.
   | Locked files | Files locked as on the PS3 (an `NPD` `.sdat` or `.edat`). Setup unlocks the game's own files, not a mod's. An unchanged copy of one of the game's files in that folder is fine: the runtime reads the game's file in its place | A copy of the mod with the files unlocked, if there is one |
   | Empty | Its folders hold no files | |
   | Too many files | More than 200,000 | Check it is one mod |
-  | Rename its folder | A `\|` in its name (Linux only; Windows names can't have one) | Rename it |
+  | Rename its folder | A `\|` in the name of its folder, or of a folder or file in it that the game reads (a root subfolder, a patch's or a plugin's path): the list of mods that are on uses `\|` between names. Linux and Mac only; Windows names can't have one | Rename it without the `\|`, then refresh the list |
 
 ## 2. On, off and the order
 
@@ -90,7 +90,8 @@ where setup writes `soulbrandt_eboot_patch.yml` into the mod's folder (or `soulb
 turn the program into changes; section 4g). The mod's own files stay as they were.
 
 - **Where:** `<data folder>\mods`, where `<data folder>` holds `settings.ini`: the one data folder (docs/164),
-  `%LOCALAPPDATA%\Soulbrandt` on Windows and `$XDG_DATA_HOME/Soulbrandt` (else `~/.local/share/Soulbrandt`) on Linux;
+  `%LOCALAPPDATA%\Soulbrandt` on Windows, `$XDG_DATA_HOME/Soulbrandt` (else `~/.local/share/Soulbrandt`) on Linux
+  and `~/Library/Application Support/Soulbrandt` on a Mac;
   an earlier version's settings folder when it holds anything (`%APPDATA%\DemonsSoulsRecomp\DemonsSouls`, on Linux
   `$XDG_DATA_HOME/DemonsSoulsRecomp/DemonsSouls`); and `data` beside the program in a portable install.
   `DES_MODS_DIR` points the game elsewhere.
@@ -362,13 +363,17 @@ The game's music is ATRAC3plus, in banks (`sound/<bank>.mowb`, one track per ent
 there in an open format, with no converting:
 
 - **The file:** `sound/<bank>/<entry>.wav` in the mod's game-file folder, beside where the bank would be. For
-  example, `sound/ds_bgm_m01/1.wav` plays in place of the bank `ds_bgm_m01`'s first track.
+  example, `sound/ds_bgm_m01/1.wav` plays in place of the bank `ds_bgm_m01`'s first track. A file can be named by
+  the track's cue instead, as voice lines are (section 4f): `sound/ds_bgm_m01/m010000000.wav`, or
+  `sound/<bank>/v111400100.wav` for a voice line; the cue is looked up in the bank's `.mosb`.
 - **Formats:** WAV (16-bit, 24-bit or 32-bit PCM, or 32-bit float; 8 to 384 kHz; mono to 8 channels, the first two
   played), FLAC, Ogg Vorbis and Opus. FLAC, Ogg and Opus play through FFmpeg's readers, `avformat-62.dll` and
-  `swresample-6.dll` beside the game (`libavformat.so.62` and `libswresample.so.6` on Linux).
+  `swresample-6.dll` beside the game (`libavformat.so.62` and `libswresample.so.6` on Linux,
+  `libavformat.62.dylib` and `libswresample.6.dylib` in the Mac app's `Contents/Frameworks`). Every download
+  carries them, the Mac's too.
 - **A file that can't play** (another kind of WAV, such as 8-bit or ADPCM; FLAC, Ogg or Opus without FFmpeg's
   readers) gets no stand-in: the game's own track plays, and the log says why.
-- **The loop:** `sound/<bank>/<entry>.loop` (any case, also on Linux), one line: `none`, or `<start> <end>` in the
+- **The loop:** `sound/<bank>/<entry>.loop` or `<cue>.loop` (any case, also on Linux and Mac), one line: `none`, or `<start> <end>` in the
   file's own samples, the end included. Without one, the track loops whole if the game's track looped.
 - **The rate:** the file is resampled to the track's (48 kHz for the game's music). A file whose sound changes part
   way (a chained Ogg) is resampled anew for each part.
@@ -422,9 +427,8 @@ A mod can put a movie in place of one of the game's (`movie/<name>.pam`) with no
 beside where the game's would be, for example `movie/ds_title.webm` for the one behind the title menu.
 
 - **Formats:** WebM with VP9 or VP8 pictures and Opus or Vorbis sound. No H.264, AAC or MP4.
-- **The name on Linux:** the game's movie's name in its case, with `.webm` in lowercase (`movie/ds_title.webm`, not
-  `movie/DS_TITLE.webm` or `movie/ds_title.WEBM`). The Mods window lists a name the game won't find among the files
-  the game never opens.
+- **The name's case** doesn't matter, on Linux and Mac too: the runtime finds a mod's files whatever their case
+  (section 7).
 - **Size:** any. Each picture is scaled to the game's movie's size (1280x720), so the game's buffers fit; a
   1280x720 file is shown as it is.
 - **Sound:** made 48 kHz stereo; a file with no sound plays silence with its pictures. The movie ends once its
@@ -688,6 +692,24 @@ music = 1        # sound/ds_bgm_m01 (.mowb, .moib, .mosb)
   the log says why: `[des] areas.toml of <mod> not used: area 1: "effect" is not a key of an area (...)`.
 - The log has one line per world it reads: `[des] areas.toml: world 9's effects bank m01, sound effects m01, music m01`.
 
+### A save in a mod's world
+
+The save keeps the area the character was last in. Two kinds of world have a map only while a mod gives it: a new
+world (9 to 99), and world 7, the cut Northern Limit, which a mod can restore (the disc's own world 7 stops the game
+on its loading screen).
+
+- **With the mod on:** the character loads where it was saved. The game itself starts any save outside worlds 1 to 8
+  in the Tutorial; the port lets a save in a new world load there when a mod gives that world's load list
+  (`map/mWW_00_00_00/mWW_00_00_00.arealoadlist`).
+- **With the mod off:** the character starts in the Nexus, and a message says why ("Started in the Nexus"). The log
+  says `[des] the save is in mWW_BB, which no mod in use gives: the character starts in the Nexus`. The save itself
+  isn't changed until the game next saves, which it does soon after the Nexus loads; from then on the character is
+  in the Nexus, even after the mod is turned back on.
+- **In the Mods window:** turning off a mod that gives such a world shows a warning on its card when the character in
+  play is in that world (or before any area has loaded): with the mod off, it starts in the Nexus.
+- **What counts as giving a world:** for a new world, its load list in any mod in use; for world 7, its map layout
+  (`map/MapStudio/m07_00_00_00.msb`).
+
 ## 5. How it works
 
 - **At start** (`port/ui/src/mods.cpp`): the mods that are on and usable become `PS3_VFS_MODS`, their game-file
@@ -783,8 +805,11 @@ ps3recomp's `libs/filesystem/tests/test_vfs_path.c` checks the path parts the ru
 
 ## 7. Known limits
 
-- **Linux:** names are case-sensitive, so a mod's folders and files must be named as the game names them. Merged
-  files (section 4d) are the exception: they are named as the game's own.
+- **Linux and Mac:** a mod's folders and files are found whatever the case of their names, as on Windows: the
+  runtime tries the exact path first, then the same path in any case (ps3recomp `libs/filesystem/vfs_any_case.c`).
+  Merged files (section 4d) are named as the game's own.
+- **Native plugins** (section 8) are Windows and Linux only; a Mac doesn't load them. Every other kind of mod,
+  music, voice lines and movies in open formats included, works on a Mac.
 - **Memory** for very large texture mods: more than a PS3's, but not without end (section 4).
 - **Folder listings** are not merged (section 5).
 
@@ -825,8 +850,8 @@ program, so **it loads only after the player allows that file**.
   - a small game function the compiler copied into its callers (inlining) isn't called there, so a hook on it
     misses those callers;
   - hook in `des_plugin_init`, not later from another thread;
-  - Windows and Linux on x86-64 only for now (the build turns Dobby off elsewhere, macOS included): there
-    `DES_PLUGINS` is logged and nothing loads.
+  - Windows and Linux on x86-64 only (the build turns Dobby off elsewhere, macOS included): there
+    `DES_PLUGINS` is logged and nothing loads. The site's plugin page says so.
 - **Dobby's own files for Windows and Linux** don't compile at the pinned commit: they predate the rest of it.
   `port/plugin/dobby_windows/` and `port/plugin/dobby_linux/` have this project's versions, built in their place
   (`port/plugin/dobby.cmake`). Its assembly (only for `DobbyInstrument`, which the interface doesn't offer) isn't

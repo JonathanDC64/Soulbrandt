@@ -53,6 +53,8 @@ struct Result {
                                     // with an error, those found before it)
     std::vector<std::pair<std::size_t, std::string>> leftOut;   // entries a mod adds to a param archive that the
                                     // merged one leaves out, as their IDs are another entry's: the mod, the entry
+    std::vector<std::pair<std::size_t, std::string>> twice;   // entries a mod's archive has twice (by name): the
+                                    // mod, the entry. The first one is merged.
     std::string error;              // why nothing was merged ("" when out is the merged file)
     std::size_t whole = std::size_t(-1);   // not merged but this mod's file taken whole (out is it): the others'
     std::string why;                       // are the disc's, or merging it isn't safe (why says which)
@@ -63,6 +65,11 @@ struct Result {
 // changes the file gives it whole. A mod whose file is the disc's doesn't count. In a param archive, entries are
 // found by name, and a mod's entry under another name with the ID of one of the disc's it lacks is that one, renamed.
 bool merge(const Bytes& disc, const std::vector<Bytes>& mods, const Layouts& layouts, Result& r);
+
+// The disc's own spelling of a path below USRDIR ('/', a mod's spelling, any case), or "" when the disc has no such
+// file. listed: the disc's folders read so far (one for a whole start, so each is listed once).
+using Listed = std::map<std::string, std::map<std::string, std::string>>;
+std::string disc_spelling(const std::filesystem::path& usr, const std::string& rel, Listed& listed);
 
 // The pairs of mods whose values clashed at the last start (from folder()\clashes.txt): the mod that lost some,
 // the one that kept them, how many. For the Mods window's "replaced by" note.

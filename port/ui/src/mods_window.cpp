@@ -24,8 +24,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdio>
 #include <filesystem>
 #include <memory>
+#include <set>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -35,6 +37,30 @@ namespace {
 
 Rml::String quoted(const std::string& name) {
     return "\"" + escape(name) + "\"";
+}
+
+// A turned off mod that gives a map to a world only mods give (Mod::worlds): what happens to a character saved there,
+// "" when nothing is to be said. The game starts such a character in the Nexus while the mod is off.
+std::string world_off_note(const mods::Mod& m) {
+    if (m.worlds.empty()) return "";
+    const int now = mods_limits::current_world();
+    if (now >= 0 && std::find(m.worlds.begin(), m.worlds.end(), now) == m.worlds.end())
+        return "";   // (in play elsewhere)
+    std::string names;
+    for (int w : m.worlds) {
+        if (!names.empty()) names += ", ";
+        names += "m" + std::string(w < 10 ? "0" : "") + std::to_string(w);
+    }
+    std::string text;
+    if (now >= 0) {
+        text = "The character in play is in this mod's area (" + names + "). With the mod off, it starts in the Nexus.";
+    } else {
+        text = "A character saved in this mod's area (" + names + ") starts in the Nexus while the mod is off.";
+    }
+    static std::set<std::string> told;   // (once for each mod, not each frame)
+    if (told.insert(m.name + "\n" + text).second)
+        std::fprintf(stderr, "[mods] warning: %s: %s\n", m.name.c_str(), text.c_str());
+    return text;
 }
 
 }  // namespace
@@ -139,6 +165,10 @@ private:
                 rml += "<mod-line class=\"warn\"><icon class=\"warning\"/>" + escape(note) + "</mod-line>";
             if (const std::string warn = mods::warning_note(m); !warn.empty())   // (it can still be turned on)
                 rml += "<mod-line class=\"warn\"><icon class=\"warning\"/>" + escape(warn) + "</mod-line>";
+            if (!on && pending) {   // (it was on at the start of this session)
+                if (const std::string note = world_off_note(m); !note.empty())
+                    rml += "<mod-line class=\"warn\"><icon class=\"warning\"/>" + escape(note) + "</mod-line>";
+            }
             if (const std::string by = mState->covered_by(mIndex); !by.empty()) {
                 rml += "<mod-line class=\"note\">Some of its changes are replaced by " + quoted(by) +
                        ", which is higher in the list. Move this mod up to use its own.</mod-line>";

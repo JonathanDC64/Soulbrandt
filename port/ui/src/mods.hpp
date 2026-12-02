@@ -54,6 +54,9 @@ struct Mod {
     std::size_t unusedFiles = 0;        // files below root that the game never opens (game_opens): they change nothing
     std::vector<std::string> unused;    // the first few of them (below root, '/'): "backup/facegen/facegen.fgbnd"
     std::vector<std::string> areas;     // the game's folders it has files in ("menu", "param"), A to Z
+    std::vector<int> worlds;            // the worlds it gives that only mods give: 7 (the disc's can't load), by its
+                                        // map/MapStudio/m07_00_00_00.msb, and 9 to 99 (new), by their load list
+                                        // map/mWW_00_00_00/mWW_00_00_00.arealoadlist; lowest first
     std::vector<std::string> gameplay;  // the first few of its files that make it a gameplay mod (below root, '/')
     std::vector<std::string> locked;    // the first few of its files that are locked as on the PS3 (NPD), unusable
     std::uint64_t largestLoad = 0;      // the most room one of its files takes in the game's file loader, which
@@ -172,10 +175,8 @@ bool music_file(const std::string& rel, std::string* bank = nullptr, unsigned* e
 bool movie_file(const std::string& rel, std::string* original = nullptr);
 
 // Whether the runtime finds a mod's movie in an open format (rel: below the mod's root, its own case, '/'). It looks
-// for the game's movie's name with ".webm" through the mods' folders: on Linux, in that case exactly ("movie/
-// DS_TITLE.webm" or "movie/ds_title.WEBM" isn't found for "movie/ds_title.pam"), and the Mods window counts such a
-// file among those the game never opens. True on Windows and macOS (any case), for any other file, and when the
-// game's files aren't known.
+// for the game's movie's name with ".webm" through the mods' folders, and finds a mod's file whatever its case on
+// every system (on Linux too, since the 12-01 review's D5), so: always. Kept for the callers that ask.
 bool movie_found(const std::string& rel);
 // The Mods window's note on a mod's files that the game never opens (Mod::unused); "" when it has none.
 std::string unused_note(const Mod& mod);

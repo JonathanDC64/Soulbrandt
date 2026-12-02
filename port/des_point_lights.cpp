@@ -311,6 +311,12 @@ extern "C" int des_point_lights_extra(void)
     return n;
 }
 
+/* des_limits.cpp (the Mods screens' meter): how many lights there can be, the game's 512 or 1024 with mods. */
+extern "C" int des_point_lights_limit(void)
+{
+    return on() ? kPool + kMore : kPool;
+}
+
 /* For des_limits' report line: the most lights past the game's pool at once this run (0: none). */
 extern "C" int des_point_lights_most(void)
 {
