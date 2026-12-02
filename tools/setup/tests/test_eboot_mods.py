@@ -588,7 +588,7 @@ class ModFilesTest(unittest.TestCase):
         self.assertEqual(self.found("dl/mod.xdelta"), ["dl/mod.xdelta"])
         self.assertEqual(self.found("PS3_GAME/USRDIR/EBOOT.BIN"), ["PS3_GAME/USRDIR/EBOOT.BIN"])
         self.assertEqual(self.found("a/b/c/d/usrdir/eboot.bin"), ["a/b/c/d/usrdir/eboot.bin"])
-        self.assertEqual(self.found("a/b/c/d/e/f/USRDIR/EBOOT.BIN"), [])     # (more than five folders above it)
+        self.assertEqual(self.found("a/b/c/d/e/USRDIR/EBOOT.BIN"), [])       # (more than four folders above it: find_root's limit)
         self.assertEqual(self.found("a/b/EBOOT.BIN"), [])                    # (two down, not in a USRDIR)
         self.assertEqual(self.found("Original/PS3_GAME/USRDIR/EBOOT.BIN"), [])  # (a backup copy)
         self.assertEqual(self.found("PS3_GAME/USRDIR/sub/EBOOT.BIN"), [])    # (a USRDIR's own folders)

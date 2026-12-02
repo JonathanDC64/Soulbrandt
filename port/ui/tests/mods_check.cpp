@@ -411,10 +411,15 @@ int main(int argc, char** argv) {
         write(t / "A" / "dl" / "mod.xdelta", "made-up difference");
         write(t / "A" / "menu" / "m.tpf");
         const std::string sum = ui::sha256_file(t / "A" / "dl" / "mod.xdelta").substr(0, 16);
+        int writes = 0;
         const auto current = [&](const std::string& stamp) {
             write(t / "A" / kEbootPatch, "# made-from: " + stamp + NL + "Version: 1.2" + NL + "PPU-x:" + NL +
                                              "  \"A: data\":" + NL + "    Patch:" + NL +
                                              "      - [ be32, 0x00010000, 0x60000000 ]" + NL);
+            // (each line is the same size: a time of its own, so the kept read of the last one is not used again
+            // within one tick of the file system's clock)
+            fs::last_write_time(t / "A" / kEbootPatch,
+                                fs::last_write_time(t / "A" / kEbootPatch) + std::chrono::seconds(++writes));
             const Mod m = read(t / "A");
             return m.usable() && m.patches.size() == 1;
         };

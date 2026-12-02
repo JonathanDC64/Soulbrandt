@@ -487,8 +487,8 @@ game the first time, only the main processor's part:
   to. A set it removes is built again if the mods that need it are turned on later.
 - **How long:** about as long as the main processor's part of the first setup (a few minutes on a fast PC). The
   setup window shows the estimate for this PC, from its first setup's times.
-- **Room for the build:** about 1 GB free on the data folder's drive. With less, setup stops before it starts and
-  says how much it has: "The build needs about 1 GB free on C:; it has 700 MB. Free some space, then try again."
+- **Room for the build:** about 1.5 GB free on the data folder's drive. With less, setup stops before it starts and
+  says how much it has: "The build needs about 1.5 GB free on C:; it has 700 MB. Free some space, then try again."
 - **The Mods window** calls such a mod "Changes the program", once a start has found its code patches. It counts as
   a gameplay mod (section 3): online play is off while it's on. Seamless co-op works, but every player in the party
   needs the same code patches: the co-op mods warning lists them as `program changes <id>`, where `<id>` is a hash

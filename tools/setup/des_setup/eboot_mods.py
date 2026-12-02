@@ -742,7 +742,7 @@ BACKUP_WORDS = ("original", "backup", "vanilla", "uninstall", "unmodded")
 
 def mod_files(folder: Path) -> list:
     """The files of a mod folder this reads, as the launcher's find_program (port/ui/src/mods.cpp) finds them: at its
-    top, one folder down (a download's own folder), or in a folder named USRDIR (any case) with up to five folders
+    top, one folder down (a download's own folder), or in a folder named USRDIR (any case) with up to four folders
     above it (the disc's PS3_GAME/USRDIR/EBOOT.BIN), none of those folders a backup copy (a name that starts with
     one of BACKUP_WORDS). A USRDIR's own folders aren't looked in."""
     found = []
@@ -760,7 +760,7 @@ def mod_files(folder: Path) -> list:
                     if e.is_symlink() or getattr(e, "is_junction", lambda: False)():
                         continue
                     name = e.name.lower()
-                    if in_usrdir or depth >= 6 or (depth >= 5 and name != "usrdir"):
+                    if in_usrdir or depth >= 5 or (depth >= 4 and name != "usrdir"):
                         continue
                     look(e, depth + 1, path + (e.name,))
                 elif e.is_file() and is_candidate(e.name):
@@ -772,7 +772,7 @@ def mod_files(folder: Path) -> list:
                 continue
 
     look(folder, 0, ())
-    return sorted(found, key=lambda f: str(f.relative_to(folder)).replace("\\", "/").encode("utf-8"))
+    return sorted(found, key=lambda f: str(f.relative_to(folder)).replace("\\", "/").encode("utf-8", "surrogatepass"))
 
 
 def run(targets, data: Path, src: Path, game=None, mods_dir=None, log=print, emit=None, rpcs3_path=None,
@@ -826,7 +826,7 @@ def run(targets, data: Path, src: Path, game=None, mods_dir=None, log=print, emi
         elif t.is_dir():
             found = mod_files(t)
             # (one changed program per mod: the first by its path, as the host's note_program picks it)
-            found.sort(key=lambda p: str(p.relative_to(t)).replace("\\", "/").encode("utf-8"))
+            found.sort(key=lambda p: str(p.relative_to(t)).replace("\\", "/").encode("utf-8", "surrogatepass"))
             for extra in found[1:]:
                 log(f"[eboot-mods] {t.name}: {extra.relative_to(t)} left out: only one changed program per mod is read")
             files += [(f, t) for f in found[:1]]

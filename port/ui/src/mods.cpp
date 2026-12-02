@@ -497,8 +497,9 @@ bool unused_file(const std::string& low) {
 // The mod's changed program (program_file; docs/184 stage 5d): the first by its path below the mod's folder ('/', by
 // bytes) of these, which *rel gets. Empty when it has none. Only one program a mod is read.
 //   at the top of the folder, or one folder down (a download's own folder);
-//   in a folder named USRDIR (any case) with up to five folders above it ("PS3_GAME/USRDIR/EBOOT.BIN", the disc's
-//   layout), none of them a backup copy of the game's files (backup_folder, as find_root passes them over).
+//   in a folder named USRDIR (any case) with up to four folders above it, as deep as find_root looks for one
+//   ("PS3_GAME/USRDIR/EBOOT.BIN", the disc's layout), none of them a backup copy of the game's files (backup_folder,
+//   as find_root passes them over).
 // tools/setup/des_setup/eboot_mods.py picks by the same rule.
 fs::path find_program(const Mod& m, std::string* rel) {
     std::error_code ec;
@@ -511,7 +512,7 @@ fs::path find_program(const Mod& m, std::string* rel) {
         const bool inUsrdir = folders > 0 && lower(utf8(it->path().parent_path().filename())) == "usrdir";
         if (it->is_directory(e2)) {
             // (a USRDIR's own folders are the game's files; one that is deeper than a USRDIR can be is not looked in)
-            if (inUsrdir || folders >= 6 || (folders >= 5 && lower(utf8(it->path().filename())) != "usrdir"))
+            if (inUsrdir || folders >= 5 || (folders >= 4 && lower(utf8(it->path().filename())) != "usrdir"))
                 it.disable_recursion_pending();
             continue;
         }
@@ -633,6 +634,21 @@ bool made_from_this(const std::string& stamp, const fs::path& file) {
         if (!sites.empty() && rest[1] != sites) return false;
     }
     return true;
+}
+
+// What made_from_this compares a made-from line with besides the mod's own file: the game's program's sum and the
+// sites in eboot_base.txt (set_program_base). A kept read is used again only while this is the same, so a program
+// changed under the mods (an update added, another disc) offers Fix it again.
+std::string program_base_key() {
+    fs::path elf, baseTxt;
+    {
+        std::lock_guard<std::mutex> lock(sBaseLock);
+        elf = sBaseElf;
+        baseTxt = sBaseTxt;
+    }
+    std::error_code ec;
+    const std::string base = !elf.empty() && fs::is_regular_file(elf, ec) ? sum16(elf) : std::string();
+    return base + " " + (baseTxt.empty() ? std::string() : base_sites(baseTxt));
 }
 
 // Whether the mod's kEbootPatch is for the program it has now. One that isn't (the program was deleted or changed
@@ -1098,6 +1114,7 @@ std::uint64_t folder_stamp(const fs::path& dir) {
 struct KeptRead {
     std::uint64_t stamp = 0;
     std::string gameRoot;   // (PS3_VFS_ROOT then: which of its files the game opens depends on the game's files)
+    std::string base;       // (program_base_key then: whether a made-from line is current depends on the program)
     Mod mod;
 };
 std::mutex sReadsLock;
@@ -1120,10 +1137,11 @@ Mod read(const fs::path& modFolder) {
     const char* root = std::getenv("PS3_VFS_ROOT");
     const std::string game = root ? root : "";
     const std::uint64_t stamp = folder_stamp(modFolder);
+    const std::string base = program_base_key();
     {
         std::lock_guard<std::mutex> lock(sReadsLock);
         if (const auto it = sReads.find(key); it != sReads.end() && it->second.stamp == stamp &&
-                                              it->second.gameRoot == game) {
+                                              it->second.gameRoot == game && it->second.base == base) {
             Mod m = it->second.mod;
             refresh_program(m);
             return m;
@@ -1131,7 +1149,7 @@ Mod read(const fs::path& modFolder) {
     }
     Mod m = read_folder(modFolder);
     std::lock_guard<std::mutex> lock(sReadsLock);
-    sReads[key] = KeptRead{stamp, game, m};
+    sReads[key] = KeptRead{stamp, game, base, m};
     return m;
 }
 
