@@ -225,6 +225,7 @@ void run(int every, bool quiet)
         s_wake.wait_for(lk, std::chrono::milliseconds(quiet ? 5 : 1));
     }
     if (quiet) s_polling = false;
+    lk.unlock();   /* (before the count: at 0 the exit may go on and take the lock and its wake with it) */
     s_threads--;
 }
 

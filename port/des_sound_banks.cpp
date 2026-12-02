@@ -252,6 +252,7 @@ void release_all(ppu_context* ctx)
         s_owner = 0;
         s_filled = false;
     }
+    s_loaded.notify_all();   /* (a wait for a slot that is gone ends now) */
     int n = 0;
     for (const Slot& s : was)
         if (s.id >= 0) {
@@ -300,12 +301,19 @@ extern "C" bool des_sound_banks_full(ppu_context* ctx)
     const uint32_t obj = uint32_t(ctx->gpr[11]);
     int e = -1;
     {
-        std::lock_guard<std::mutex> lock(s_mtx);
+        std::unique_lock<std::mutex> lock(s_mtx);
         if (s_owner && s_owner != obj) {   /* (a new object with no teardown seen: the old slots are gone with it) */
             std::fprintf(stderr, "[sound] the sound module's object changed: the slots past 16 start empty\n");
             for (Slot& s : s_x) s = Slot{};
+            s_loaded.notify_all();
         }
         s_owner = obj;
+        /* Another thread took a slot for this ID since the entry test (both passed it before either took one): use
+         * its slot once its load ends, as the entry test would have. */
+        if (const int had = find_loaded(lock, id); had >= 0) {
+            s_x[had].count++;
+            return true;
+        }
         for (int k = 0; k < kExtra; k++)
             if (s_x[k].id < 0) {
                 e = k;
@@ -324,10 +332,12 @@ extern "C" bool des_sound_banks_full(ppu_context* ctx)
     const bool done = bank(ctx, id, kFirstSet + e, &there);
     {
         std::lock_guard<std::mutex> lock(s_mtx);
-        if (!done)
-            s_x[e] = Slot{};
-        else
-            s_x[e].loading = false;
+        if (s_x[e].id == id && s_x[e].loading) {   /* (still the slot this load took: not emptied by a teardown since) */
+            if (!done)
+                s_x[e] = Slot{};
+            else
+                s_x[e].loading = false;
+        }
     }
     s_loaded.notify_all();
     if (!done) return false;

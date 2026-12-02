@@ -1,8 +1,9 @@
 /* Native plugins (docs/184 stage 5e, docs/143 section 8; the interface: port/plugin/des_plugin.h).
  *
  * DES_PLUGINS lists the plugin files ('|' between them). mods.cpp sets it from the mod profile's [[natives]], with
- * only the files the player allowed (plugins_allowed.txt); a test can set it itself. des_plugins_init runs from
- * ps3_title_options_init: the game's module is loaded and the disc known, and none of the game's code has run yet,
+ * only the plugins the player allowed (plugins_allowed.txt: each plugin's set, it and the libraries in its folder),
+ * and each set is read again right before its plugin loads (des_ui_plugin_check); a test can set it itself.
+ * des_plugins_init runs from ps3_title_options_init: the game's module is loaded and the disc known, and none of the game's code has run yet,
  * so the plugins hook before anything calls what they hook. Each plugin's des_plugin_init gets the table below.
  *
  * Hooks are Dobby's (inline hooks: the target's first instructions become a jump, and a trampoline keeps the
@@ -176,7 +177,7 @@ bool load(const std::string& listed, std::string* why)
      * error 87). */
     std::error_code ec;
     const std::filesystem::path whole = std::filesystem::absolute(std::filesystem::u8path(listed), ec);
-    const auto u8 = whole.u8string();
+    const auto u8 = std::filesystem::path(whole).make_preferred().u8string();
     const std::string path = ec ? listed : std::string(u8.begin(), u8.end());
 #ifdef _WIN32
     const int wn = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);

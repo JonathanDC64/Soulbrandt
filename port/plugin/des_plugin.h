@@ -28,9 +28,10 @@
  * - Hook in des_plugin_init (or before the game's code can run the function), not later from another thread.
  * - The PS3's memory is big-endian: `guest` gives a pointer to its bytes; swap them yourself.
  * - Native code runs with the player's rights, like any program. The game loads a plugin only after the player has
- *   allowed it: the plugin and every library (.dll, .so) in its folder and the folders below, all read and checked
- *   again before loading, so a library the plugin loads from beside it is allowed with it. A changed or added
- *   library there means asking the player again (section 8 of docs/143).
+ *   allowed it: the plugin and every library (.dll on Windows; .so, .so.N or .dylib elsewhere) in its folder and
+ *   the folders below, all read and checked again before loading, so a library the plugin loads from beside it is
+ *   allowed with it. A changed or added library there means asking the player again (section 8 of docs/143). Two
+ *   plugins in one folder are each in the other's set: updating one asks again for both.
  *
  * The table only grows: a field is never moved or changed, `version` goes up when one is added, and `size` is the
  * table's size, so a plugin built against an older header works with a newer game. */
