@@ -41,7 +41,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Tools
-        run: python -m pip install --disable-pip-version-check -r website/requirements.txt
+        run: python -m pip install --disable-pip-version-check -r website/requirements.txt -c website/constraints.txt
       - name: The name and the address
         run: |
           {

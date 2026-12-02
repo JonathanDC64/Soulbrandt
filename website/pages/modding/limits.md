@@ -54,6 +54,7 @@ Nexus.
 | Character sound banks only for IDs 1 to 9999 | the character has no sound effects |
 | A heap full | the game may stop, or the loading screen may never end |
 | A file bigger than the file loader | the loading screen may never end |
+| A load list line (`.arealoadlist`) longer than 63 characters | the game's check for its buffer fails ("Expected buffer size too large") when it loads the area. The Mods screen warns about such a line: see [What the Mods screen checks](making-mods.md#what-the-mods-screen-checks) |
 
 A **kind of character** is one model: its files, textures and animations. In the game, a 65th kind in an area isn't
 made, the game reports an error, and the area can stay on its loading screen. With mods on, this version adds 64
