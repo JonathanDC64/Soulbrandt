@@ -21,7 +21,6 @@ namespace {
 
 constexpr auto kToastDuration = std::chrono::seconds(10);   // (more to read than a co-op notice)
 constexpr int kLoaderHeap = 4, kHeapFull = 5;               // des_ui.h's kinds
-constexpr unsigned kLights = 512;                           // the game's point lights
 
 std::mutex sMtx;
 std::vector<Reached> sReached;
@@ -104,11 +103,13 @@ std::vector<Meter> meter() {
         std::snprintf(v, sizeof v, "%.0f%%", share * 100.0);
         out.push_back({heap_name(rows[i].name), share, v});
     }
-    unsigned now = 0, most = 0;
-    des_limits_lights(&now, &most);
-    char v[32];
-    std::snprintf(v, sizeof v, "%u of %u", most, kLights);
-    out.push_back({"Point lights", static_cast<double>(most) / kLights, v});
+    unsigned now = 0, most = 0, limit = 0;
+    des_limits_lights(&now, &most, &limit);   // (the limit from the game side: 512, or 1024 with mods)
+    if (limit) {
+        char v[32];
+        std::snprintf(v, sizeof v, "%u of %u", most, limit);
+        out.push_back({"Point lights", static_cast<double>(most) / limit, v});
+    }
     std::stable_sort(out.begin(), out.end(), [](const Meter& a, const Meter& b) { return a.share > b.share; });
     return out;
 }
