@@ -106,14 +106,26 @@ bool read_file(const fs::path& p, Bytes& out) {
 bool write_file(const fs::path& p, const Bytes& data) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
-    const fs::path tmp = p.string() + ".part";
+    fs::path tmp = p;
+    tmp += ".part";
+    // (Renamed into place only when every byte got there: a full disk or a failed write leaves the old file, or none.)
+    bool good;
     {
         std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f || !f.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()))) return false;
+        f.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+        f.flush();
+        f.close();
+        good = !f.fail();
+    }
+    if (!good) {
+        fs::remove(tmp, ec);
+        return false;
     }
     fs::rename(tmp, p, ec);
-    if (ec) fs::remove(tmp, ec);
-    return !ec;
+    if (!ec) return true;
+    std::error_code gone;   // (not ec: a .part removed would clear the rename's error)
+    fs::remove(tmp, gone);
+    return false;
 }
 
 std::string lower(std::string s) {
@@ -131,39 +143,67 @@ bool ends_with(const std::string& s, const char* tail) {
 // at 0x44 with the data's offset from it. DFLT: one zlib stream. EDGE: a table ("EgdT" at 0x4C) of 64 KB chunks,
 // each raw deflate or stored.
 
+// The readers below take mods' files, which anyone can make (the same checks as mods_merge.cpp's): past the bounds
+// checks, what a file's parts add up to (an archive's entries, a TPF's textures, an EDGE file's chunks) is held to
+// kMost times its size, and a name is read up to kName bytes.
+constexpr std::size_t kMost = 2, kName = 0x400;
+
+std::string cstr(const Bytes& b, std::size_t at, std::size_t max) {
+    std::string s;
+    for (std::size_t i = at; i < b.size() && i < at + max && b[i]; i++) s.push_back(char(b[i]));
+    return s;
+}
+
 bool undcx(const Bytes& b, Bytes& out) {
     if (b.size() < 0x50 || std::memcmp(b.data(), "DCX\0", 4) != 0 || std::memcmp(&b[0x44], "DCA\0", 4) != 0)
         return false;
     const std::uint32_t usize = be32(b, 0x1C), csize = be32(b, 0x20);
     const std::size_t data = 0x44 + std::size_t(be32(b, 0x48));
     if (usize > (1u << 30) || data > b.size()) return false;
-    out.assign(usize, 0);
+    // (deflate packs at most 1032 to 1: a larger size is made up, not memory to set aside)
+    if (usize > std::uint64_t(b.size() - data) * 1032 + 0x10000) return false;
     if (std::memcmp(&b[0x28], "DFLT", 4) == 0) {
-        if (csize > b.size() - data) return false;
+        if (csize > b.size() - data || usize > std::uint64_t(csize) * 1032 + 0x10000) return false;
+        out.assign(usize, 0);
         const int got = stbi_zlib_decode_buffer(reinterpret_cast<char*>(out.data()), int(usize),
                                                 reinterpret_cast<const char*>(&b[data]), int(csize));
         return got == int(usize);
     }
     if (std::memcmp(&b[0x28], "EDGE", 4) != 0 || std::memcmp(&b[0x4C], "EgdT", 4) != 0 || b.size() < 0x6C)
         return false;
-    const std::uint32_t hsize = be32(b, 0x54), esize = be32(b, 0x58), n = be32(b, 0x68);
-    std::size_t at = 0;
-    for (std::uint32_t i = 0; i < n; i++) {
+    // (Each chunk into a buffer of its own: mods' packers often fill the last chunk out to the full 64 KB, past the
+    // file's size, and the game takes that.)
+    // (A chunk's entry is 16 bytes: a smaller size would read the same one again and again.)
+    const std::uint32_t hsize = be32(b, 0x54), esize = be32(b, 0x58), chunk = be32(b, 0x5C), n = be32(b, 0x68);
+    if (chunk == 0 || chunk > (1u << 24) || esize < 16) return false;
+    // (The table first: all of it in the file, and what its chunks can hold (n of them, deflate's 1032 to 1) no less
+    // than the unpacked size, so a made-up size sets no memory aside.)
+    if (0x4C + std::uint64_t(hsize) + std::uint64_t(n) * esize > b.size()) return false;
+    std::uint64_t held = 0;
+    for (std::uint32_t i = 0; i < n; i++) held += be32(b, 0x4C + std::size_t(hsize) + std::size_t(i) * esize + 8);
+    if (usize > std::uint64_t(n) * chunk || usize > held * 1032 + 0x10000) return false;
+    out.assign(usize, 0);
+    Bytes one(chunk);
+    std::size_t at = 0, total = 0;
+    for (std::uint32_t i = 0; i < n && at < usize; i++) {
         const std::size_t e = 0x4C + std::size_t(hsize) + std::size_t(i) * esize;
         if (e + 16 > b.size()) return false;
         const std::size_t off = data + be32(b, e + 4), sz = be32(b, e + 8);
         const bool packed = be32(b, e + 12) != 0;
-        if (off + sz > b.size() || at > usize) return false;
+        total += sz;
+        if (off + sz > b.size() || total > kMost * b.size()) return false;
+        std::size_t got = sz;
+        const std::uint8_t* from = &b[off];
         if (packed) {
-            const int got = stbi_zlib_decode_noheader_buffer(reinterpret_cast<char*>(&out[at]), int(usize - at),
-                                                             reinterpret_cast<const char*>(&b[off]), int(sz));
-            if (got < 0) return false;
-            at += std::size_t(got);
-        } else {
-            if (sz > usize - at) return false;
-            std::memcpy(&out[at], &b[off], sz);
-            at += sz;
+            const int n2 = stbi_zlib_decode_noheader_buffer(reinterpret_cast<char*>(one.data()), int(chunk),
+                                                            reinterpret_cast<const char*>(&b[off]), int(sz));
+            if (n2 < 0) return false;
+            got = std::size_t(n2);
+            from = one.data();
         }
+        got = std::min(got, usize - at);
+        std::memcpy(&out[at], from, got);
+        at += got;
     }
     return at == usize;
 }
@@ -202,6 +242,7 @@ bool bnd_read(const Bytes& b, Bytes& head, std::vector<BndFile>& files) {
     if (n > 100000 || 0x20 + std::size_t(n) * 0x18 > b.size()) return false;
     head.assign(b.begin(), b.begin() + 0x10);
     files.clear();
+    std::size_t total = 0;
     for (std::uint32_t i = 0; i < n; i++) {
         const std::size_t e = 0x20 + std::size_t(i) * 0x18;
         BndFile f;
@@ -209,8 +250,9 @@ bool bnd_read(const Bytes& b, Bytes& head, std::vector<BndFile>& files) {
         const std::size_t size = be32(b, e + 4), off = be32(b, e + 8), noff = be32(b, e + 16);
         f.id = be32(b, e + 12);
         if (off + size > b.size() || noff >= b.size()) return false;
-        const auto end = std::find(b.begin() + noff, b.end(), std::uint8_t(0));
-        f.name.assign(b.begin() + noff, end);
+        f.name = cstr(b, noff, kName);
+        total += size + f.name.size();
+        if (total > kMost * b.size()) return false;
         f.data.assign(b.begin() + off, b.begin() + off + size);
         files.push_back(std::move(f));
     }
@@ -265,6 +307,7 @@ bool tpf_read(const Bytes& t, std::uint32_t& flags, std::vector<Texture>& out) {
     if (n > 100000 || 0x10 + std::size_t(n) * 0x20 > t.size()) return false;
     flags = be32(t, 0xC);
     out.clear();
+    std::size_t total = 0;
     for (std::uint32_t i = 0; i < n; i++) {
         const std::size_t e = 0x10 + std::size_t(i) * 0x20;
         Texture x;
@@ -279,8 +322,9 @@ bool tpf_read(const Bytes& t, std::uint32_t& flags, std::vector<Texture>& out) {
         x.u2 = be32(t, e + 20);
         x.u3 = be32(t, e + 28);
         if (off + size > t.size() || noff >= t.size()) return false;
-        const auto end = std::find(t.begin() + noff, t.end(), std::uint8_t(0));
-        x.name.assign(t.begin() + noff, end);
+        x.name = cstr(t, noff, kName);
+        total += size + x.name.size();
+        if (total > kMost * t.size()) return false;
         x.data.assign(t.begin() + off, t.begin() + off + size);
         out.push_back(std::move(x));
     }
@@ -550,7 +594,9 @@ std::string stamp(const fs::path& p) {
     return std::to_string(size) + " " + std::to_string(static_cast<long long>(t.time_since_epoch().count()));
 }
 
-// list.txt: per mod file read, "<file>\t<its stamp>\t<the disc file's stamp>\t<derived file, or ->\t<store names>"
+// list.txt: kListVersion on the first line (a new one when what a file comes to changes, so each file is read again),
+// then per mod file read, "<file>\t<its stamp>\t<the disc file's stamp>\t<derived file, or ->\t<store names>"
+constexpr const char* kListVersion = "split 2";
 struct Line {
     std::string modStamp, discStamp, derived;
     std::vector<std::string> store;
@@ -571,6 +617,7 @@ std::map<std::string, Line> read_list(const fs::path& p) {
     std::map<std::string, Line> out;
     std::ifstream f(p, std::ios::binary);
     std::string s;
+    if (!std::getline(f, s) || s != kListVersion) return out;
     while (std::getline(f, s)) {
         const auto parts = split_on(s, '\t');
         if (parts.size() < 5) continue;
@@ -582,7 +629,7 @@ std::map<std::string, Line> read_list(const fs::path& p) {
 }
 
 void write_list(const fs::path& p, const std::map<std::string, Line>& list) {
-    std::string s;
+    std::string s = std::string(kListVersion) + "\n";
     for (const auto& [file, l] : list) {
         s += file + "\t" + l.modStamp + "\t" + l.discStamp + "\t" + l.derived + "\t";
         for (std::size_t i = 0; i < l.store.size(); i++) s += (i ? " " : "") + l.store[i];
@@ -670,13 +717,18 @@ void run(const fs::path& merged) {
     std::size_t read = 0, textures = 0, derivedFiles = 0, failed = 0;
     std::uint64_t saved = 0;
     std::error_code ec;
+    ui::mods_merge::Listed listed;   // (disc_spelling's)
     // One file of a mod's folder, or of the merged files' (root): its rel path below root is its place below USRDIR.
     auto one_file = [&](const fs::path& root, const fs::path& path) {
         const std::string rel = utf8(fs::relative(path, root, ec));
         const std::string low = lower(rel);
         if (!seen.insert(low).second || !holds_textures(low)) return;
-        const fs::path disc = usr / from_utf8(rel);
-        if (!fs::is_regular_file(disc, ec)) return;   // (a new file: no disc size to compare with)
+        // (By the disc's spelling, which may differ in case from the mod's: Linux tells them apart. The derived file
+        // is named so too, as the merged files are.)
+        const std::string discRel = ui::mods_merge::disc_spelling(usr, rel, listed);
+        if (discRel.empty()) return;   // (a new file: no disc size to compare with)
+        const fs::path disc = usr / from_utf8(discRel);
+        if (!fs::is_regular_file(disc, ec)) return;
         const std::string key = utf8(path);
         Line l{stamp(path), stamp(disc), "-", {}};
         const auto old = before.find(key);
@@ -692,13 +744,21 @@ void run(const fs::path& merged) {
             read++;
             Made made;
             Bytes out;
-            const int r = split_one(path, disc, store, out, made);
-            if (r < 0 || made.failed || (r > 0 && !write_file(files / from_utf8(rel), out))) {
+            int r;
+            // (A made-up file can still ask for more memory than there is: then it is left whole, the others split.)
+            try {
+                r = split_one(path, disc, store, out, made);
+            } catch (const std::exception& e) {
+                std::fprintf(stderr, "[mods] textures: %s can't be read (%s): the game gets it whole\n",
+                             utf8(path).c_str(), e.what());
+                r = -1;
+            }
+            if (r < 0 || made.failed || (r > 0 && !write_file(files / from_utf8(discRel), out))) {
                 failed++;   // (no line: the next start reads it again; this one gives the mod's file whole)
                 return;
             }
             if (r > 0) {
-                l.derived = rel;
+                l.derived = discRel;
                 l.store = made.store;
                 saved += made.saved;
             }
@@ -709,10 +769,15 @@ void run(const fs::path& merged) {
         }
         now[key] = std::move(l);
     };
+    // (Byte-wise by path: of two files whose paths differ only in case (Linux keeps both), the same one is split on
+    // every system, the one the merge takes.)
     auto each_file = [&](const fs::path& root) {
+        std::vector<std::pair<std::string, fs::path>> found;
         for (auto it = fs::recursive_directory_iterator(root, ec); !ec && it != fs::recursive_directory_iterator();
              it.increment(ec))
-            if (it->is_regular_file(ec)) one_file(root, it->path());
+            if (it->is_regular_file(ec)) found.emplace_back(utf8(fs::relative(it->path(), root, ec)), it->path());
+        std::sort(found.begin(), found.end());
+        for (const auto& [rel, path] : found) one_file(root, path);
     };
     // The merged files first (mods_merge.cpp, docs/184 stage 7): the game gets those ahead of the mods' own copies,
     // so the mods' copies of the same files are left alone below, and a merged file's textures are split like a mod's.
@@ -779,7 +844,15 @@ extern "C" void des_ui_mods_split(void) {
     std::error_code ec;
     if (merged.empty() || first.empty() || !fs::equivalent(ui::mods_split::from_utf8(first), merged, ec) || ec)
         merged.clear();
-    ui::mods_split::run(merged);
+    // Nothing thrown gets past this C hook: PS3_VFS_MODS and RSX_TEXTURE_PACK are set last, so after a throw the game
+    // gets the mods' textures as they are.
+    try {
+        ui::mods_split::run(merged);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "[mods] textures: the mods' own, as they are (%s)\n", e.what());
+    } catch (...) {
+        std::fprintf(stderr, "[mods] textures: the mods' own, as they are (an error)\n");
+    }
 }
 
 // des_ui.h: for des_vram.cpp, once the renderer's route is known, when it draws no texture pack.

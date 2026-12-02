@@ -6,6 +6,9 @@
 // entry each cue plays, a bad .mosb, a mono entry (a voice line), and run() end to end with cues. run() end to end: its own folder per process, a given folder that holds other files
 // left alone, another game's banks kept while it runs and removed when it doesn't, nothing else removed. A movie's
 // name in a case the runtime won't find, on Linux.
+// Hostile files (made-up bytes): a FLAC or Ogg whose header claims more samples than the file can hold, a bank cut
+// short or whose entries overlap, cue names that run long or are shared, a bank that can't be written (no .part left),
+// and two files for one entry in one mod (the first by name is used).
 //
 // Runs in a made-up folder under the system's temporary folder, removed at the end. Prints one line a case and
 // "mods_sound_check: N passed, M failed"; exit 1 on a failure. The same on every platform (CI runs it on Windows and
@@ -213,6 +216,27 @@ Bytes flac(std::uint32_t rate, std::uint64_t samples) {
     for (int i = 0; i < 8; i++) si[10 + i] = std::uint8_t(v >> (56 - 8 * i));
     f.insert(f.end(), si.begin(), si.end());
     return f;
+}
+
+// An Ogg Vorbis of two pages and no audio: the identification header, and a last page with this granule
+void le64(Bytes& b, std::uint64_t v) {
+    le(b, std::uint32_t(v));
+    le(b, std::uint32_t(v >> 32));
+}
+Bytes ogg(std::uint32_t rate, std::uint64_t granule) {
+    Bytes o;
+    tag(o, "OggS");
+    o.push_back(0); o.push_back(2);   // (version, first page)
+    le64(o, 0); le(o, 1); le(o, 0); le(o, 0);
+    o.push_back(1); o.push_back(30);   // (one segment, 30 bytes)
+    o.insert(o.end(), {1, 'v', 'o', 'r', 'b', 'i', 's'});
+    le(o, 0); o.push_back(2); le(o, rate);
+    o.resize(o.size() + 14, 0);
+    tag(o, "OggS");
+    o.push_back(0); o.push_back(4);   // (last page)
+    le64(o, granule); le(o, 1); le(o, 1); le(o, 0);
+    o.push_back(0);
+    return o;
 }
 
 bool write(const fs::path& p, const Bytes& b) {
@@ -423,6 +447,112 @@ int main() {
         check(lines.size() == 1 && lines[0].compare(0, 7, "voice: ") != 0, "a stereo entry's line is not a voice's");
     }
 
+    // Files made up to be hostile (made-up bytes only): a header that claims more than the file holds
+    {
+        write(root / "mod/sound/b/huge.flac", flac(44100, (std::uint64_t(1) << 36) - 1));   // (hours in 42 bytes)
+        write(root / "mod/sound/b/small.flac", flac(44100, 44100 * 2));
+        write(root / "mod/sound/b/huge.ogg", ogg(48000, std::uint64_t(1) << 40));
+        write(root / "mod/sound/b/huge2.ogg", ogg(48000, std::uint64_t(1) << 62));
+        write(root / "mod/sound/b/good.ogg", ogg(48000, 96000));
+        write(root / "mod/sound/b/slow.flac", flac(0, 5000));
+        auto one = [&](const char* name, std::vector<std::string>& ls) {
+            const std::map<unsigned, std::pair<fs::path, std::string>> t = {
+                {1, {root / "mod/sound/b" / name, std::string("sound/b/") + name}}};
+            fs::remove(root / "out/h.mowb", ec);
+            return ui::mods_sound::make_bank(root / "disc/sound/b.mowb", t, root / "out/h.mowb", ls);
+        };
+        lines.clear();
+        check(one("huge.flac", lines) == 0 && lines.size() == 1 && lines[0].find("can hold") != std::string::npos &&
+                  !fs::exists(root / "out/h.mowb"),
+              "a FLAC that claims 68 billion samples in 42 bytes: refused, a line why, no bank");
+        lines.clear();
+        check(one("huge.ogg", lines) == 0 && lines.size() == 1 && lines[0].find("can hold") != std::string::npos,
+              "an Ogg whose last granule is 2^40: refused");
+        lines.clear();
+        check(one("huge2.ogg", lines) == 0 && lines.size() == 1 && lines[0].find("can hold") != std::string::npos,
+              "an Ogg whose last granule is 2^62: refused (no overflow in its length)");
+        lines.clear();
+        check(one("slow.flac", lines) == 0 && lines.size() == 1 && lines[0].find("rate") != std::string::npos,
+              "a FLAC with rate 0: refused");
+        lines.clear();
+        check(one("small.flac", lines) == 1 && one("good.ogg", lines) == 1 &&
+                  rle(chunk(entry(read(root / "out/h.mowb"), 1), "fact"), 0) == 96000,
+              "a FLAC and an Ogg that say what they can hold: still made (2 s at 48 kHz)");
+    }
+
+    // A truncated bank, and a bank whose entries overlap
+    {
+        const Bytes whole = bank({t1, t2});
+        write(root / "mod/sound/b/7.wav", wav(44100, 44100));
+        const std::map<unsigned, std::pair<fs::path, std::string>> t = {
+            {1, {root / "mod/sound/b/7.wav", "sound/b/7.wav"}}};
+        bool all = true;
+        for (std::size_t cut : {std::size_t(0), std::size_t(0x1F), std::size_t(0x40), whole.size() / 2, whole.size() - 1}) {
+            write(root / "disc/sound/cut.mowb", Bytes(whole.begin(), whole.begin() + std::ptrdiff_t(cut)));
+            lines.clear();
+            all = all && ui::mods_sound::make_bank(root / "disc/sound/cut.mowb", t, root / "out/cut.mowb", lines) == 0 &&
+                  !fs::exists(root / "out/cut.mowb") && lines.size() == 1;
+        }
+        check(all, "a bank cut short (at 0, 31, 64 bytes, half, one byte less): no bank, a line, no crash");
+        Bytes over = bank({t1, t2, t2});   // every entry says it is the whole body
+        const std::uint32_t hend = rbe(over, 0x14);
+        for (int i = 0; i < 4; i++) {
+            const std::size_t e = 0x20 + std::size_t(i) * 12;
+            for (int s = 0; s < 4; s++) {
+                over[e + 4 + s] = std::uint8_t((over.size() - hend) >> (24 - 8 * s));
+                over[e + 8 + s] = std::uint8_t(hend >> (24 - 8 * s));
+            }
+        }
+        write(root / "disc/sound/over.mowb", over);
+        lines.clear();
+        check(ui::mods_sound::make_bank(root / "disc/sound/over.mowb", t, root / "out/over.mowb", lines) == 0 &&
+                  !fs::exists(root / "out/over.mowb") && lines.size() == 1 &&
+                  lines[0].find("not a sound bank") != std::string::npos,
+              "a bank whose 4 entries are each the whole body (sizes add up to 4 times the file): refused");
+    }
+
+    // A .mosb whose names are made up: one that runs long, and cues that share one long name
+    {
+        std::map<std::string, unsigned> cues;
+        const Bytes longName = mosb({std::string(5000, 'a'), "v111400100"}, {0, 1});
+        check(ui::mods_sound::cue_entries(longName, cues) && cues.size() == 1 && cues.count("v111400100"),
+              "a cue name of 5000 bytes is not read (past 1 KB): the other cues are");
+        std::vector<std::string> names(20, "b");
+        names[0] = std::string(1000, 'a');
+        Bytes shared = mosb(names, std::vector<std::uint32_t>(20, 0));
+        const std::size_t t1At = 0x60 + 0x14 * 20;
+        for (int i = 1; i < 20; i++)
+            for (int s = 0; s < 4; s++) shared[t1At + 0x1C * std::size_t(i) + s] = 0;   // (all say the 1000-byte name)
+        cues["x"] = 1;
+        check(!ui::mods_sound::cue_entries(shared, cues) && cues.empty(),
+              "20 cues that all point at one 1000-byte name (20 times the file's size read): no map");
+        check(ui::mods_sound::cue_entries(mosb(names, std::vector<std::uint32_t>(20, 0)), cues) && cues.size() == 2,
+              "the same names each its own: read");
+    }
+
+    // A write that fails: the temporary file's name is a folder, so it can't be opened. No bank, a line, the folder
+    // (not ours) left as it was, and no other .part file left
+    {
+        const fs::path blocked = root / ("out/blocked.mowb." + std::to_string(getpid()) + ".part");
+        fs::create_directories(blocked);
+        write(blocked / "keep.txt", Bytes{'k'});
+        lines.clear();
+        const std::size_t wrote = ui::mods_sound::make_bank(root / "disc/sound/b.mowb", tracks, root / "out/blocked.mowb", lines);
+        for (const std::string& l : lines) std::printf("     (%s)\n", l.c_str());
+        check(wrote == 0 && !lines.empty() && lines.back().find("can't be written") != std::string::npos &&
+                  !fs::exists(root / "out/blocked.mowb") && fs::is_regular_file(blocked / "keep.txt"),
+              "a bank that can't be written: none made, a line, nothing of ours left, the folder in the way kept");
+        // The path is a folder: whatever the system does with the rename, no .part file is left
+        fs::create_directories(root / "out/adir");
+        write(root / "out/adir/keep.txt", Bytes{'k'});
+        lines.clear();
+        ui::mods_sound::make_bank(root / "disc/sound/b.mowb", tracks, root / "out/adir", lines);
+        bool part = false;
+        for (const auto& f : fs::directory_iterator(root / "out"))
+            if (f.path().extension() == ".part" && f.path() != blocked) part = true;
+        check(!part, "a bank whose path is a folder: no .part file is left");
+    }
+
     // run(): the mods in use from PS3_VFS_MODS, the disc in PS3_VFS_ROOT, the folder DES_MODS_MUSIC_DIR
     {
         write(root / "game/USRDIR/sound/b.mowb", bank({t1, t2}));
@@ -512,6 +642,25 @@ int main() {
         check(rbe(read(music / mine / "sound/b.mowb"), 0x10) == 3 &&
                   entry(read(music / mine / "sound/b.mowb"), 1) != t1 && !fs::exists(music / mine / "sound/c.mowb"),
               "cues: a bank with no .mosb: its cue file is skipped, its numbered file is made");
+        // Two files for one entry in one mod: the first by name (2.ogg before 2.wav) whichever was written first
+        bool sorted = true;
+        for (int order = 0; order < 2; order++) {
+            fs::remove_all(root / "dup", ec);
+            if (order == 0) {
+                write(root / "dup/sound/b/2.ogg", ogg(48000, 96000));
+                write(root / "dup/sound/b/2.wav", wav(44100, 44100 * 5));
+            } else {
+                write(root / "dup/sound/b/2.wav", wav(44100, 44100 * 5));
+                write(root / "dup/sound/b/2.ogg", ogg(48000, 96000));
+            }
+            ps3_setenv("PS3_VFS_MODS", (root / "dup").generic_string().c_str());
+            ui::mods::apply(fs::path());
+            ui::mods_sound::run();
+            const Bytes sb2 = chunk(entry(read(music / mine / "sound/b.mowb"), 2), "SBst");
+            sorted = sorted && sb2.size() > 8 &&
+                     std::string(reinterpret_cast<const char*>(sb2.data() + 8)).find("sound/b/2.ogg") != std::string::npos;
+        }
+        check(sorted, "2.ogg and 2.wav in one mod, written in either order: the first by name (2.ogg) is used every time");
         ps3_setenv("PS3_VFS_MODS", modList.c_str());
 
         // A movie's name in another case than the game's: on Linux the runtime doesn't find it

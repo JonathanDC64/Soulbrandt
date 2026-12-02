@@ -13,6 +13,7 @@
 #include "report.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -248,6 +249,92 @@ Bytes bnd_get(const Bytes& b, const std::string& name) {
     return {};
 }
 
+void put32(Bytes& b, std::size_t at, std::uint32_t v) {
+    for (int i = 0; i < 4; i++) b[at + i] = std::uint8_t(v >> (24 - 8 * i));
+}
+
+// The same file packed as mods' packers do: one packed chunk (raw deflate, stored blocks) that decodes to a full 64 KB,
+// the plain bytes then zeros, past the header's unpacked size.
+Bytes edge_padded(const Bytes& plain) {
+    Bytes chunk = plain, z;
+    chunk.resize(0x10000, 0);
+    for (std::size_t at = 0; at < chunk.size();) {
+        const std::size_t n = std::min<std::size_t>(0xFFFF, chunk.size() - at);
+        z.push_back(at + n == chunk.size() ? 1 : 0);
+        z.insert(z.end(), {std::uint8_t(n), std::uint8_t(n >> 8), std::uint8_t(~n), std::uint8_t(~n >> 8)});
+        z.insert(z.end(), chunk.begin() + std::ptrdiff_t(at), chunk.begin() + std::ptrdiff_t(at + n));
+        at += n;
+    }
+    Bytes o = edge(plain);
+    o.resize(0x80);
+    put32(o, 0x78, std::uint32_t(z.size()));   // (the one entry: its packed size, and packed)
+    put32(o, 0x7C, 1);
+    o.insert(o.end(), z.begin(), z.end());
+    return o;
+}
+
+// A BND3 whose n entries all hold the same bytes, at the same place: the file holds them once.
+Bytes bnd_overlap(const Bytes& data, unsigned n) {
+    Bytes o = {'B', 'N', 'D', '3', '0', '7', 'D', '7', 'R', '6', 0, 0, 0x2E, 0, 0, 0};
+    const std::size_t noff = 0x20 + n * 0x18, hend = (noff + 6 + 0xF) & ~std::size_t(0xF);
+    add32(o, n);
+    add32(o, std::uint32_t(hend));
+    add32(o, 0);
+    add32(o, 0);
+    for (unsigned i = 0; i < n; i++)
+        for (std::uint32_t v : {0x40u, std::uint32_t(data.size()), std::uint32_t(hend), 100 + i, std::uint32_t(noff),
+                                std::uint32_t(data.size())})
+            add32(o, v);
+    for (char c : {'x', '.', 't', 'p', 'f', '\0'}) o.push_back(std::uint8_t(c));
+    o.resize(hend, 0);
+    o.insert(o.end(), data.begin(), data.end());
+    return o;
+}
+
+// A TPF whose n entries all name the same texture bytes, at the same place.
+Bytes tpf_overlap(const Tex& t, unsigned n) {
+    const std::size_t noff = 0x10 + n * 0x20, at = (noff + t.name.size() + 1 + 0x7F) & ~std::size_t(0x7F);
+    Bytes o = {'T', 'P', 'F', 0};
+    add32(o, std::uint32_t(t.data.size()));
+    add32(o, n);
+    add32(o, 0x00020300);
+    for (unsigned i = 0; i < n; i++)
+        for (std::uint32_t v : {std::uint32_t(at), std::uint32_t(t.data.size()),
+                                std::uint32_t(t.fmt) << 24 | std::uint32_t(t.cube) << 16 | std::uint32_t(t.mips) << 8,
+                                t.w << 16 | t.h, 0u, 0u, std::uint32_t(noff), 0u})
+            add32(o, v);
+    o.insert(o.end(), t.name.begin(), t.name.end());
+    o.push_back(0);
+    o.resize(at, 0);
+    o.insert(o.end(), t.data.begin(), t.data.end());
+    return o;
+}
+
+// The names in a folder as the file system has them, ", " between.
+std::string names_in(const fs::path& dir) {
+    std::vector<std::string> names;
+    std::error_code e;
+    for (auto it = fs::directory_iterator(dir, e); !e && it != fs::directory_iterator(); it.increment(e))
+        names.push_back(ui::mods::utf8(it->path().filename()));
+    std::sort(names.begin(), names.end());
+    std::string s;
+    for (const std::string& n : names) s += (s.empty() ? "" : ", ") + n;
+    return s;
+}
+
+// A start as des_vram.cpp makes it, with one mod (<t>/M) against the game <t>/game: derived files in <t>/stand_ins.
+void start_one(const fs::path& t) {
+    set_env("PS3_VFS_ROOT", ui::mods::utf8(t / "game").c_str());
+    set_env("PS3_VFS_MODS", ui::mods::utf8(t / "M").c_str());
+    set_env("DES_MODS_MERGE_DIR", ui::mods::utf8(t / "merged").c_str());
+    set_env("DES_MODS_SPLIT_DIR", ui::mods::utf8(t / "stand_ins").c_str());
+    g_vfsMods.clear();
+    g_pack.clear();
+    ui::mods::apply(ui::report::data_dir());
+    des_ui_mods_merge();
+    des_ui_mods_split();
+}
+
 }  // namespace
 
 int main() {
@@ -428,6 +515,153 @@ int main() {
             const auto [n, line] = listed();
             check(n == 1 && line.find("merged") != std::string::npos,
                   "a start: the piece is read once, from the merged folder, not again from mod A's copy");
+        }
+    }
+
+    // ---- Made-up files that are not what they say (the readers are mods_merge.cpp's) ----
+    {
+        const Bytes modPlain = bnd({{"x.flver", flver}, {"x.tpf", modTpf}});
+        const fs::path hostile = root / "hostile" / "f.bin", discFile = root / "disc/parts/x.partsbnd.dcx";
+        // One file against the disc's: whether it was split, and how long that took.
+        auto try_split = [&](const Bytes& file, double* secs = nullptr) {
+            write(hostile, file);
+            Bytes o;
+            std::vector<std::string> n;
+            const auto t0 = std::chrono::steady_clock::now();
+            const bool r = split_file(hostile, discFile, store, o, n);
+            if (secs) *secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            return r;
+        };
+
+        // An EDGE table that would loop (entries of 0 bytes, 2^32 - 1 of them), and the other made-up ones
+        bool refused = true;
+        for (const auto& [at, v] : {std::pair<std::size_t, std::uint32_t>{0x58, 0}, {0x58, 8}, {0x5C, 0}, {0x5C, 0x2000000}}) {
+            Bytes bad = edge(modPlain);
+            put32(bad, at, v);
+            put32(bad, 0x68, 0xFFFFFFFFu);
+            double secs = 0;
+            refused = !try_split(bad, &secs) && secs < 5.0 && refused;
+        }
+        check(refused, "an EDGE table of entries under 16 bytes, or chunks of 0 or 32 MB, 2^32 of them: not read, soon");
+        {   // (and in the disc's own file)
+            Bytes bad = edge(bnd({{"x.flver", flver}, {"x.tpf", discTpf}}));
+            put32(bad, 0x58, 0);
+            put32(bad, 0x68, 0xFFFFFFFFu);
+            write(root / "disc/parts/loop.partsbnd.dcx", bad);
+            Bytes o;
+            std::vector<std::string> n;
+            const auto t0 = std::chrono::steady_clock::now();
+            const bool r = split_file(root / "mod/parts/x.partsbnd.dcx", root / "disc/parts/loop.partsbnd.dcx", store, o, n);
+            check(!r && std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < 5.0,
+                  "an EDGE table that would loop in the disc's file: not read, soon");
+        }
+
+        // A last chunk packed out to the full 64 KB, past the file's unpacked size
+        {
+            write(hostile, edge_padded(modPlain));
+            Bytes o;
+            std::vector<std::string> n;
+            const bool r = split_file(hostile, discFile, store, o, n);
+            const Bytes p = undflt(o);
+            Got g{};
+            check(r && !p.empty() && tpf_get(bnd_get(p, "x.tpf"), "tex_a", g) && g.w == 16 && g.h == 8 &&
+                      bnd_get(p, "x.flver") == flver,
+                  "an EDGE file whose last chunk is padded to 64 KB: split");
+        }
+
+        // Cut short: in a BND3's table and data, a TPF's, a DCX's header, table and data
+        check(!try_split(Bytes(modPlain.begin(), modPlain.begin() + 0x30)), "a BND3 cut in its table: not split");
+        check(!try_split(Bytes(modPlain.begin(), modPlain.end() - 40)), "a BND3 cut in its data: not split");
+        check(!try_split(Bytes(modTpf.begin(), modTpf.begin() + 0x50)), "a TPF cut in its table: not split");
+        check(!try_split(Bytes(modTpf.begin(), modTpf.end() - 40)), "a TPF cut in its data: not split");
+        {
+            const Bytes whole = edge(modPlain);
+            check(!try_split(Bytes(whole.begin(), whole.begin() + 0x60)) &&
+                      !try_split(Bytes(whole.begin(), whole.begin() + 0x90)) &&
+                      !try_split(Bytes(whole.begin(), whole.end() - 40)),
+                  "a DCX cut in its header, in its table or in its data: not split");
+        }
+
+        // Entries that all hold the same large bytes: what they add up to is held to the file's size
+        check(try_split(bnd_overlap(modTpf, 1)) && !try_split(bnd_overlap(modTpf, 4)),
+              "a BND3 whose entries all hold the same bytes: one is read, four are refused");
+        check(try_split(tpf_overlap(modTex[0], 1)) && !try_split(tpf_overlap(modTex[0], 4)),
+              "a TPF whose textures all hold the same bytes: one is read, four are refused");
+    }
+
+    // ---- Starts that go wrong (made-up folders: <t>/game the disc, <t>/M the mod, <t>/stand_ins the derived files) ----
+    {
+        const Bytes modPiece = edge(bnd({{"x.flver", flver}, {"x.tpf", modTpf}}));
+        const Bytes discPiece = edge(bnd({{"x.flver", flver}, {"x.tpf", discTpf}}));
+        const char* rel = "parts/x.partsbnd.dcx";
+        auto setup = [&](const char* name, const char* discSpelling, const char* modSpelling) {
+            const fs::path t = root / name;
+            write(t / "game" / "PS3_GAME" / "USRDIR" / discSpelling, discPiece);
+            write(t / "M" / modSpelling, modPiece);
+            return t;
+        };
+        auto text_of = [&](const fs::path& p) {
+            const Bytes b = read(p);
+            return std::string(b.begin(), b.end());
+        };
+        auto split_ok = [&](const fs::path& p) {   // a derived file that holds the stand-in
+            Got g{};
+            const Bytes plain = undflt(read(p));
+            return !plain.empty() && tpf_get(bnd_get(plain, "x.tpf"), "tex_a", g) && g.w == 16;
+        };
+        auto leftovers = [&](const fs::path& dir) {   // *.part files
+            std::size_t n = 0;
+            std::error_code e;
+            for (auto it = fs::recursive_directory_iterator(dir, e); !e && it != fs::recursive_directory_iterator();
+                 it.increment(e))
+                n += it->path().extension() == ".part";
+            return n;
+        };
+
+        {   // a list.txt of the version before (no "split 2" first line): every file is read again
+            const fs::path t = setup("old_list", rel, rel), derived = t / "stand_ins" / "files" / rel;
+            start_one(t);
+            const bool first = split_ok(derived) && text_of(t / "stand_ins" / "list.txt").rfind("split 2\n", 0) == 0;
+            write(derived, Bytes(16, 0xEE));   // (a file the next start keeps, as the list says it is the right one)
+            start_one(t);
+            const bool kept = read(derived) == Bytes(16, 0xEE);
+            const std::string list = text_of(t / "stand_ins" / "list.txt");
+            write(t / "stand_ins" / "list.txt", Bytes(list.begin() + std::ptrdiff_t(list.find('\n') + 1), list.end()));
+            start_one(t);
+            check(first && kept && split_ok(derived),
+                  "a start: a list.txt without the version line is not read; the file is split again");
+        }
+        {   // the mod's file named in another case than the disc's: split, the derived file named as the disc's
+            const fs::path t = setup("spelling", "Parts/X.partsbnd.dcx", "parts/x.PARTSBND.dcx");
+            const fs::path files = t / "stand_ins" / "files";
+            start_one(t);
+            const std::string names = names_in(files) + " / " + names_in(files / "Parts");
+            if (names != "Parts / X.partsbnd.dcx") std::printf("     (the names: %s)\n", names.c_str());
+            check(names == "Parts / X.partsbnd.dcx" && split_ok(files / "Parts" / "X.partsbnd.dcx"),
+                  "a start: a mod's file in another case than the disc's, split under the disc's name");
+        }
+        {   // the derived file's place is a folder that holds a file: not written, no .part left, no line in list.txt; the next start does
+            const fs::path t = setup("blocked_dir", rel, rel), files = t / "stand_ins" / "files";
+            std::error_code e;
+            write(files / rel / "in_the_way", Bytes{'x'});   // (not empty: an empty folder could be replaced)
+            start_one(t);
+            const bool first = !fs::is_regular_file(files / rel, e) && leftovers(t / "stand_ins") == 0 &&
+                               text_of(t / "stand_ins" / "list.txt").find("x.partsbnd.dcx") == std::string::npos &&
+                               g_vfsMods.find("stand_ins") == std::string::npos;
+            start_one(t);
+            check(first && split_ok(files / rel) && g_vfsMods.find("stand_ins") != std::string::npos,
+                  "a start: a derived file that can't be written (a folder there) is left, and tried again");
+        }
+        {   // a file where the derived file's folder goes: the same
+            const fs::path t = setup("blocked_file", rel, rel), files = t / "stand_ins" / "files";
+            write(files / "parts", Bytes{'x'});
+            start_one(t);
+            const bool first = !fs::is_regular_file(files / rel) && leftovers(t / "stand_ins") == 0 &&
+                               text_of(t / "stand_ins" / "list.txt").find("x.partsbnd.dcx") == std::string::npos &&
+                               g_vfsMods.find("stand_ins") == std::string::npos;
+            start_one(t);
+            check(first && split_ok(files / rel) && g_vfsMods.find("stand_ins") != std::string::npos,
+                  "a start: a derived file whose folder can't be made (a file there) is left, and tried again");
         }
     }
 
