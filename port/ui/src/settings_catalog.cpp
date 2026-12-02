@@ -277,6 +277,9 @@ std::vector<TabDesc> make_tabs() {
         {"Effects", {
             preview(toggle("Depth of field", "DES_DOF", "The game's blur on distant scenery. Off keeps it sharp.")),
             preview(toggle("Motion blur", "DES_MOTION_BLUR", "The game's blur when the camera moves.")),
+            preview(choice("Effects quality", "RSX_FX", {{"0", "Original", true}, {"1", "High"}},
+                "Depth of field and motion blur at the render resolution. Original is the game's, which turns "
+                "blocky or shimmers above 100% render resolution. High costs a little frame rate.")),
         }},
     }});
 

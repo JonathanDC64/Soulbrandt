@@ -3781,6 +3781,22 @@ static void run_defaults()
          * buffers left texels between the taps: blurred areas came out as
          * offset copies with stripes instead of a smooth blur (docs/37). */
         {"RSX_SCALE_MIN", "640"},
+        /* Effects quality: High (RSX_FX, Picture > Effects) names the game's
+         * programs for the core's variants. With High on, targets above 320 px
+         * scale (up to 200%), so the depth of field's 640x360 pair renders at
+         * up to twice the game's size; the bloom and exposure targets keep the
+         * game's size. B41801 shrinks the scene into the pair and the bloom
+         * chain with one tap; High makes that tap read the area it reads at the
+         * game's size, so the shrink no longer shimmers above 100%. B41881 and
+         * B41C81, the depth of field's two blur passes, take taps two game
+         * texels apart; High reads each tap on the game's texel grid, so the
+         * scaled pair blurs without stripes or dots. B40D01, the camera blur,
+         * takes seven taps along the motion; High fills the gaps between them
+         * (docs/194 item 4). */
+        {"RSX_FX_BOX_FP", "B41801"},
+        {"RSX_FX_SPREAD_FP", "B41881,B41C81"},
+        {"RSX_FX_LINE_FP", "B40D01"},
+        {"RSX_FX_SCALE_MIN", "320"},
         /* Havok's threads at normal priority. ps3recomp raises a title's
          * threads below guest priority 1000 (PPU_RAISE_BELOW), meant for
          * audio and I/O pollers that sleep between blocks. Here those are
