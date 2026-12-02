@@ -679,6 +679,24 @@ music = 1        # sound/ds_bgm_m01 (.mowb, .moib, .mosb)
   the log says why: `[des] areas.toml of <mod> not used: area 1: "effect" is not a key of an area (...)`.
 - The log has one line per world it reads: `[des] areas.toml: world 9's effects bank m01, sound effects m01, music m01`.
 
+### A save in a mod's world
+
+The save keeps the area the character was last in. Two kinds of world have a map only while a mod gives it: a new
+world (9 to 99), and world 7, the cut Northern Limit, which a mod can restore (the disc's own world 7 stops the game
+on its loading screen).
+
+- **With the mod on:** the character loads where it was saved. The game itself starts any save outside worlds 1 to 8
+  in the Tutorial; the port lets a save in a new world load there when a mod gives that world's load list
+  (`map/mWW_00_00_00/mWW_00_00_00.arealoadlist`).
+- **With the mod off:** the character starts in the Nexus, and a message says why ("Started in the Nexus"). The log
+  says `[des] the save is in mWW_BB, which no mod in use gives: the character starts in the Nexus`. The save itself
+  isn't changed until the game next saves, which it does soon after the Nexus loads; from then on the character is
+  in the Nexus, even after the mod is turned back on.
+- **In the Mods window:** turning off a mod that gives a world (a `map/MapStudio/mWW_*.msb` for world 7 or 9 to 99)
+  shows a warning on its card: if the character in play is in that world, that it will start in the Nexus.
+- **What counts as giving a world:** for a new world, its load list in any mod in use; for world 7, its map layout
+  (`map/MapStudio/m07_00_00_00.msb`).
+
 ## 5. How it works
 
 - **At start** (`port/ui/src/mods.cpp`): the mods that are on and usable become `PS3_VFS_MODS`, their game-file

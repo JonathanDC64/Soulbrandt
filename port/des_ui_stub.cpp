@@ -43,6 +43,7 @@ void des_ui_mods_sound(void) {}  // (no UI: a test's mods as they are)
 void des_ui_plugin_result(const char*, const char*) {}  // (no Mods window to show it on)
 void des_ui_limit_reached(int, const char*, const char*, const char*) {}  // (the log has its [limits] line)
 void des_ui_mods_area(int) {}
+void des_ui_area_moved(unsigned) {}  // (the log has the [des] line)
 void des_ui_mods_file_seen(const char*, int, const char*) {}
 
 unsigned long long des_ui_mods_largest_load(char* which, unsigned n) {

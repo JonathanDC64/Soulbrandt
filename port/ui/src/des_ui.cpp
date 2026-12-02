@@ -186,6 +186,7 @@ std::atomic<bool> sWakeByUser{false};       // that wake was the player's (not t
 std::atomic<bool> sHangNotice{false};      // the watch thread asks frame for the hang notice
 std::atomic<bool> sCustomServerNotice{false};  // "Playing offline" is due (des_ui_early_init); frame shows it
 std::atomic<bool> sModsNotice{false};  // "Playing offline: gameplay mods are on" is due (des_ui_early_init)
+std::atomic<unsigned> sAreaMoved{0};   // "Started in the Nexus" is due: the save's area (des_ui_area_moved), 0 none
 clock_type::time_point sHangNoticeUntil{};  // repaints stay on while it shows (the game draws no frames)
 int sReportCountdown = 0;     // "Report an issue": frames until the game's picture is taken (report.cpp)
 bool sInitFailed = false;
@@ -919,6 +920,21 @@ void push_mods_notice() {
     std::fprintf(stderr, "[ui] the gameplay mods notice is up\n");
 }
 
+// "Started in the Nexus": the save is in a world that only a mod gives, and no mod in use gives it (des_areas.cpp).
+void push_area_moved_notice(unsigned area) {
+    char where[8];
+    std::snprintf(where, sizeof where, "m%02u_%02u", (area >> 24) & 0xFFu, (area >> 16) & 0xFFu);
+    ui::push_toast({
+        .type = "warning",
+        .title = "Started in the Nexus",
+        .content = std::string("This character was last in ") + where +
+                   ", an area from a mod that is off. To go back there, turn the mod on in Mods and restart "
+                   "before the game saves here.",
+        .duration = kCustomServerNoticeDuration,
+    });
+    std::fprintf(stderr, "[ui] the started in the Nexus notice is up\n");
+}
+
 // "Report saved": a report with no desktop to open it on (report::no_desktop): where it is, and what to do with it.
 void push_report_saved_notice() {
     ui::push_toast({
@@ -1188,6 +1204,7 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
         !ui::coop_notices::pending() && !ui::mods_limits::pending() &&
         !sHangNotice.load(std::memory_order_relaxed) &&
         !sCustomServerNotice.load(std::memory_order_relaxed) && !sModsNotice.load(std::memory_order_relaxed) &&
+        !sAreaMoved.load(std::memory_order_relaxed) &&
         !ui::report::saved_notice_pending() && ui::perf::mode() == ui::perf::Mode::Off) {
         return;
     }
@@ -1206,6 +1223,7 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
         sHangNotice.store(false);
         sCustomServerNotice.store(false);
         sModsNotice.store(false);
+        sAreaMoved.store(0);  // (the log has the [des] line)
         ui::report::take_saved_notice();  // (the zip and its link are saved; only the toast is lost)
         if (ui::privacy::asking()) ui::privacy::answer(false);  // (no way to ask: offline, and the start goes on)
         sActive = false;
@@ -1230,6 +1248,7 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
     if (sHangNotice.exchange(false)) push_hang_notice();
     if (sCustomServerNotice.exchange(false)) push_custom_server_notice();
     if (sModsNotice.exchange(false)) push_mods_notice();
+    if (const unsigned area = sAreaMoved.exchange(0)) push_area_moved_notice(area);
     if (ui::report::saved_notice_pending()) push_report_saved_notice();
 
     if (privacy) {
@@ -1436,6 +1455,11 @@ extern "C" void des_ui_net_off(const char* why) {
     ui::settings::net_off(why ? why : "Off");
     ps3_net_lock_offline();
     std::fprintf(stderr, "[ui] network: %s\n", why ? why : "Off");
+}
+
+// des_ui.h. The game's thread, as the save loads; the frame hook shows the toast.
+extern "C" void des_ui_area_moved(unsigned area) {
+    sAreaMoved.store(area ? area : 1u, std::memory_order_relaxed);
 }
 
 // des_ui.h. The mods in use, ahead of the other settings (settings.hpp's apply_mods_early): for des_vram.cpp, before

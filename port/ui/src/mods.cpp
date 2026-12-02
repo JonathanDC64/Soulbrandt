@@ -626,6 +626,21 @@ void note_program(Mod& m) {
     }
 }
 
+// A map file of a world only mods give (Mod::worlds): "map/mapstudio/mWW_*.msb" with WW two digits, 7 or 9 to 99.
+// `low` is the path below the root, lower case, '/'.
+void note_world(Mod& m, const std::string& low) {
+    static const std::string kDir = "map/mapstudio/m";
+    if (low.compare(0, kDir.size(), kDir) != 0 || low.size() < kDir.size() + 3) return;
+    const char a = low[kDir.size()], b = low[kDir.size() + 1];
+    if (!std::isdigit(static_cast<unsigned char>(a)) || !std::isdigit(static_cast<unsigned char>(b))) return;
+    if (low[kDir.size() + 2] != '_' || low.find('/', kDir.size()) != std::string::npos ||
+        low.size() < 4 || low.compare(low.size() - 4, 4, ".msb") != 0)
+        return;
+    const int world = (a - '0') * 10 + (b - '0');
+    if (world != 7 && world < 9) return;
+    if (std::find(m.worlds.begin(), m.worlds.end(), world) == m.worlds.end()) m.worlds.push_back(world);
+}
+
 // A mod's files below its root: the count, the game folders they are in, and the first few that make it a gameplay
 // mod. Notes, pictures and file managers' leftovers beside the game's folders are not the mod's, nor are files the
 // game never opens (unused_file). Patch files beside the game's folders go into m.patches.
@@ -661,6 +676,7 @@ void walk(Mod& m) {
         ++m.files;
         const std::string area = top ? std::string("(top)") : low.substr(0, low.find('/'));
         if (std::find(m.areas.begin(), m.areas.end(), area) == m.areas.end()) m.areas.push_back(area);
+        note_world(m, low);
         if (gameplay_file(low)) {
             m.kind = Kind::Gameplay;
             if (m.gameplay.size() < kGameplayShown) m.gameplay.push_back(generic);
@@ -674,6 +690,7 @@ void walk(Mod& m) {
         }
     }
     std::sort(m.areas.begin(), m.areas.end());
+    std::sort(m.worlds.begin(), m.worlds.end());
     add_patches(m, std::move(beside));
     note_patches(m);
     if (!m.usable()) return;

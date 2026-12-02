@@ -186,6 +186,20 @@ int main() {
         return std::string();
     });
 
+    // ---- Worlds only mods give ----
+    run("worlds", [](const fs::path& t) {
+        const fs::path usr = t / "A" / "PS3_GAME" / "USRDIR";
+        write(usr / "map" / "MapStudio" / "m09_00_00_00.msb");
+        write(usr / "map" / "mapstudio" / "M07_01_00_00.msb");
+        write(usr / "map" / "MapStudio" / "m02_00_00_00.msb");   // (a disc world)
+        write(usr / "map" / "MapStudio" / "m08_00_00_00.msb");   // (no world 8)
+        write(usr / "map" / "MapStudio" / "m100_00_00_00.msb");  // (three digits)
+        write(usr / "map" / "MapStudio" / "m10_00_00_00.msbx");  // (not a map)
+        const Mod m = read(t / "A");
+        return all({expect(m.usable(), "problem: " + m.problem),
+            expect(m.worlds == std::vector<int>{7, 9}, "worlds " + std::to_string(m.worlds.size()))});
+    });
+
     // ---- Where the game's files are ----
     run("flat", [](const fs::path& t) {
         write(t / "A" / "menu" / "menu.tpf.dcx");

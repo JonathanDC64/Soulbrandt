@@ -102,6 +102,7 @@ DES_REGION_ADDR(0x0012F074, 0x0013003C)  /* hook des_cam_ctor */
 DES_REGION_ADDR(0x0012F0DC, 0x001300A4)  /* hook des_cam_ctor */
 DES_REGION_ADDR(0x0012F19C, 0x00130164)  /* hook des_frustum_tall */
 DES_REGION_ADDR(0x001381E8, 0x001391B0)  /* call */
+DES_REGION_ADDR(0x001427D4, 0x0014379C)  /* hook des_area_hook: lwz r29, the save's area */
 DES_REGION_ADDR(0x0014422C, 0x001451F4)  /* hook des_dbgmenu_hook: the frame step has the pad device (free camera) */
 DES_REGION_ADDR(0x00145E78, 0x00146E40)  /* hook des_area_hook: cmplwi r0,8, the collision archive */
 DES_REGION_ADDR(0x00145E8C, 0x00146E54)  /* hook des_area_hook: and r9,r0,r9, the collision archive */
@@ -114,6 +115,8 @@ DES_REGION_ADDR(0x0017B258, 0x0017C468)  /* call */
 DES_REGION_ADDR(0x00185204, 0x0018608C)  /* code: des_qwc_local, the new-game step's calls of 0x00920FC8 (returns) */
 DES_REGION_ADDR(0x001856BC, 0x00186544)  /* code: des_qwc_local, the new-game step's calls of 0x00920FC8 (returns) */
 DES_REGION_ADDR(0x0018574C, 0x001865D4)  /* code: des_qwc_local, the new-game step's calls of 0x00920FC8 (returns) */
+DES_REGION_ADDR(0x0018CE48, 0x0018DCD0)  /* hook des_area_hook: cmplwi r0,8, the title's Load Game world test */
+DES_REGION_ADDR(0x0018CE50, 0x0018DCD8)  /* hook des_area_hook: lis r0,0x800, the Tutorial fallback */
 DES_REGION_ADDR(0x00196158, 0x00196FE0)  /* call */
 DES_REGION_ADDR(0x001C6760, 0x001C75E8)  /* call: a pad source on again (debug menu) */
 DES_REGION_ADDR(0x001C67A8, 0x001C7630)  /* call: a pad source off (debug menu) */
