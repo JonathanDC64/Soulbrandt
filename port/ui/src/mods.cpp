@@ -519,19 +519,38 @@ bool unused_file(const std::string& low) {
     return !game_opens(low);
 }
 
-// The mod's changed program (program_file), at the top of its folder or one folder down: the first by its path below
-// the folder ('/'), which *rel gets. Empty when it has none.
+// The mod's changed program (program_file; docs/184 stage 5d): the first by its path below the mod's folder ('/', by
+// bytes) of these, which *rel gets. Empty when it has none. Only one program a mod is read.
+//   at the top of the folder, or one folder down (a download's own folder);
+//   in a folder named USRDIR (any case) with up to four folders above it, as deep as find_root looks for one
+//   ("PS3_GAME/USRDIR/EBOOT.BIN", the disc's layout), none of them a backup copy of the game's files (backup_folder,
+//   as find_root passes them over).
+// tools/setup/des_setup/eboot_mods.py picks by the same rule.
 fs::path find_program(const Mod& m, std::string* rel) {
     std::error_code ec;
     fs::path found;
     std::string best;
     for (fs::recursive_directory_iterator it(m.folder, fs::directory_options::skip_permission_denied, ec), end;
          !ec && it != end; it.increment(ec)) {
-        if (it.depth() >= 1) it.disable_recursion_pending();   // (the top, and one folder down)
         std::error_code e2;
+        const int folders = it.depth();   // (folders above this entry, below the mod's folder)
+        const bool inUsrdir = folders > 0 && lower(utf8(it->path().parent_path().filename())) == "usrdir";
+        if (it->is_directory(e2)) {
+            // (a USRDIR's own folders are the game's files; one that is deeper than a USRDIR can be is not looked in)
+            if (inUsrdir || folders >= 5 || (folders >= 4 && lower(utf8(it->path().filename())) != "usrdir"))
+                it.disable_recursion_pending();
+            continue;
+        }
         if (!it->is_regular_file(e2) || !program_file(utf8(it->path().filename()))) continue;
         std::string r = utf8(it->path().lexically_relative(m.folder));
         std::replace(r.begin(), r.end(), '\\', '/');
+        if (folders >= 2) {   // (below one folder down: only a USRDIR's, and not a backup's)
+            if (!inUsrdir) continue;
+            const std::vector<std::string> parts = split(r, '/');
+            bool backup = false;
+            for (std::size_t k = 0; k + 1 < parts.size(); ++k) backup = backup || backup_folder(fs::path(from_utf8(parts[k])));
+            if (backup) continue;
+        }
         if (found.empty() || r < best) {
             found = it->path();
             best = r;
@@ -539,6 +558,24 @@ fs::path find_program(const Mod& m, std::string* rel) {
     }
     if (rel) *rel = best;
     return found;
+}
+
+// The changed programs below the mod's root that walk() passed over, and none of them the one find_program reads:
+// said on its card, so that none is dropped without a word.
+void note_unread_programs(Mod& m, const std::vector<fs::path>& passedOver) {
+    if (passedOver.empty()) return;
+    std::string pickedRel;
+    const fs::path picked = find_program(m, &pickedRel);
+    for (const fs::path& p : passedOver) {
+        if (!picked.empty() && p == picked) continue;
+        std::string rel = utf8(p.lexically_relative(m.folder));
+        std::replace(rel.begin(), rel.end(), '\\', '/');
+        m.warnings.push_back(picked.empty()
+            ? "Its program file " + rel + " is not read: a changed program has to be at the top of the mod's folder, "
+              "one folder down, or in a USRDIR."
+            : "Its program file " + rel + " is left out: only one changed program per mod is read (" + pickedRel +
+              ").");
+    }
 }
 
 // The first line of setup's kEbootPatch or kEbootProblem: "# made-from: <file's name> <its SHA-256, 16 digits> ..."
@@ -552,9 +589,9 @@ std::string made_from(const fs::path& p) {
     return {};
 }
 
-// Whether setup's made-from line is for this file as it is now
-bool made_from_this(const std::string& stamp, const fs::path& file) {
-    // (a program can be 20 MB and the list is read again at every refresh: its sum is kept while the file is as it was)
+// The first 16 hex digits of a file's SHA-256 ("" when it can't be read). A program can be 20 MB and the list is read
+// again at every refresh: the sum is kept while the file's size and time are as they were.
+std::string sum16(const fs::path& file) {
     struct Seen {
         std::uintmax_t size = 0;
         fs::file_time_type time;
@@ -578,7 +615,65 @@ bool made_from_this(const std::string& stamp, const fs::path& file) {
             sSums[file] = {size, time, sum};
         }
     }
-    return stamp.rfind(utf8(file.filename()) + " " + sum + " ", 0) == 0;
+    return sum;
+}
+
+// set_program_base's two paths (empty: not set)
+std::mutex sBaseLock;
+fs::path sBaseElf, sBaseTxt;
+
+// What setup covers, the second word of the first line of eboot_base.txt; "" when there is no such file or line.
+std::string base_sites(const fs::path& baseTxt) {
+    std::ifstream f(baseTxt, std::ios::binary);
+    for (std::string line; std::getline(f, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] == '#') continue;
+        const std::vector<std::string> words = split(line, ' ');
+        return words.size() >= 2 ? words[1] : std::string();
+    }
+    return {};
+}
+
+// Whether setup's made-from line is for this file as it is now, and for the game's program and the sites it covers
+// as they are now (set_program_base): "<file's name> <its sum> <program's sum> <sites' sum>". A line with only the
+// first two (an older setup's) is not current. A part with nothing to compare it with (no program, no eboot_base.txt)
+// is not checked.
+bool made_from_this(const std::string& stamp, const fs::path& file) {
+    const std::string head = utf8(file.filename()) + " " + sum16(file) + " ";
+    if (stamp.rfind(head, 0) != 0) return false;
+    const std::vector<std::string> rest = split(stamp.substr(head.size()), ' ');
+    if (rest.size() < 2) return false;
+    fs::path elf, baseTxt;
+    {
+        std::lock_guard<std::mutex> lock(sBaseLock);
+        elf = sBaseElf;
+        baseTxt = sBaseTxt;
+    }
+    std::error_code ec;
+    if (!elf.empty() && fs::is_regular_file(elf, ec)) {
+        const std::string base = sum16(elf);
+        if (!base.empty() && rest[0] != base) return false;
+    }
+    if (!baseTxt.empty()) {
+        const std::string sites = base_sites(baseTxt);
+        if (!sites.empty() && rest[1] != sites) return false;
+    }
+    return true;
+}
+
+// What made_from_this compares a made-from line with besides the mod's own file: the game's program's sum and the
+// sites in eboot_base.txt (set_program_base). A kept read is used again only while this is the same, so a program
+// changed under the mods (an update added, another disc) offers Fix it again.
+std::string program_base_key() {
+    fs::path elf, baseTxt;
+    {
+        std::lock_guard<std::mutex> lock(sBaseLock);
+        elf = sBaseElf;
+        baseTxt = sBaseTxt;
+    }
+    std::error_code ec;
+    const std::string base = !elf.empty() && fs::is_regular_file(elf, ec) ? sum16(elf) : std::string();
+    return base + " " + (baseTxt.empty() ? std::string() : base_sites(baseTxt));
 }
 
 // Whether the mod's kEbootPatch is for the program it has now. One that isn't (the program was deleted or changed
@@ -660,7 +755,6 @@ void note_patches(Mod& m) {
     for (const std::string& f : m.patches) {
         if (m.gameplay.size() >= kGameplayShown) break;
         if (converted_without_rows(f)) continue;
-        if (converted_without_rows(f)) continue;
         std::string rel = utf8(from_utf8(f).lexically_relative(m.folder));
         std::replace(rel.begin(), rel.end(), '\\', '/');
         if (std::find(m.gameplay.begin(), m.gameplay.end(), rel) == m.gameplay.end()) m.gameplay.push_back(rel);
@@ -671,7 +765,10 @@ void note_patches(Mod& m) {
 // (a patch file, found with the others), else Problem::Program, which "Fix it" asks setup to do; or what setup said
 // it couldn't. Over a mod that would otherwise be fine or have no game files: its program comes first.
 void note_program(Mod& m) {
-    if (m.why != Problem::None && m.why != Problem::NoGameFiles && m.why != Problem::NotInPlace) return;
+    // (Empty too: a mod of only a program, in PS3_GAME/USRDIR, has no other files)
+    if (m.why != Problem::None && m.why != Problem::NoGameFiles && m.why != Problem::NotInPlace &&
+        m.why != Problem::Empty)
+        return;
     std::string rel;
     const fs::path found = find_program(m, &rel);
     if (found.empty()) return;
@@ -720,6 +817,7 @@ void note_world(Mod& m, const std::string& low) {
 void walk(Mod& m) {
     std::error_code ec;
     std::vector<std::string> beside;   // (patch files)
+    std::vector<fs::path> programs;    // (changed programs at the top: note_unread_programs)
     std::set<std::string> entered, counted;   // (links followed; each path once, whatever its case: the runtime
                                               // finds a file in any case, docs/143, so two cases are one file)
     for (fs::recursive_directory_iterator it(m.root, kWalkLinks, ec), end; !ec && it != end; it.increment(ec)) {
@@ -737,7 +835,10 @@ void walk(Mod& m) {
             beside.push_back(utf8(it->path()));
             continue;
         }
-        if (top && program_file(name)) continue;   // (setup reads it: note_program)
+        if (top && program_file(name)) {   // (setup reads the one find_program picks: note_program)
+            programs.push_back(it->path());
+            continue;
+        }
         if (m.files + m.unusedFiles >= kMaxFiles) {
             m.why = Problem::TooManyFiles;
             m.problem = "It has more than 200,000 files, far more than the game itself has.";
@@ -766,6 +867,7 @@ void walk(Mod& m) {
     }
     std::sort(m.areas.begin(), m.areas.end());
     std::sort(m.worlds.begin(), m.worlds.end());
+    note_unread_programs(m, programs);
     add_patches(m, std::move(beside));
     note_patches(m);
     if (!m.usable()) return;
@@ -902,6 +1004,12 @@ bool program_file(const std::string& name) {
     return false;
 }
 
+void set_program_base(const fs::path& elf, const fs::path& baseTxt) {
+    std::lock_guard<std::mutex> lock(sBaseLock);
+    sBaseElf = elf;
+    sBaseTxt = baseTxt;
+}
+
 bool music_file(const std::string& relIn, std::string* bank, unsigned* entry, std::string* cue) {
     const std::string rel = lower(relIn);
     if (!starts_with(rel, "sound/")) return false;
@@ -1031,6 +1139,7 @@ std::uint64_t folder_stamp(const fs::path& dir) {
 struct KeptRead {
     std::uint64_t stamp = 0;
     std::string gameRoot;   // (PS3_VFS_ROOT then: which of its files the game opens depends on the game's files)
+    std::string base;       // (program_base_key then: whether a made-from line is current depends on the program)
     Mod mod;
 };
 std::mutex sReadsLock;
@@ -1053,10 +1162,11 @@ Mod read(const fs::path& modFolder) {
     const char* root = std::getenv("PS3_VFS_ROOT");
     const std::string game = root ? root : "";
     const std::uint64_t stamp = folder_stamp(modFolder);
+    const std::string base = program_base_key();
     {
         std::lock_guard<std::mutex> lock(sReadsLock);
         if (const auto it = sReads.find(key); it != sReads.end() && it->second.stamp == stamp &&
-                                              it->second.gameRoot == game) {
+                                              it->second.gameRoot == game && it->second.base == base) {
             Mod m = it->second.mod;
             refresh_program(m);
             return m;
@@ -1064,7 +1174,7 @@ Mod read(const fs::path& modFolder) {
     }
     Mod m = read_folder(modFolder);
     std::lock_guard<std::mutex> lock(sReadsLock);
-    sReads[key] = KeptRead{stamp, game, m};
+    sReads[key] = KeptRead{stamp, game, base, m};
     return m;
 }
 
@@ -1124,6 +1234,7 @@ void plan(Mod& m) {
         // (a note, unless it is named as one of the game's few files of those kinds: mod_note, under the lock here)
         if (junk_file(low, name) || (note_file(low) && !game.count(name))) continue;
         if (low.find('/') == std::string::npos && patch_file(name)) continue;   // (the runtime reads it where it is)
+        if (program_place(low) && program_file(name)) continue;   // (setup reads it: note_program, as loose_files says)
         if (moves.size() == 1000) {
             why = "it has more than 1,000 files";
             break;

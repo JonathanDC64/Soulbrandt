@@ -130,6 +130,10 @@ bool folders_usable(const std::vector<std::filesystem::path>& folders, bool quie
 // message box unless `quiet`, when a file cannot be written there (a folder under Program Files, a read-only drive,
 // Windows' Controlled folder access). The game does not start then: no other place is taken instead.
 bool portable_writable(bool quiet);
+// Says `text` to the player in a message box with an OK button, before there is any window of the program's own, and
+// returns when it is closed. Where no box can be shown (no display) it only goes to standard error. Not for a run
+// nobody watches: the caller leaves that out (settings::unattended_run).
+void notify(const std::string& title, const std::string& text);
 
 // The engine's Python: DES_SETUP_PYTHON (a developer's), else the downloaded one (empty until the host has fetched it:
 // Engine::start fetches it first then).

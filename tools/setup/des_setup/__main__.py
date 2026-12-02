@@ -312,10 +312,12 @@ def cmd_program_mods(a) -> int:
     from . import program_build, sfo
     data = Path(a.data)
     files = program_build.read_list(a.patches)
-    title, app_ver = program_build.title_of(data, sfo)
     if a.check:
         try:
+            title, app_ver = program_build.title_of(data, sfo)
             out = program_build.check(data, files, title, app_ver)
+        except program_build.Stop as e:
+            out = {"error": e.message}
         except (OSError, ValueError) as e:
             out = {"error": str(e)}
         if a.json:
@@ -333,8 +335,10 @@ def cmd_program_mods(a) -> int:
     try:
         emit.open_log(data / "setup" / "logs" / "program-mods.log")
         emit.setup()
+        pipeline.quiet_and_awake(emit)              # (as a setup run does: below-normal priority, the PC kept awake)
         emit.plan(["program-mods"])
         emit.step("program-mods", "start")
+        title, app_ver = program_build.title_of(data, sfo)
         p = program_build.plan(data, files, title, app_ver)
         for x in p.refused:
             emit.text(f"note {Path(x.file).name}: \"{x.name}\" left out: {x.why}")
@@ -354,6 +358,7 @@ def cmd_program_mods(a) -> int:
             f = lo + (hi - lo) * done / total
             emit.progress("program-mods", round(f * 1000), 1000)
             emit.overall(f)
+        program_build.check_space(data, p.set)
         emit.text(f"note building the game with {len(p.code)} patch(es) that change its program (set {p.set})")
         module = program_build.build(data, p, title, jobs=a.jobs, progress=prog, memory=emit.memory, cc=a.cc,
                                      ld=a.ld)
@@ -364,6 +369,9 @@ def cmd_program_mods(a) -> int:
         return 0
     except fetch.FetchError as e:
         emit.error("download", "program-mods", str(e))
+    except program_build.Stop as e:                      # (its words are the player's as they are)
+        emit.text(f"FIX  {e.message}")
+        emit.error(e.code, "program-mods", e.message)
     except journal.StepFailed as e:
         emit.text(f"FIX  {e}")
         if e.log:

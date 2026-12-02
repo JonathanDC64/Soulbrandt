@@ -18,7 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from des_setup import compile as compile_step, fetch, journal, lift, pipeline, protocol  # noqa: E402
+from des_setup import compile as compile_step, eboot_mods, fetch, journal, lift, pipeline, protocol  # noqa: E402
 from test_lift import PPU_STEPS, REAL, FakeTree  # noqa: E402
 from test_setup import EBOOT_ELF, LIBSRE, SDAT_DEC, GameTree, _zip, sha  # noqa: E402
 
@@ -161,6 +161,26 @@ class RunTest(unittest.TestCase):
         self.assertEqual(pipeline.status(self.s.data, "2.0")["state"], "outdated")
         (self.s.data / "game" / "des_game.dll").write_bytes(b"MZ")
         self.assertEqual(pipeline.status(self.s.data, "1.0")["state"], "damaged")
+
+    def test_the_build_writes_the_program_base_for_the_mods_window(self):
+        # setup/eboot_base.txt: "<program hash> <covered sites hash>", the two values a changed program's patch file
+        # ends its made-from line with (eboot_mods.base_stamp)
+        rc, lines = self.s.run(phases=PHASES + ["compile"], compile_fn=fake_compile)
+        self.assertEqual(rc, 0, lines)
+        text = (self.s.data / "setup" / "eboot_base.txt").read_text(encoding="utf-8")
+        self.assertRegex(text, r"^[0-9a-f]{16} [0-9a-f]{16}\n$")
+        elf = (self.s.data / "inputs" / lift.EBOOT).read_bytes()
+        sites = eboot_mods.covered_sites(self.s.tree.src, lift.US)
+        self.assertEqual(text.split(), list(eboot_mods.base_stamp(elf, sites)))
+
+    def test_a_base_file_that_cannot_be_written_is_only_noted(self):
+        with mock.patch.object(eboot_mods, "write_base", side_effect=OSError("disk says no")):
+            rc, lines = self.s.run(phases=PHASES + ["compile"], compile_fn=fake_compile)
+        self.assertEqual(rc, 0, lines)
+        self.assertEqual(lines[-1], "@done ok")
+        self.assertTrue(any(x == "note could not write eboot_base.txt: disk says no" for x in lines),
+                        lines)
+        self.assertEqual(pipeline.status(self.s.data, "1.0")["state"], "ready")
 
     def test_ready_watches_the_libsre_image(self):
         image = self.s.data / "work" / "libsre" / "libsre_image.bin"

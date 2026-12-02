@@ -27,14 +27,26 @@ import shutil
 from pathlib import Path
 
 from . import compile as compile_step
+from . import eboot_mods
 from . import journal
 from . import lift
+from . import pipeline
 from . import program_mods
 
 ROOT = "program_mods"              # under the data folder
 BUILT = "built.json"               # in a set's folder, written last: the set is built
 BUILT_LIST = "patches.txt"         # in a set's folder: the patches in its module, for the runtime (PS3_PATCHES_BUILT)
 FORMAT = 1
+NEED_FREE = 3 << 29                # free room a build asks for: a set is about 1 GB (port/ui/src/program_mods.hpp)
+
+
+class Stop(journal.StepFailed):
+    """The build can't start or go on, with a sentence for the player (the host shows it as it is). `code`: the
+    protocol's kind of error ("step", "disk")."""
+
+    def __init__(self, message, code="step"):
+        super().__init__("program-mods", message)
+        self.code = code
 
 
 class Plan:
@@ -49,11 +61,11 @@ class Plan:
 
 
 def read_list(path) -> list:
-    """A list of patch files, one path per line (the launcher writes it): [(name, text)], unreadable ones skipped."""
+    """A list of patch files, one path per line (the launcher writes it): [(name, text)], unreadable ones skipped.
+    A path is kept as written (spaces at its ends and inside too), without its line ending."""
     out = []
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line:
+    for line in Path(path).read_text(encoding="utf-8-sig").splitlines():
+        if not line.strip():
             continue
         try:
             out.append((line, Path(line).read_text(encoding="utf-8", errors="replace")))
@@ -200,14 +212,16 @@ def _ready(data: Path) -> dict:
 
 def title_of(data, sfo) -> tuple:
     """(title ID, app version) of the game set up in `data`, as the game gives them to the patch reader at its start
-    (the PARAM.SFO's TITLE_ID and APP_VER; an update's, when the disc has one)."""
+    (the PARAM.SFO's TITLE_ID and APP_VER; an update's, when the disc has one). The game's folder is ready.txt's, found
+    again when the data folder has moved since setup (issue #364); when its PARAM.SFO can't be read, the title the last
+    build recorded (setup/disc_check.txt). Never a guess: Stop when neither tells."""
     data = Path(data)
     r = _ready(data)
-    title, ver = lift.US, "01.00"
+    title, ver = "", "01.00"
     for key in ("game", "update"):
-        if not r.get(key):
+        base = pipeline.ready_path(data, r, key)
+        if base is None:
             continue
-        base = Path(r[key]) if Path(r[key]).is_absolute() else data / r[key]
         for f in (base / "PS3_GAME" / "PARAM.SFO", base / "PARAM.SFO"):
             try:
                 v = sfo.parse(f.read_bytes())
@@ -216,7 +230,24 @@ def title_of(data, sfo) -> tuple:
             title = v.get("TITLE_ID") or title
             ver = v.get("APP_VER") or ver
             break
+    title = title or eboot_mods._recorded_title(data)
+    if not title:
+        raise Stop("Setup can't tell which version of the game you have (its folder has moved, or can't be read). "
+                   "Set the game up again, then try again.")
     return title, ver
+
+
+def check_space(data, name="", free=None):
+    """Stop (kind "disk") when the data folder's drive has less room than a build needs: about 1 GB for the set,
+    and room to work in (NEED_FREE), less what the set's folder already holds (a build that goes on). `free`: the bytes
+    free, else the drive's."""
+    data = Path(data)
+    need = NEED_FREE - (pipeline.used_bytes(folder(data, name)) if name else 0)
+    free = pipeline.free_bytes(data) if free is None else free
+    if need > 0 and free < need:
+        where = data.drive or str(data)
+        raise Stop(f"The build needs about {need / (1 << 30):.1f} GB free on {where}; it has {free >> 20} MB. "
+                   f"Free some space, then try again.", "disk")
 
 
 def _base_module(data: Path) -> str:
@@ -238,6 +269,8 @@ def _base_module(data: Path) -> str:
 
 def plan(data, files, title=lift.US, app_ver="01.00", src=lift.SRC) -> Plan:
     """The patch set for these patch files ([(name, text)], lowest mod first) on the game set up in `data`."""
+    if not title:
+        raise Stop("Setup can't tell which version of the game you have. Set the game up again, then try again.")
     data, src = Path(data), Path(src)
     p = Plan()
     elf = (data / "inputs" / lift.EBOOT).read_bytes()
@@ -248,7 +281,7 @@ def plan(data, files, title=lift.US, app_ver="01.00", src=lift.SRC) -> Plan:
         functions = json.loads(fj.read_text(encoding="utf-8"))
     g = guard(src, title, functions)
     readable = [(n, t) for n, t in files if t is not None]
-    p.patches = program_mods.pick(readable, p.prog, title or lift.US, app_ver, guard=g)
+    p.patches = program_mods.pick(readable, p.prog, title, app_ver, guard=g)
     for n, t in files:
         if t is None:
             p.refused.append(program_mods.Patch(n, "", [], "the file can't be read", False))
@@ -259,8 +292,12 @@ def plan(data, files, title=lift.US, app_ver="01.00", src=lift.SRC) -> Plan:
     # The writes the copy can't take (past a segment's file bytes) leave their patch out here, before the set is
     # named, so that the set and its list are what is built.
     program_mods.patched_copy(elf, p.prog, [x for x in p.patches if x.code and not x.why])
+    ranges = program_mods._merge(p.prog.code)
     for x in p.patches:
         if x.why:
+            # A patch is built whole or left out whole: its data changes go with its code changes.
+            if x.code and any(not program_mods._covered(ranges, a, a + len(b)) for a, b in x.writes):
+                x.why += " (its data changes are left out with it)"
             p.refused.append(x)
         elif x.code:
             p.code.append(x)
@@ -341,11 +378,13 @@ def check_lines(out: dict) -> str:
     if "error" in out:
         return "error=%s\n" % " ".join(str(out["error"]).split())
     clean = lambda v: " ".join(str(v).replace("\t", " ").split())  # noqa: E731
+    # (a file's path and a patch's name are keys the launcher matches: kept as they are, but for what breaks a line)
+    exact = lambda v: str(v).replace("\t", " ").replace("\r", " ").replace("\n", " ")  # noqa: E731
     lines = ["code=%d" % out["code"], "set=" + (out["set"] or ""), "id=" + (out.get("id") or ""),
              "built=%d" % (1 if out["built"] else 0),
              "module=" + out["module"], "list=" + out["list"], "minutes=%d %d" % tuple(out["minutes"])]
-    lines += ["patch=%s\t%s" % (clean(x["file"]), clean(x["patch"])) for x in out["patches"]]
-    lines += ["refused=%s\t%s\t%s" % (clean(x["file"]), clean(x["patch"]), clean(x["why"])) for x in out["refused"]]
+    lines += ["patch=%s\t%s" % (exact(x["file"]), exact(x["patch"])) for x in out["patches"]]
+    lines += ["refused=%s\t%s\t%s" % (exact(x["file"]), exact(x["patch"]), clean(x["why"])) for x in out["refused"]]
     return "\n".join(lines) + "\n"
 
 
@@ -386,6 +425,8 @@ class _SetCompile(compile_step.Compile):
 def build(data, p: Plan, title=lift.US, src=lift.SRC, jobs=0, progress=None, memory=None, cc=None, ld=None) -> Path:
     """Build the set's module (the module's docstring); returns its path. Resumes where it stopped (its own
     journal)."""
+    if not title:
+        raise Stop("Setup can't tell which version of the game you have. Set the game up again, then try again.")
     data, src = Path(data), Path(src)
     if not p.set:
         raise journal.StepFailed("program-mods", "no patch changes the program's code")
@@ -403,7 +444,7 @@ def build(data, p: Plan, title=lift.US, src=lift.SRC, jobs=0, progress=None, mem
     sha = hashlib.sha256(out).hexdigest()
     jr = journal.Journal(d / "setup" / "journal.json")
     lf = lift.Lift(d, jr, src=src, workers=jobs, progress=progress)
-    lf._ppu_steps(eboot, sha, title or lift.US)
+    lf._ppu_steps(eboot, sha, title)
     # libsre's image, which the module reads at its start from beside it (lift.py: "@module/../work/libsre/...")
     img = data / "work" / "libsre" / "libsre_image.bin"
     libsre = (data / "work" / "libsre" / "lifted" / "ppu_recomp.c").is_file() and img.is_file()

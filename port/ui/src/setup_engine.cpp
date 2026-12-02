@@ -23,6 +23,10 @@
 #include <system_error>
 #include <utility>
 
+#ifndef _WIN32
+#include <SDL3/SDL.h>
+#endif
+
 namespace ui::setup {
 namespace {
 
@@ -260,6 +264,19 @@ bool portable_writable(bool quiet) {
                  utf8(dir) +
                  "\n\nMove the whole folder to one you own, such as one in your user folder, and start it from there.");
     return false;
+}
+
+void notify(const std::string& title, const std::string& text) {
+#ifdef _WIN32
+    // (in front: it can follow a long wait, after which this process may not have the foreground)
+    MessageBoxW(nullptr, report::widen(text).c_str(), report::widen(title).c_str(),
+                MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
+#else
+    // (SDL's box works before SDL_Init, as the crash dialog's fallback uses it; with no display it fails and the log
+    // has the text)
+    if (!SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, title.c_str(), text.c_str(), nullptr))
+        std::fprintf(stderr, "[setup] no message box (%s): %s\n", SDL_GetError(), text.c_str());
+#endif
 }
 
 std::filesystem::path disc_record() {

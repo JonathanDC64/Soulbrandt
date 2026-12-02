@@ -110,6 +110,10 @@ std::vector<std::string> mods_good_to_know();
 // A gameplay mod's words on the Mods screens. It keeps online play off, not seamless co-op (settings.cpp's
 // apply_seamless plays with any mod), so in co-op the summary's note asks for the same mods in the party instead.
 std::string mods_gameplay_line(const mods::Mod& m);  // its line in the list (a mod with patch files says so)
+// What this start's check of the mods' program changes (program_mods.hpp) found wrong for a mod, a sentence each, for its
+// card: the check itself failed ("the game started without them"), or patches of it were left out, and why. Empty when
+// nothing is wrong or before the check.
+std::vector<std::string> mods_program_notes(const mods::Mod& m);
 // The summary's note while one is on, "" with none. *offline: it keeps this session offline (else co-op is on).
 std::string mods_gameplay_note(bool* offline);
 

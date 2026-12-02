@@ -41,7 +41,7 @@ import traceback
 from pathlib import Path
 
 from . import compile as compile_step
-from . import disc, exe_icon
+from . import disc, eboot_mods, exe_icon
 from . import fetch, firmware, game_update, gamefiles, journal, lift, protocol, rpcs3, rpcs3_import, rpcs3_library
 
 READY = "ready.txt"
@@ -853,6 +853,15 @@ def run(data, request=None, app="", jobs=0, check_only=False, emit=None, src=Non
         held.close()
 
 
+def _note_base(data, src, title, emit):
+    """setup/eboot_base.txt (eboot_mods.write_base), for the Mods window's check of a changed program's patch file.
+    Only noted when it can't be written: the build is done."""
+    try:
+        eboot_mods.write_base(Path(data), src, title)
+    except (OSError, eboot_mods.Problem) as e:
+        emit.text(f"note could not write {eboot_mods.BASE_NAME}: {e}")
+
+
 def _request(data, request, rpcs3_path, imports, no_import, gamedata, from_library, disc_anyway=False):
     """This run's request: the given one, or the last run's, with this run's RPCS3 and import choices. With the game
     from RPCS3's library, the last run's request is the base (a pending import stays) and the game is read later.
@@ -1015,6 +1024,7 @@ def _run(data, req, app, jobs, check_only, emit, src, table, manifest, phases, c
             if ready and phase == ("import" if ready_after_import else "compile"):
                 write_ready(data, ready)
                 emit.text(f"ok   the game is ready: {module}")
+                _note_base(data, src or lift.SRC, rep.title_id, emit)
         if module and Path(module).is_file():
             exe_icon.apply(host, rep.root, data, emit)
         if not (module and Path(module).is_file()) and not check_only:

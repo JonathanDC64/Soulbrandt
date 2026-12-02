@@ -161,6 +161,8 @@ private:
             } else {
                 rml += "<mod-line>Changes how the game looks or sounds.</mod-line>";
             }
+            for (const std::string& note : mods_program_notes(m))   // (the check's, program_mods.hpp)
+                rml += "<mod-line class=\"warn\"><icon class=\"warning\"/>" + escape(note) + "</mod-line>";
             if (const std::string warn = mods::warning_note(m); !warn.empty())   // (it can still be turned on)
                 rml += "<mod-line class=\"warn\"><icon class=\"warning\"/>" + escape(warn) + "</mod-line>";
             if (!on && pending) {   // (it was on at the start of this session)
