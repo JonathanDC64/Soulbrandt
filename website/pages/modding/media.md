@@ -1,6 +1,7 @@
 # Music, movies and textures
 
-The PC version reads some kinds of files the PS3 can't, so these need no converting.
+The PC version reads some kinds of files the PS3 can't, so these need no converting. They play on Windows, Linux
+and Mac alike.
 
 ## Music
 
@@ -11,6 +12,9 @@ beside where the bank would be:
 sound/ds_bgm_m01/1.wav      plays in place of the bank ds_bgm_m01's first track
 sound/ds_bgm_m01/1.loop     optional: the loop
 ```
+
+A file can also be named by the track's cue instead of its number, as voice lines are (see below):
+`sound/ds_bgm_m01/m010000000.wav`, with `m010000000.loop` for its loop.
 
 - **Formats:** WAV (16, 24 or 32-bit PCM, or 32-bit float; 8 to 384 kHz; mono to 8 channels, the first two played),
   FLAC, Ogg Vorbis and Opus.
@@ -46,7 +50,7 @@ the one behind the title menu.
 - **Formats:** WebM with VP9 or VP8 pictures and Opus or Vorbis sound. No H.264, AAC or MP4.
 - **Size:** any. Each picture is scaled to 1280x720.
 - **Sound** is made 48 kHz stereo. A file with no sound plays silence with its pictures.
-- **On Linux,** the name is the game's movie's name in its case, with `.webm` in lowercase.
+- **The name's case** doesn't matter, on Linux and Mac too.
 - When the file can't be played, the game's movie plays, and the log says why.
 
 ## Textures bigger than the disc's

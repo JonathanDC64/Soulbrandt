@@ -43,7 +43,7 @@ and equipment pieces. See [Making a mod](making-mods.md#mods-that-change-the-sam
 
 | A mod that changes | Online play |
 |---|---|
-| Textures, fonts, menus, text, sound, movies, effects, faces, equipment models, map models, lighting and fog (`param/drawparam`) | stays on |
+| Textures, fonts, menus, text, sound, movies, cutscenes (`remo`), materials (`mtd`), shaders (`shader`), effects, faces, equipment models, map models, lighting and fog (`param/drawparam`) | stays on |
 | The game's parameters, map layouts, collision, characters, objects, scripts, or anything else | off for the session |
 
 A mod that changes how the game plays keeps the whole session offline, so players with and without such mods never
@@ -69,7 +69,12 @@ should have the same mods.
 | Locked files | Files locked as on the PS3 (an `NPD` `.sdat` or `.edat`), other than unchanged copies of the game's | A copy of the mod with the files unlocked, if there is one |
 | Empty | Its folders hold no files | |
 | Too many files | More than 200,000 | Check it is one mod |
+| Rename its folder | A vertical bar in the name of its folder, or of a folder or file in it that the game reads: the list of mods that are on uses vertical bars between names. Only on Linux and Mac, as Windows names can't have one | Rename it without the vertical bar, then **Refresh the list** |
 
-## On Linux
+## On Linux and Mac
 
-Names are case-sensitive, so a mod's folders and files must be named as the game names them.
+A mod's folders and files are found whatever the case of their names, as on Windows: `Menu/Title.tpf` works for
+`menu/title.tpf`.
+
+Mods work on a Mac as on Windows and Linux, music, voice lines and movies in open formats included. Only
+[native plugins](plugins.md) are Windows and Linux only.

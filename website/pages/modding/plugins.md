@@ -39,4 +39,4 @@ A sample, `port/plugin/sample/sample_plugin.c`, logs each character sound bank t
 - A small game function the compiler copied into its callers isn't called there, so a hook on it misses those
   callers.
 - Hook in `des_plugin_init`, not later from another thread.
-- Windows and Linux on x86-64 only for now.
+- Windows and Linux on x86-64 only. A Mac doesn't load plugins: every other kind of mod works there.

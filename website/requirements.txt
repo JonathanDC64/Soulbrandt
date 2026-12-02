@@ -1,3 +1,3 @@
-# The site's tools (website/mkdocs.yml), pinned so every build is the same.
+# The site's tools (website/mkdocs.yml), pinned so every build is the same; constraints.txt pins what they bring in.
 mkdocs-material==9.6.14
 mike==2.1.3
