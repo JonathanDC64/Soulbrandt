@@ -274,6 +274,12 @@ std::vector<TabDesc> make_tabs() {
                 "Smaller copies of each texture for distant surfaces, as on the PS3. Off draws them at full size, "
                 "so they shimmer.")),
         }},
+        {"Shadows", {
+            preview(choice("Shadow resolution", "RSX_SHADOW_SCALE",
+                {{"0", "With render resolution", true}, {"100", "2048"}, {"200", "4096"}, {"400", "8192"}},
+                "Detail in the shadows. With render resolution is the game's 2048, growing with Render resolution. "
+                "Higher is sharper and uses more graphics memory. Integrated graphics stop at 4096.")),
+        }},
         {"Effects", {
             preview(toggle("Depth of field", "DES_DOF", "The game's blur on distant scenery. Off keeps it sharp.")),
             preview(toggle("Motion blur", "DES_MOTION_BLUR", "The game's blur when the camera moves.")),
