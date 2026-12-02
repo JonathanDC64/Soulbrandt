@@ -279,10 +279,21 @@ std::vector<TabDesc> make_tabs() {
                 {{"0", "With render resolution", true}, {"100", "2048"}, {"200", "4096"}, {"400", "8192"}},
                 "Detail in the shadows. With render resolution is the game's 2048, growing with Render resolution. "
                 "Higher is sharper and uses more graphics memory. Integrated graphics stop at 4096.")),
+            preview(choice("Shadow distance", "DES_SHADOW_DIST",
+                {{"100", "Original", true}, {"150", "1.5x"}, {"200", "2x"}},
+                "How far out shadows reach. Original is each area's own distance. Farther draws more shadows, which "
+                "costs some frame rate in open areas. Cutscenes keep their own.")),
         }},
         {"Effects", {
             preview(toggle("Depth of field", "DES_DOF", "The game's blur on distant scenery. Off keeps it sharp.")),
             preview(toggle("Motion blur", "DES_MOTION_BLUR", "The game's blur when the camera moves.")),
+            preview({.label = "Bloom", .key = "DES_BLOOM",
+                .kind = NumberRow{.min = 0, .max = 200, .step = 10, .suffix = "%",
+                    .get = [] { return std::clamp(s::get_int("DES_BLOOM"), 0, 200); },
+                    .set = [](int v) { s::set("DES_BLOOM", std::to_string(v)); },
+                    .format = [](int v) { return v == 0 ? std::string("Off") : std::to_string(v) + "%"; }},
+                .help = "The glow around bright light and the sky. 100% is the game's own; lower dims it, Off "
+                        "removes it."}),
         }},
     }});
 

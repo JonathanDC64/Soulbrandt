@@ -1201,6 +1201,32 @@ extern "C" int des_player_xyz(float* x, float* y, float* z)
     return player_pos(x, y, z, &stamina, &speed) ? 1 : 0;
 }
 
+/* DES_SHADOW_DIST=100..200: how far out the area's shadows reach, in percent
+ * of its own SHADOW_BANK distances; 100, the default, is the game's. The
+ * shadow update 0x002186E8 blends the area's two rows (0x005DB7F0) into a
+ * buffer on its stack at r1 + 0x80: beginDist +0x20, endDist +0x24,
+ * calibulateFar +0x28, fadeBeginDist +0x2C, fadeDist +0x30, which it then
+ * copies for the shadow camera (0x000C6CB8). The lifter calls this at
+ * 0x002187C8, the first instruction past the blend (--insn-hooks). The end
+ * and both fades are scaled together, so each row keeps its fade's shape.
+ * Never past 300 m, the reach of the rows that have no fade (fadeDist -1):
+ * rows already that far out are left alone. Cutscenes keep their own. Live. */
+extern "C" void des_shadow_dist(ppu_context* ctx, uint32_t addr)
+{
+    (void)addr;
+    constexpr float kFarthest = 300.0f;
+    static int pct = 100;
+    PS3_KNOB(pct, std::clamp(ps3_env_int("DES_SHADOW_DIST", 100), 100, 200));
+    if (pct == 100 || cutscene_playing()) return;
+    const uint32_t blend = (uint32_t)ctx->gpr[1] + 0x80u;
+    const float end = vm_readf(blend + 0x24);
+    if (!(end > 0.0f) || end >= kFarthest) return;
+    const float k = std::min((float)pct * 0.01f, kFarthest / end);
+    vm_writef(blend + 0x24, end * k);
+    vm_writef(blend + 0x2C, vm_readf(blend + 0x2C) * k);
+    vm_writef(blend + 0x30, vm_readf(blend + 0x30) * k);
+}
+
 /* DES_DOF=0: no depth of field. The image-process update 0x00218428 blends
  * the area's two DOF_BANK rows (0x005EAF18) into a buffer on its stack at
  * r1 + 0xD0: far begin, far end, far strength (+0x08), near begin, near end,
@@ -1218,6 +1244,32 @@ extern "C" void des_dof(ppu_context* ctx, uint32_t addr)
     const uint32_t blend = (uint32_t)ctx->gpr[1] + 0xD0u;
     vm_writef(blend + 0x08, 0.0f);
     vm_writef(blend + 0x14, 0.0f);
+}
+
+/* DES_BLOOM=0..200: the bloom's strength in percent; 100, the default, is
+ * the game's own. The image-process update 0x00218218 builds the vector it
+ * hands the final composite (0x003E7238) in v31 from the area's ToneMapBank
+ * row, lane 1 being the bloom's strength x 0.01, which the composite shader
+ * (fp 0xB42C01) adds to the picture as c1.x x the bloom texture. The lifter
+ * calls this after the vor v2,v31,v31 at 0x0021830C (--insn-hooks), the copy
+ * made for that call, so only the composite's copy is scaled. The vector
+ * registers hold the guest's bytes (big-endian lanes). Live. */
+extern "C" void des_bloom(ppu_context* ctx, uint32_t addr)
+{
+    (void)addr;
+    static int pct = 100;
+    PS3_KNOB(pct, std::clamp(ps3_env_int("DES_BLOOM", 100), 0, 200));
+    if (pct == 100) return;
+    uint8_t* lane = ctx->vr[2].b + 4;
+    uint32_t w = (uint32_t)lane[0] << 24 | (uint32_t)lane[1] << 16 | (uint32_t)lane[2] << 8 | lane[3];
+    float f;
+    std::memcpy(&f, &w, sizeof f);
+    f *= (float)pct * 0.01f;
+    std::memcpy(&w, &f, sizeof w);
+    lane[0] = (uint8_t)(w >> 24);
+    lane[1] = (uint8_t)(w >> 16);
+    lane[2] = (uint8_t)(w >> 8);
+    lane[3] = (uint8_t)w;
 }
 
 #ifndef PS3_GAME_SPLIT   /* DES_SPLIT: the game DLL's (ps3emu/game_split.h) */
