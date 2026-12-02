@@ -36,6 +36,7 @@ bool sPluginsGiven = false;   // DES_PLUGINS was set by hand, not by apply()
 std::string sPluginsSet;      // what apply() set DES_PLUGINS to
 std::vector<std::string> sPluginNames;   // the plugins apply() set, by file name
 std::vector<fs::path> sPluginPaths;      // and by path
+std::vector<std::string> sPluginSums;    // and the set sum each had then (des_ui_plugin_check checks it again)
 // What the plugin loader made of each (des_ui_plugin_result): its DES_PLUGINS path -> "" (loaded) or why not
 std::mutex sPluginResultsMtx;
 std::map<std::string, std::string> sPluginResults;
@@ -74,6 +75,30 @@ bool same_name(std::string a, std::string b) {   // (file names: Windows' don't 
 bool plugin_allowed(const fs::path& list, const std::string& sum) {
     return !sum.empty() && consent(list, sum, "") == Consent::Allowed;
 }
+
+// ---- A plugin's set (review 12-01, D4): the plugin and the libraries the system would load beside it ----
+// LoadLibraryExW (LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR) and dlopen ($ORIGIN) take a plugin's libraries from its folder, so
+// the player's yes covers all of them: each one's SHA-256 goes into the set's sum, and a changed, added or removed
+// library changes it.
+
+// A library the system could load for a plugin: a .dll on Windows; a .so (or .so.<n>) or .dylib elsewhere.
+bool library_file(const fs::path& p) {
+    std::string n = utf8(p.filename());
+    for (char& c : n) c = char(std::tolower(static_cast<unsigned char>(c)));
+    const auto ends = [&](const char* e) {
+        const std::size_t k = std::strlen(e);
+        return n.size() > k && n.compare(n.size() - k, k, e) == 0;
+    };
+#ifdef _WIN32
+    return ends(".dll");
+#else
+    return ends(".so") || ends(".dylib") || n.find(".so.") != std::string::npos;
+#endif
+}
+
+constexpr std::size_t kSetMost = 512;   // libraries past this beside a plugin: not read (none brings so many)
+
+// ---- (end of the set's helpers; plugin_set_sum is below, with the module's other plugin functions) ----
 
 // The allowed list's lines, all of them (none when it isn't there yet).
 std::vector<std::string> allowed_lines(const fs::path& list) {
@@ -1493,11 +1518,14 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
     sPluginsGiven = givenPlugins && *givenPlugins && sPluginsSet != givenPlugins;
     sPluginNames.clear();
     sPluginPaths.clear();
+    sPluginSums.clear();
     if (!sPluginsGiven && !sPluginsSet.empty()) {   // (a test's second apply: not the last one's plugins)
         ps3_setenv("DES_PLUGINS", "");
         sPluginsSet.clear();
     }
-    if (sPluginsGiven) {
+    if (sPluginsGiven && !plugins_run_here()) {   // (the loader says why none loads; nothing to keep offline)
+        std::fprintf(stderr, "[mods] DES_PLUGINS is set, but %s\n", plugins_not_here());
+    } else if (sPluginsGiven) {
         sGameplay = true;
         std::fprintf(stderr, "[mods] DES_PLUGINS is set: a plugin can change anything, so this session stays offline "
                      "(not in seamless co-op)\n");
@@ -1575,7 +1603,8 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
          * 4g): the port's sizes for mods (des_vram.cpp) and the meter go by this as well as PS3_VFS_MODS. */
         if (!sInUse.empty()) ps3_setenv("DES_MODS_ON", "1");
         /* The profile's plugins that the player allowed, for the plugin loader (des_plugins.cpp), unless a test named
-         * its own. A plugin is native code: it loads only when this exact file (its SHA-256) is in the allowed list. */
+         * its own. A plugin is native code: it loads only when its set (this exact file and every library in its
+         * folder, plugin_set_sum) is in the allowed list. Where plugins don't run, none is handed over. */
         if (const char* given = std::getenv("DES_PLUGINS"); !given || !*given) {
             const fs::path list = dataDir / kPluginsAllowed;
             std::vector<std::string> natives;
@@ -1589,17 +1618,27 @@ void apply(const fs::path& dataDir, const std::optional<std::string>& enabledLis
                     std::fprintf(stderr, "[mods]   plugin %s: not loaded: %s\n", utf8(n).c_str(), kPluginBar);
                     continue;
                 }
-                const std::string sum = ui::sha256_file(n);
+                if (!plugins_run_here()) {
+                    std::fprintf(stderr, "[mods]   plugin %s: not loaded, %s\n", utf8(n).c_str(), plugins_not_here());
+                    continue;
+                }
+                std::vector<std::string> besides;
+                const std::string sum = plugin_set_sum(n, &besides);
                 if (sum.empty() || !plugin_allowed(list, sum)) {
                     std::fprintf(stderr, "[mods]   plugin %s: not loaded, not allowed yet. It is native code that runs "
-                                 "with your rights, like any program. To allow this file, select it under Plugins in "
-                                 "the Mods screen, or add the line \"%s %s\" to %s\n", utf8(n).c_str(), sum.c_str(),
+                                 "with your rights, like any program. To allow it, select it under Plugins in the "
+                                 "Mods screen, or add the line \"%s %s\" to %s\n", utf8(n).c_str(), sum.c_str(),
                                  utf8(n.filename()).c_str(), utf8(list).c_str());
+                    if (!besides.empty())
+                        std::fprintf(stderr, "[mods]   (that sum covers it and the %zu other librar%s in its folder: "
+                                     "%s)\n", besides.size(), besides.size() == 1 ? "y" : "ies",
+                                     join(besides, ", ").c_str());
                     continue;
                 }
                 natives.push_back(utf8(n));
                 sPluginNames.push_back(utf8(n.filename()));
                 sPluginPaths.push_back(n);
+                sPluginSums.push_back(sum);
             }
             if (!natives.empty()) {
                 sPluginsSet = join(natives, "|");
@@ -1694,8 +1733,9 @@ std::vector<Plugin> plugins(const fs::path& dataDir) {
         p.name = utf8(n.filename());
         std::error_code ec;
         p.there = fs::is_regular_file(n, ec);
-        if (p.there) p.sum = ui::sha256_file(n);
-        if (p.sum.empty()) p.there = false;   // (there, but it can't be read)
+        if (p.there) p.sum = plugin_set_sum(n, &p.besides);
+        if (p.sum.empty()) p.there = false;   // (there, but it, or a library beside it, can't be read)
+        p.runsHere = plugins_run_here();
         p.consent = p.there ? consent(list, p.sum, p.name) : Consent::NotAllowed;
         const bool handed =
             std::any_of(sPluginPaths.begin(), sPluginPaths.end(), [&](const fs::path& l) { return l == n; });
@@ -1720,7 +1760,8 @@ std::string allow_plugin(const fs::path& dataDir, const Plugin& plugin) {
         kept.push_back(line);
     }
     if (kept.empty())
-        kept.push_back("# The plugins you allowed (docs/143 section 8): \"<SHA-256> <file name>\", a line a file.");
+        kept.push_back("# The plugins you allowed (docs/143 section 8): \"<SHA-256> <file name>\", a line a plugin. The "
+                       "sum covers the plugin and every library in its folder.");
     kept.push_back(plugin.sum + " " + plugin.name);
     return write_allowed(list, kept);
 }
@@ -1738,6 +1779,56 @@ std::string disallow_plugin(const fs::path& dataDir, const Plugin& plugin) {
         kept.push_back(line);
     }
     return found ? write_allowed(list, kept) : "";
+}
+
+// ---- A plugin's set (review 12-01, D4), continued ----
+bool plugins_run_here() {
+#if (defined(_WIN32) || defined(__linux__)) && (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
+    return true;
+#else
+    return false;
+#endif
+}
+
+const char* plugins_not_here() {
+#ifdef __APPLE__
+    return "plugins don't run on a Mac";
+#else
+    return "plugins don't run on this kind of computer";
+#endif
+}
+
+std::string plugin_set_sum(const fs::path& plugin, std::vector<std::string>* besides) {
+    if (besides) besides->clear();
+    const std::string own = ui::sha256_file(plugin);
+    if (own.empty()) return "";
+    const fs::path dir = plugin.parent_path();
+    std::vector<std::pair<std::string, fs::path>> libs;   // (its path from the folder, '/' between names; the file)
+    std::error_code ec;
+    fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end;
+    for (; !ec && it != end; it.increment(ec)) {   // (folder links aren't followed: a library there isn't the set's)
+        std::error_code e2;
+        if (!it->is_regular_file(e2) || !library_file(it->path())) continue;
+        if (fs::equivalent(it->path(), plugin, e2)) continue;
+        std::string rel = utf8(it->path().lexically_relative(dir));
+        std::replace(rel.begin(), rel.end(), '\\', '/');
+        libs.emplace_back(rel, it->path());
+        if (libs.size() > kSetMost) return "";
+    }
+    if (ec) return "";   // (its folder couldn't be read to the end: no sum, so it isn't allowed)
+    if (libs.empty()) return own;   // (alone: the file's own sum, as in the lists before sets)
+    std::sort(libs.begin(), libs.end());
+    ui::Sha256 h;
+    const std::string head = "soulbrandt plugin set 1\n" + own + "\n";
+    h.add(head.data(), head.size());
+    for (const auto& [rel, file] : libs) {
+        const std::string sum = ui::sha256_file(file);
+        if (sum.empty()) return "";
+        const std::string line = sum + " " + rel + "\n";
+        h.add(line.data(), line.size());
+        if (besides) besides->push_back(rel);
+    }
+    return h.hex();
 }
 
 std::string gameplay_names() {
@@ -1780,6 +1871,24 @@ extern "C" void des_ui_plugin_result(const char* path, const char* why) {
     if (!path) return;
     std::lock_guard<std::mutex> lk(ui::mods::sPluginResultsMtx);
     ui::mods::sPluginResults[path] = why ? why : "";
+}
+
+// des_ui.h: from the plugin loader, right before it loads a plugin that apply() handed over: its set read again (no
+// cache) against the sum apply() allowed. 1 when it may load (or it isn't apply's: a test's DES_PLUGINS), else 0
+// with why in the player's words.
+extern "C" int des_ui_plugin_check(const char* path, char* why, unsigned n) {
+    if (!path) return 0;
+    for (std::size_t i = 0; i < ui::mods::sPluginPaths.size(); i++) {
+        if (ui::mods::utf8(ui::mods::sPluginPaths[i]) != path) continue;
+        if (ui::mods::plugin_set_sum(ui::mods::sPluginPaths[i]) == ui::mods::sPluginSums[i]) return 1;
+        std::fprintf(stderr, "[mods]   plugin %s: it, or a library in its folder, changed since the game started: "
+                     "not loaded\n", path);
+        if (why && n)
+            std::snprintf(why, n, "%s", "it, or a file in its folder, changed after you allowed it. Select it to "
+                                        "check it again");
+        return 0;
+    }
+    return 1;
 }
 
 // des_ui.h: for des_vram.cpp, the file loader's heap.

@@ -46,10 +46,19 @@ void note_plugins_waiting(const std::vector<mods::Plugin>& plugins) {
 
 // What a plugin can do, said before the player allows it (docs/143 section 8).
 std::string plugin_warning(const mods::Plugin& p) {
+    std::string besides;
+    if (!p.besides.empty()) {   // (D4: the yes covers the libraries in its folder too)
+        const std::size_t shown = std::min<std::size_t>(p.besides.size(), 3);
+        for (std::size_t i = 0; i < shown; i++) besides += (i ? ", " : "") + p.besides[i];
+        if (p.besides.size() > shown) besides += " and " + std::to_string(p.besides.size() - shown) + " more";
+        besides = " Its folder has " + std::to_string(p.besides.size()) +
+                  (p.besides.size() == 1 ? " other program file" : " other program files") + " it can load (" +
+                  besides + "): allowing it allows them too, and a change to any of them asks again.";
+    }
     return p.name + " is a plugin: a program that runs inside the game with the same rights as you. It can read, "
            "change or delete your files and do anything else a program can. Allow it only if you trust the people "
-           "who made it and you got it from them. Online play is off while it's on (seamless co-op still works). It "
-           "loads the next time the game starts.";
+           "who made it and you got it from them." + besides + " Online play is off while it's on (seamless co-op "
+           "still works). It loads the next time the game starts.";
 }
 
 }  // namespace
@@ -374,7 +383,7 @@ void ModsState::update_program() {
 void ModsState::ask_plugin(std::size_t j) {
     if (j >= plugins.size()) return;
     const mods::Plugin p = plugins[j];
-    if (!p.there) {
+    if (!p.there || !p.runsHere) {   // (where plugins don't run, there is nothing to allow)
         play_sound(kSoundWarning);
         return;
     }
@@ -429,6 +438,7 @@ std::string ModsState::plugin_line(std::size_t j) const {
     if (j >= plugins.size()) return "";
     const mods::Plugin& p = plugins[j];
     if (!p.there) return "The file isn't there.";
+    if (!p.runsHere) return std::string("Not used: ") + mods::plugins_not_here() + ".";
     if (p.consent == mods::Consent::Allowed && !p.notLoaded.empty()) return "Allowed, but it didn't load: " + p.notLoaded + ".";
     if (p.consent == mods::Consent::Allowed)
         return p.loaded ? "Allowed and running. Online play is off while it's on." : "Allowed. It loads after a restart.";
@@ -442,11 +452,19 @@ std::string ModsState::plugin_note(std::size_t j) const {
     const mods::Plugin& p = plugins[j];
     if (!p.there)   // (the path is in the log: a long one runs out of the summary's box)
         return "The mod profile lists this file, and it isn't there. Check its path in the profile.";
+    if (!p.runsHere)
+        return "The mod profile lists this plugin, and " + std::string(mods::plugins_not_here()) +
+               " (their hooks need a Windows or Linux PC with an x86-64 processor). The game starts without it, and "
+               "online play stays on.";
     if (p.consent == mods::Consent::Allowed && !p.notLoaded.empty())
         return "You allowed this file, but the game couldn't load it: " + p.notLoaded +
                ". Check that it's a plugin made for this game and for this PC. Select it to stop allowing it.";
     if (p.consent == mods::Consent::Allowed)
-        return "You allowed this file. If it changes, the game asks again. Select it to stop allowing it.";
+        return p.besides.empty()
+                   ? "You allowed this file. If it changes, the game asks again. Select it to stop allowing it."
+                   : "You allowed this file and the " + std::to_string(p.besides.size()) +
+                         (p.besides.size() == 1 ? " library" : " libraries") +
+                         " in its folder. If any of them changes, the game asks again. Select it to stop allowing it.";
     return plugin_warning(p);
 }
 

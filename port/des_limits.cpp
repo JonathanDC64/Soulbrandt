@@ -96,13 +96,17 @@ extern "C" void des_limit_loader_heap(const char* file, double mb, unsigned heap
     hit(kLoaderHeap, d);
 }
 
-/* For des_game_error (des_options.cpp): each of the game's error reports. */
+/* For des_game_error (des_options.cpp): each of the game's error reports. Those the log leaves out (past the first
+ * 32, all but every 100th) come with no file: they are counted, so the report's "last" is the last logged, and every
+ * 8th of them still asks whether a heap is full (a heap that fills during a flood is named soon). */
 extern "C" void des_limit_game_error(const char* file, int line, const char* msg)
 {
-    ++s_errors;
-    {
+    const unsigned k = ++s_errors;
+    if (file && msg) {
         std::lock_guard<std::mutex> lock(s_mtx);
         s_last_error = std::string(file) + ":" + std::to_string(line) + " " + msg;
+    } else if (k % 8) {
+        return;
     }
     char heap[32];
     if (modded() && des_memstat_full(heap, sizeof heap)) hit(kHeapFull, heap);

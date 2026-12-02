@@ -58,6 +58,12 @@ unsigned long long des_ui_mods_largest_load(char* which, unsigned n);
  * The Mods screens show it on the plugin's row (mods.cpp). */
 void des_ui_plugin_result(const char* path, const char* why);
 
+/* For the plugin loader, right before it loads a plugin in DES_PLUGINS: 1 when
+ * it may (the files the player allowed are as they were, mods.cpp's set sum;
+ * or the Mods screens didn't name it: a test's own list), else 0 with why in
+ * the player's words in why (n bytes). */
+int des_ui_plugin_check(const char* path, char* why, unsigned n);
+
 /* A limit of the game's reached with mods on, the first time this session (des_limits.cpp): kind as des_limits.cpp
  * numbers them (0 character types, 1 sound banks, 2 sound bank IDs, 3 point lights, 4 the file loader's heap, whose
  * detail starts "<mod>: <file>", 5 a full heap, whose detail is its name), the limit and what the game does then in

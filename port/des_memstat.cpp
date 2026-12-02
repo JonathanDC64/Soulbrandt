@@ -37,8 +37,9 @@
  * A block that lives less than a millisecond can be missed, so a peak here can
  * be a little under the true one.
  *
- * With mods on (PS3_VFS_MODS), the same thread runs quietly, every 5 ms, for the Mods screens' memory meter
- * (des_memstat_meter): each heap's most use in this area, the area being the world whose map files the game last
+ * With mods on (PS3_VFS_MODS), the heaps are read quietly for the Mods screens' memory meter (des_memstat_meter):
+ * at each file the game opens, and every 5 ms by a thread that runs only while the meter is read (the Mods screens
+ * open, and 2 s after) and stops at the game's exit. The meter shows each heap's most use in this area, the area being the world whose map files the game last
  * opened (map/mapstudio/mWW_..., through ps3recomp's mods hook, ps3_vfs_set_mod_hook). The hook also hands the UI
  * each file a mod serves (des_ui_mods_file_seen), so a limit reached can name the mod with the largest share of the
  * area (des_limits.cpp, mods_limits.cpp). A game error with a heap all but full names that heap (des_memstat_full).
@@ -65,6 +66,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <atomic>
+#include <condition_variable>
 #include <cstring>
 #include <initializer_list>
 #include <mutex>
@@ -110,7 +113,12 @@ Heap s_heaps[] = {{"MAIN"}, {"HAVOK", true}, {"HGSYS"},  {"CORERES"}, {"FFX"},  
                   {"LOCAL", false, true}};
 std::mutex s_mtx;   /* s_heaps, between the thread and des_memstat_report */
 bool s_on = false;
-bool s_meter = false;   /* the quiet thread for the meter runs (mods on) */
+bool s_meter = false;   /* the meter's quiet reads are on (mods on) */
+bool s_polling = false; /* the meter's thread runs (it reads while the meter is read; under s_mtx) */
+std::chrono::steady_clock::time_point s_asked;   /* the meter's last read (under s_mtx) */
+std::condition_variable s_wake;                  /* the threads' sleep, cut short at the exit */
+std::atomic<bool> s_stop{false};                 /* the game is ending: the threads read no more */
+std::atomic<int> s_threads{0};                   /* the threads still running */
 int s_world = -1;       /* the area: the world whose map files the game last opened (-1: none yet) */
 int s_level = 0;    /* DES_MEMSTAT */
 
@@ -200,21 +208,44 @@ void table(const char* why, bool once = false)
     fprintf(stderr, "[memstat]   the port's guest heap: %.1f MB in use now, %.1f MB at most\n", mb(cur), mb(peak));
 }
 
+/* DES_MEMSTAT's thread (a table every `every` s), or the meter's (quiet: it ends 2 s after the meter's last read).
+ * Both end at the game's exit (stop_threads). */
 void run(int every, bool quiet)
 {
     using clock = std::chrono::steady_clock;
     auto next = clock::now() + std::chrono::seconds(every);
-    for (;;) {
-        {
-            std::lock_guard<std::mutex> lk(s_mtx);
-            sample(quiet);
-            if (every > 0 && clock::now() >= next) {
-                table("timed");
-                next += std::chrono::seconds(every);
-            }
+    std::unique_lock<std::mutex> lk(s_mtx);
+    while (!s_stop.load()) {
+        if (quiet && clock::now() - s_asked > std::chrono::seconds(2)) break;
+        sample(quiet);
+        if (every > 0 && clock::now() >= next) {
+            table("timed");
+            next += std::chrono::seconds(every);
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(quiet ? 5 : 1));
+        s_wake.wait_for(lk, std::chrono::milliseconds(quiet ? 5 : 1));
     }
+    if (quiet) s_polling = false;
+    lk.unlock();   /* (before the count: at 0 the exit may go on and take the lock and its wake with it) */
+    s_threads--;
+}
+
+/* (atexit) The threads read the game's memory: they end before the game goes. Waits at most 100 ms and takes no
+ * lock (a thread the exit ended already never says so). */
+void stop_threads()
+{
+    s_stop = true;
+    s_wake.notify_all();
+    for (int i = 0; i < 100 && s_threads.load() > 0; i++) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+}
+
+/* (s_mtx held) A thread on its way. */
+void start_thread(int every, bool quiet)
+{
+    static std::once_flag once;
+    std::call_once(once, [] { std::atexit(stop_threads); });
+    if (s_stop.load()) return;
+    s_threads++;
+    std::thread(run, every, quiet).detach();
 }
 
 /* ps3recomp's mods hook (sys_fs.h, ps3_vfs_set_mod_hook): each of the game's files the guest names with mods on.
@@ -241,6 +272,7 @@ void vfs_seen(const char* rel, int index, const char* host)
         bool fresh = false;
         {
             std::lock_guard<std::mutex> lk(s_mtx);
+            sample(true);   /* (the meter's read at each file the game opens: here a map file, the others below) */
             if (w != s_world) {
                 s_world = w;
                 fresh = true;
@@ -251,6 +283,9 @@ void vfs_seen(const char* rel, int index, const char* host)
             des_limits_area();
             des_ui_mods_area(w);
         }
+    } else {
+        std::lock_guard<std::mutex> lk(s_mtx);
+        sample(true);   /* (what the last file's load took shows in the heaps now) */
     }
     if (index >= 0) des_ui_mods_file_seen(rel, index, host);
 }
@@ -414,9 +449,8 @@ extern "C" void des_memstat_init(void)
     const char* v = std::getenv("DES_MEMSTAT");
     if (!v || (s_level = std::atoi(v)) <= 0) {
         if (!modsOn) return;
-        set_globals();   /* the meter's quiet reads (mods on) */
+        set_globals();   /* the meter's quiet reads (mods on): at each file, and by a thread while it is read */
         s_meter = true;
-        std::thread(run, 0, true).detach();
         return;
     }
     set_globals();
@@ -424,7 +458,8 @@ extern "C" void des_memstat_init(void)
     const int every = e && *e ? std::atoi(e) : 60;
     s_on = true;
     fprintf(stderr, "[memstat] DES_MEMSTAT: the game's heaps, read each millisecond; a table every %d s\n", every);
-    std::thread(run, every, false).detach();
+    std::lock_guard<std::mutex> lk(s_mtx);
+    start_thread(every, false);
 }
 
 /* For the Mods screens' memory meter (des_ui.h's DesMeterRow, mods_limits.cpp): the heaps a mod can fill, each with
@@ -446,6 +481,14 @@ extern "C" unsigned des_memstat_meter(DesMeterRow* rows, unsigned n)
 {
     std::lock_guard<std::mutex> lk(s_mtx);
     if (!s_on && !s_meter) return 0;
+    if (!s_on) {   /* (read now, and a thread follows the peaks while the meter is read) */
+        s_asked = std::chrono::steady_clock::now();
+        sample(true);
+        if (!s_polling && !s_stop.load()) {
+            s_polling = true;
+            start_thread(0, true);
+        }
+    }
     unsigned k = 0;
     for (const Heap& h : s_heaps) {
         if (k >= n || !h.size || !fillable(h)) continue;

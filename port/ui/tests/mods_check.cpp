@@ -1018,23 +1018,25 @@ x.y = 1
         write(t / "plugins" / "yes.dll", "plugin one");
         write(t / "plugins" / "no.dll", "plugin two");
         write(t / "plugins" / "off.dll", "plugin three");
-        write(t / "plugins_allowed.txt", "# allowed\n" + ui::sha256_file(t / "plugins" / "yes.dll") + " yes.dll\n" +
-                                             ui::sha256_file(t / "plugins" / "off.dll") + " off.dll\n");
+        // (one folder: on Windows each one's set has the other two in it, so the list has the set sums)
+        write(t / "plugins_allowed.txt", "# allowed\n" + plugin_set_sum(t / "plugins" / "yes.dll") + " yes.dll\n" +
+                                             plugin_set_sum(t / "plugins" / "off.dll") + " off.dll\n");
         write(t / "mods" / "soulbrandt.me3",
               "profileVersion = \"v1\"\n[[packages]]\npath = 'A'\n[[natives]]\npath = '" + utf8(t / "plugins" / "no.dll") +
                   "'\n[[natives]]\npath = '" + utf8(t / "plugins" / "yes.dll") + "'\n[[natives]]\npath = '" +
                   utf8(t / "plugins" / "off.dll") + "'\nenabled = false\n");
         apply(t);
+        const bool here = plugins_run_here();   // (on a Mac none loads, and the session stays online)
         const std::string first = env("DES_PLUGINS");
         // A plugin that loads keeps the session offline, as a gameplay mod (A alone is a look mod)
-        const bool offline = gameplay_in_use() && gameplay_names() == "the plugin yes.dll";
+        const bool offline = here ? gameplay_in_use() && gameplay_names() == "the plugin yes.dll" : !gameplay_in_use();
         // The allowed file changed: its sum is another, so it must be allowed again. (No reset of DES_PLUGINS in
         // between: apply knows the last one's value is its own, not one given by hand.)
         write(t / "plugins" / "yes.dll", "plugin one, changed");
         next_start(t);
         const std::string second = env("DES_PLUGINS");
         const bool online = !gameplay_in_use();
-        return all({expect(first == utf8(t / "plugins" / "yes.dll"), "DES_PLUGINS " + first),
+        return all({expect(first == (here ? utf8(t / "plugins" / "yes.dll") : std::string()), "DES_PLUGINS " + first),
                     expect(offline, "with the plugin: " + gameplay_names()),
                     expect(second.empty(), "after a change: DES_PLUGINS " + second),
                     expect(online, "after a change, still gameplay: " + gameplay_names())});
@@ -1059,17 +1061,20 @@ x.y = 1
         p = plugins(t);
         const bool afterAllow = p.size() == 3 && p[0].consent == Consent::Allowed && !p[0].loaded &&
                                 p[1].consent == Consent::NotAllowed;
-        // The next start loads it; the list keeps the player's own lines
+        // The next start loads it (where plugins run: not on a Mac); the list keeps the player's own lines
+        const bool here = plugins_run_here();
         next_start(t);
         p = plugins(t);
-        const bool loaded = p.size() == 3 && p[0].loaded && env("DES_PLUGINS") == utf8(t / "plugins" / "one.dll");
+        const bool loaded = p.size() == 3 && p[0].loaded == here &&
+                            env("DES_PLUGINS") == (here ? utf8(t / "plugins" / "one.dll") : std::string());
         // The loader's word on it (des_ui_plugin_result): it didn't load, and why; then it did
         des_ui_plugin_result(utf8(t / "plugins" / "one.dll").c_str(), "it isn't a program for this PC");
         p = plugins(t);
-        const bool failed = p.size() == 3 && !p[0].loaded && p[0].notLoaded == "it isn't a program for this PC";
+        const bool failed = p.size() == 3 && !p[0].loaded &&
+                            (!here || p[0].notLoaded == "it isn't a program for this PC");
         des_ui_plugin_result(utf8(t / "plugins" / "one.dll").c_str(), "");
         p = plugins(t);
-        const bool loadedAfter = p.size() == 3 && p[0].loaded && p[0].notLoaded.empty();
+        const bool loadedAfter = p.size() == 3 && p[0].loaded == here && p[0].notLoaded.empty();
         const std::string list = read_text(t / "plugins_allowed.txt");
         const bool kept = list.find("# mine") != std::string::npos && list.find("ffff other.dll") != std::string::npos;
         // Changed since it was allowed: Changed; allowing it again leaves one line for it
@@ -1103,7 +1108,9 @@ x.y = 1
         ps3_setenv("DES_PLUGINS", "given.dll");
         apply(t, "A");
         const std::string plugins = env("DES_PLUGINS");
-        const bool gameplay = gameplay_in_use() && gameplay_names() == "DES_PLUGINS";
+        // (where plugins don't run, as on a Mac, none loads: still online)
+        const bool gameplay = plugins_run_here() ? gameplay_in_use() && gameplay_names() == "DES_PLUGINS"
+                                                 : !gameplay_in_use();
         ps3_setenv("DES_PLUGINS", "");
         apply(t, "A");
         return all({expect(plugins == "given.dll", "DES_PLUGINS " + plugins),

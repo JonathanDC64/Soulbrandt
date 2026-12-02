@@ -1,5 +1,6 @@
 /* A plugin for plugin_load_check: it uses every function of the table (des_plugin.h) and keeps what it saw, which the
- * check reads through probe_get. Built twice: as it is, and with PROBE_NO_INIT (a library without des_plugin_init). */
+ * check reads through probe_get. Built three times: as it is, with PROBE_NO_INIT (a library without des_plugin_init),
+ * and with PROBE_FAIL_INIT (its init hooks, asks for frames, then returns 7: the loader takes both out again). */
 #include "../des_plugin.h"
 
 #ifdef _WIN32
@@ -61,6 +62,10 @@ EXPORT int des_plugin_init(const des_plugin_api* api)
     s.hook_rc = s_target ? api->hook(s_target, my_fn, &s_orig) : -2;
     s.on_frame_rc = api->on_frame(every_frame, 0);
     api->log("probe", "hooked 0x%08X (rc %d)", PROBE_ADDR, s.hook_rc);
+#ifdef PROBE_FAIL_INIT
+    return 7;
+#else
     return s.hook_rc;
+#endif
 }
 #endif

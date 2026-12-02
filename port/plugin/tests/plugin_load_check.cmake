@@ -11,7 +11,10 @@ add_library(plugin_check_probe MODULE EXCLUDE_FROM_ALL "${_pt}/probe_plugin.c")
 add_library(plugin_check_game MODULE EXCLUDE_FROM_ALL "${_pt}/game_module.c")
 add_library(plugin_check_noinit MODULE EXCLUDE_FROM_ALL "${_pt}/probe_plugin.c")
 target_compile_definitions(plugin_check_noinit PRIVATE PROBE_NO_INIT=1)
-set_target_properties(plugin_check_probe plugin_check_noinit plugin_check_game PROPERTIES PREFIX "")
+add_library(plugin_check_failinit MODULE EXCLUDE_FROM_ALL "${_pt}/probe_plugin.c")
+target_compile_definitions(plugin_check_failinit PRIVATE PROBE_FAIL_INIT=1)
+set_target_properties(plugin_check_probe plugin_check_noinit plugin_check_failinit plugin_check_game PROPERTIES
+    PREFIX "")
 add_executable(plugin_load_check EXCLUDE_FROM_ALL "${_pt}/plugin_load_check.cpp" "${_pp}/des_plugins.cpp"
     "${_pp}/ui/src/mods.cpp" "${_pp}/ui/src/sha256.cpp" "${_pt}/stub/mods_merge_stub.cpp")
 target_include_directories(plugin_load_check BEFORE PRIVATE "${_pt}/stub")
@@ -25,6 +28,6 @@ if(MSVC)
 endif()
 add_custom_target(plugin_load_check_run
     COMMAND plugin_load_check $<TARGET_FILE:des_sample_plugin> $<TARGET_FILE:plugin_check_probe>
-            $<TARGET_FILE:plugin_check_noinit> $<TARGET_FILE:plugin_check_game>)
+            $<TARGET_FILE:plugin_check_noinit> $<TARGET_FILE:plugin_check_game> $<TARGET_FILE:plugin_check_failinit>)
 add_dependencies(plugin_load_check_run plugin_load_check des_sample_plugin plugin_check_probe plugin_check_noinit
-    plugin_check_game)
+    plugin_check_game plugin_check_failinit)

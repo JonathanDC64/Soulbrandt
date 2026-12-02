@@ -229,7 +229,9 @@ const std::filesystem::path& profile_in_use();
 std::vector<std::filesystem::path> natives_in_use();
 
 // A plugin and the player's word on it (docs/143 section 8). The allowed list is <data folder>\plugins_allowed.txt, a
-// line a file: "<SHA-256> <file name>"; the sum decides, the name is for the reader (and tells a changed file).
+// line a plugin: "<SHA-256> <file name>"; the sum decides, the name is for the reader (and tells a changed file). The
+// sum is the plugin's set (plugin_set_sum): the plugin with every library in its folder and the folders below, since
+// the system loads those for it; a plugin alone there has its file's own SHA-256, as the lists before sets had.
 enum class Consent {
     NotAllowed,  // no line has its sum
     Allowed,
@@ -243,7 +245,18 @@ struct Plugin {
     Consent consent = Consent::NotAllowed;
     bool loaded = false;    // this session loaded it (apply set DES_PLUGINS with it, and the loader took it)
     std::string notLoaded;  // apply set it, and the loader didn't take it: why, in the player's words
+    // The libraries in its folder and below, beside it (paths from its folder, '/' between names): its sum covers
+    // them, so allowing it allows them, and a change to any of them asks again.
+    std::vector<std::string> besides;
+    bool runsHere = true;   // false where plugins can't load (a Mac, an Arm PC): its row says so, nothing asks
 };
+// Where plugins load (Windows and Linux on x86-64, as Dobby builds: port/plugin/dobby.cmake); elsewhere a profile's
+// plugins are listed but never loaded, and keep no session offline.
+bool plugins_run_here();
+// Why they don't, in the player's words ("plugins don't run on a Mac").
+const char* plugins_not_here();
+// The plugin's set sum (see Consent): "" when it or a library beside it can't be read; `besides` gets the others.
+std::string plugin_set_sum(const std::filesystem::path& plugin, std::vector<std::string>* besides = nullptr);
 std::filesystem::path plugins_allowed_file(const std::filesystem::path& dataDir);
 // What the allowed list says of a file with that sum and file name.
 Consent consent(const std::filesystem::path& allowedFile, const std::string& sum, const std::string& name);
