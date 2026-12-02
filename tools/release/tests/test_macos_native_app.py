@@ -57,6 +57,8 @@ class NativeAppTest(unittest.TestCase):
             f"{TOP}/setup/tools/setup/run_setup.py": b"print('setup')\n",
             f"{TOP}/libavutil.60.dylib": ARM64,
             f"{TOP}/libavcodec.62.dylib": ARM64,
+            f"{TOP}/libavformat.62.dylib": ARM64,
+            f"{TOP}/libswresample.6.dylib": ARM64,
             f"{TOP}/licenses/ffmpeg/README.txt": b"ffmpeg\n",
         })
         self.loader = self.d / "libvulkan.1.dylib"
@@ -106,7 +108,7 @@ class NativeAppTest(unittest.TestCase):
         self.assertEqual(lib, (c / "Frameworks" / "libMoltenVK.dylib").resolve())
         self.assertEqual((c / "Resources" / "licenses" / "MoltenVK" / "LICENSE").read_bytes(), b"apache\n")
         # (the download's FFmpeg beside the program goes in Frameworks, its licence stays in Resources)
-        for lib in ("libavutil.60.dylib", "libavcodec.62.dylib"):
+        for lib in ("libavutil.60.dylib", "libavcodec.62.dylib", "libavformat.62.dylib", "libswresample.6.dylib"):
             self.assertEqual((c / "Frameworks" / lib).read_bytes(), ARM64)
             self.assertFalse((c / "Resources" / lib).exists())
         self.assertTrue((c / "Resources" / "licenses" / "ffmpeg" / "README.txt").is_file())

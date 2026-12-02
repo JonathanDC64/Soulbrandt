@@ -55,9 +55,15 @@ jobs:
           mkdir -p host/licenses/ffmpeg host-linux/licenses/vkd3d && printf 'stand-in' > host/des_host.exe
           printf 'stand-in' > host/des_host.map && printf 'stand-in' > host-linux/des_host.map
           printf 'stand-in' > host/avcodec-62.dll && printf 'stand-in' > host/avutil-60.dll
+          printf 'stand-in' > host/avformat-62.dll && printf 'stand-in' > host/swresample-6.dll
           printf 'stand-in' > host/licenses/ffmpeg/COPYING.LGPLv2.1
           printf 'stand-in' > host-linux/des_host && printf 'stand-in' > host-linux/libvkd3d.so.1
+          for lib in avcodec.so.62 avformat.so.62 swresample.so.6 avutil.so.60; do
+            printf 'stand-in' > "host-linux/lib$lib"
+          done
           printf 'stand-in' > host-linux/licenses/vkd3d/LICENSE
+          mkdir -p host/licenses/dobby host-linux/licenses/dobby
+          printf 'stand-in' > host/licenses/dobby/LICENSE && printf 'stand-in' > host-linux/licenses/dobby/LICENSE
           for out in dist dist2; do
             python tools/release/package.py build --rev HEAD --host host/des_host.exe --linux-host host-linux \
               --out "$out" --dry-run
@@ -78,7 +84,16 @@ jobs:
           ! unzip -l dist/$name-*-windows.zip | grep -E " $name-[^/]+/(port|ps3recomp|scripts|tools|des_host)"
           unzip -l dist/$name-*-symbols.zip | grep -E '/windows/des_host\.map$'
           unzip -l dist/$name-*-symbols.zip | grep -E '/linux/des_host\.map$'
-          unzip -l dist/$name-*-windows.zip | grep -E " $name-[^/]+/avcodec-62\.dll\$"
+          # FFmpeg's four libraries (the movies; mods' music and sound files need avformat and swresample too) and
+          # the licences beside each program, Dobby's among them (native plugins' hooks, compiled into both).
+          for dll in avcodec-62 avformat-62 swresample-6 avutil-60; do
+            unzip -l dist/$name-*-windows.zip | grep -E " $name-[^/]+/$dll\.dll\$"
+          done
+          unzip -l dist/$name-*-windows.zip | grep -E " $name-[^/]+/licenses/dobby/LICENSE\$"
+          for so in avcodec.so.62 avformat.so.62 swresample.so.6 avutil.so.60; do
+            tar -tJf dist/$name-*-linux.tar.xz | grep -E "^$name-[^/]+/lib$so\$"
+          done
+          tar -tJf dist/$name-*-linux.tar.xz | grep -E "^$name-[^/]+/licenses/dobby/LICENSE\$"
           unzip -l dist/$name-*-windows.zip | grep -E " $name-[^/]+/licenses/ffmpeg/COPYING\.LGPLv2\.1\$"
           unzip -p dist/$name-*-windows.zip '*/release-files.txt' | grep -x 'avutil-60.dll'
           unzip -p dist/$name-*-windows.zip '*/release-info.txt' | grep -x "exe=$program.exe"
