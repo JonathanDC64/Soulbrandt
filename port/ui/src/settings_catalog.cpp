@@ -277,6 +277,13 @@ std::vector<TabDesc> make_tabs() {
         {"Effects", {
             preview(toggle("Depth of field", "DES_DOF", "The game's blur on distant scenery. Off keeps it sharp.")),
             preview(toggle("Motion blur", "DES_MOTION_BLUR", "The game's blur when the camera moves.")),
+            preview({.label = "Bloom", .key = "DES_BLOOM",
+                .kind = NumberRow{.min = 0, .max = 200, .step = 10, .suffix = "%",
+                    .get = [] { return std::clamp(s::get_int("DES_BLOOM"), 0, 200); },
+                    .set = [](int v) { s::set("DES_BLOOM", std::to_string(v)); },
+                    .format = [](int v) { return v == 0 ? std::string("Off") : std::to_string(v) + "%"; }},
+                .help = "The glow around bright light and the sky. 100% is the game's own; lower dims it, Off "
+                        "removes it."}),
         }},
     }});
 

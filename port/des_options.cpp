@@ -1220,6 +1220,32 @@ extern "C" void des_dof(ppu_context* ctx, uint32_t addr)
     vm_writef(blend + 0x14, 0.0f);
 }
 
+/* DES_BLOOM=0..200: the bloom's strength in percent; 100, the default, is
+ * the game's own. The image-process update 0x00218218 builds the vector it
+ * hands the final composite (0x003E7238) in v31 from the area's ToneMapBank
+ * row, lane 1 being the bloom's strength x 0.01, which the composite shader
+ * (fp 0xB42C01) adds to the picture as c1.x x the bloom texture. The lifter
+ * calls this after the vor v2,v31,v31 at 0x0021830C (--insn-hooks), the copy
+ * made for that call, so only the composite's copy is scaled. The vector
+ * registers hold the guest's bytes (big-endian lanes). Live. */
+extern "C" void des_bloom(ppu_context* ctx, uint32_t addr)
+{
+    (void)addr;
+    static int pct = 100;
+    PS3_KNOB(pct, std::clamp(ps3_env_int("DES_BLOOM", 100), 0, 200));
+    if (pct == 100) return;
+    uint8_t* lane = ctx->vr[2].b + 4;
+    uint32_t w = (uint32_t)lane[0] << 24 | (uint32_t)lane[1] << 16 | (uint32_t)lane[2] << 8 | lane[3];
+    float f;
+    std::memcpy(&f, &w, sizeof f);
+    f *= (float)pct * 0.01f;
+    std::memcpy(&w, &f, sizeof w);
+    lane[0] = (uint8_t)(w >> 24);
+    lane[1] = (uint8_t)(w >> 16);
+    lane[2] = (uint8_t)(w >> 8);
+    lane[3] = (uint8_t)w;
+}
+
 #ifndef PS3_GAME_SPLIT   /* DES_SPLIT: the game DLL's (ps3emu/game_split.h) */
 extern "C" PPU_THREAD_LOCAL void (*g_trampoline_fn)(void*);
 #endif

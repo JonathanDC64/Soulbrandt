@@ -75,6 +75,7 @@ constexpr Def kDefs[] = {
     {"DES_SLOT_HOLD", "0", Apply::Live},       // des_item_hotkeys.cpp, each frame: ms Up or Down is held to go back to the first spell or item; 0 = off
     {"DES_LIZARD_RETURN", "0", Apply::Live},   // des_seamless_scripts.cpp, at each area's load: 1 = a crystal lizard that gets away comes back
     {"DES_DOF", "1", Apply::Live},             // des_dof, read each frame
+    {"DES_BLOOM", "100", Apply::Live},         // des_bloom, read each frame
     {"RSX_AA", "0", Apply::Live},              // 0 = none, as on the PS3; 1 = FXAA, 2 = SMAA, before the HUD; per batch
     {"RSX_SCALE", "100", Apply::Live},         // the D3D12 backend remakes its render targets at the next batch
     {"RSX_OUTFILTER", "0", Apply::Live},       // 0 = bilinear, as before; 1 = area down, bicubic up; next present

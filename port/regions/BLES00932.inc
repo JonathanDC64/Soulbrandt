@@ -140,6 +140,7 @@ DES_REGION_ADDR(0x0021154C, 0x002123D4)  /* code read: the bl to the character's
 DES_REGION_ADDR(0x00211550, 0x002123D8)  /* hook des_coop_hook: after the character's writer (the form back) */
 DES_REGION_ADDR(0x002117E8, 0x00212670)  /* hook des_coop_hook: the save step's gate (a friend's own save) */
 DES_REGION_ADDR(0x00217E70, 0x00218CF8)  /* hook des_motion_blur */
+DES_REGION_ADDR(0x0021830C, 0x00219194)  /* hook des_bloom */
 DES_REGION_ADDR(0x002184DC, 0x00219364)  /* hook des_dof */
 DES_REGION_ADDR(0x00226778, 0x00227608)  /* call */
 DES_REGION_ADDR(0x0025C5EC, 0x0025D494)  /* call des_coop_hook: the area items' remove, its taken flag's set (a friend keeps its pickups) */
