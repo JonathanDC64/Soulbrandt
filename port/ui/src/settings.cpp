@@ -59,7 +59,8 @@ constexpr Def kDefs[] = {
     {"fps_custom", "90", Apply::UiOnly},       // Frame rate's Custom number, kept while a fixed rate is chosen
     {"DES_CUTFPS", "1", Apply::Live},          // des_options.cpp's cutfps_on, read at each flip; 0 = 30 fps
     {"DES_MOTION_BLUR", "1", Apply::Live},     // des_motion_blur, read each frame
-    {"DES_SHADOW_DIST", "100", Apply::Live},   // des_shadow_dist, % of the area's shadow reach; read each frame
+    {"DES_SHADOW_DIST", "100", Apply::Live},   // des_shadow_dist, % of the area's shadow reach; read each frame. No
+                                               // row (hard to see in play): settings.ini or the environment only
     {"DES_VSYNC", "1", Apply::Live},           // 1, 0, even, vrr; des_options.cpp sets RSX_VSYNC from it at each flip
     {"fps_counter", "0", Apply::UiOnly},       // perf_overlay.cpp: 1 = the frame rate in a corner, 2 = with frame times
     {"fps_counter_at", "", Apply::UiOnly},     // its place on the top edge: "" = the right, "centre", "left"

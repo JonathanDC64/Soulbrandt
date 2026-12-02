@@ -1210,7 +1210,10 @@ extern "C" int des_player_xyz(float* x, float* y, float* z)
  * 0x002187C8, the first instruction past the blend (--insn-hooks). The end
  * and both fades are scaled together, so each row keeps its fade's shape.
  * Never past 300 m, the reach of the rows that have no fade (fadeDist -1):
- * rows already that far out are left alone. Cutscenes keep their own. Live. */
+ * rows already that far out are left alone. Cutscenes keep their own. Live.
+ * No Settings row: the change is hard to see in play (2x draws up to about
+ * a quarter more shadow casters for a picture that looks the same), so it is
+ * set in settings.ini or the environment only. */
 extern "C" void des_shadow_dist(ppu_context* ctx, uint32_t addr)
 {
     (void)addr;
