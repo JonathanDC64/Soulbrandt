@@ -163,18 +163,50 @@ void ModsState::load() {
     plugins = mods::plugins(report::data_dir());
     note_plugins_waiting(plugins);
     mConsentSeen = sConsentChanges;
+    mOrderSeen = mods::read_order(dir, &mOrderFound);
     refresh_overlaps();
 }
 
-void ModsState::save() {
-    if (mods::write_order(dir, mods::entries(all))) return;
+bool ModsState::save() {
+    const std::vector<mods::Entry> order = mods::entries(all);
+    if (mods::write_order(dir, order)) {
+        mOrderSeen = order;
+        mOrderFound = true;
+        return true;
+    }
     play_sound(kSoundWarning);
     push_toast({
         .type = "warning",
         .title = "Your change wasn't saved",
-        .content = "The mods folder can't be written to: " + mods::utf8(dir / mods::kOrderFile),
+        .content = escape("The list is as it was: the mods folder can't be written to (" +
+                          mods::utf8(dir / mods::kOrderFile) + ")."),
         .duration = std::chrono::seconds(8),
     });
+    return false;
+}
+
+bool ModsState::changed_outside() const {
+    bool found = false;
+    const std::vector<mods::Entry> now = mods::read_order(dir, &found);
+    const auto same = [](const mods::Entry& a, const mods::Entry& b) { return a.name == b.name && a.on == b.on; };
+    return found != mOrderFound || now.size() != mOrderSeen.size() ||
+           !std::equal(now.begin(), now.end(), mOrderSeen.begin(), same);
+}
+
+// The order file changed since the list was read (a mod manager, or the player in an editor): the change isn't made
+// over it; the list is read again (lookAgain) and the player is told.
+bool ModsState::keep_outside_change() {
+    if (!changed_outside()) return false;
+    lookAgain = true;
+    play_sound(kSoundWarning);
+    push_toast({
+        .type = "warning",
+        .title = "The list changed outside the game",
+        .content = "Another program changed the mods folder's order file. The list now shows its change: make yours "
+                   "again.",
+        .duration = std::chrono::seconds(8),
+    });
+    return true;
 }
 
 void ModsState::refresh_overlaps() {
@@ -240,17 +272,23 @@ bool ModsState::restart_shown() const {
 std::size_t ModsState::move(std::size_t i, int step) {
     if (i >= all.size() || !all[i].usable()) return all.size();
     const std::size_t to = neighbour(i, step);
-    if (fixed() || to >= all.size()) return all.size();
+    if (fixed() || to >= all.size() || keep_outside_change()) return all.size();
     std::swap(all[i], all[to]);
-    save();
+    if (!save()) {   // (the list as the file still has it)
+        std::swap(all[i], all[to]);
+        return all.size();
+    }
     refresh_overlaps();
     return to;
 }
 
 bool ModsState::toggle(std::size_t i) {
-    if (i >= all.size() || !all[i].usable() || fixed()) return false;
+    if (i >= all.size() || !all[i].usable() || fixed() || keep_outside_change()) return false;
     all[i].enabled = !all[i].enabled;
-    save();
+    if (!save()) {
+        all[i].enabled = !all[i].enabled;
+        return false;
+    }
     refresh_overlaps();
     return true;
 }
@@ -262,7 +300,7 @@ std::string ModsState::fix(std::size_t i) {
         if (mReading) {   // (setup runs for one mod at a time, and a press on the same one doesn't start it twice)
             const std::string err = reading(m.name) ? "setup is still reading it"
                                                     : "setup is reading the program of " + mReading->name;
-            push_toast({.type = "warning", .title = "Mod not fixed", .content = m.name + ": " + err + ".",
+            push_toast({.type = "warning", .title = "Mod not fixed", .content = escape(m.name + ": " + err + "."),
                         .duration = std::chrono::seconds(4)});
             return err;
         }
@@ -272,7 +310,7 @@ std::string ModsState::fix(std::size_t i) {
         if (!run->engine.start_command({"eboot-mods", mods::utf8(m.folder), "--data", mods::utf8(setup::data_dir())}))
             err = run->engine.why().empty() ? std::string("setup could not start") : run->engine.why();
         if (!err.empty()) {
-            push_toast({.type = "warning", .title = "Mod not fixed", .content = m.name + ": " + err,
+            push_toast({.type = "warning", .title = "Mod not fixed", .content = escape(m.name + ": " + err),
                         .duration = std::chrono::seconds(6)});
             return err;
         }
@@ -284,8 +322,8 @@ std::string ModsState::fix(std::size_t i) {
     push_toast({
         .type = err.empty() ? "" : "warning",
         .title = err.empty() ? "Mod fixed" : "Mod not fixed",
-        .content = err.empty() ? m.name + " is ready. Select it to turn it on."
-                               : m.name + ": " + err + ". Some of its files may have moved already.",
+        .content = escape(err.empty() ? m.name + " is ready. Select it to turn it on."
+                                      : m.name + ": " + err + ". Some of its files may have moved already."),
         .duration = std::chrono::seconds(6),
     });
     lookAgain = true;
@@ -318,8 +356,9 @@ void ModsState::update_program() {
     push_toast({
         .type = err.empty() ? "" : "warning",
         .title = err.empty() ? "Mod fixed" : "Mod not fixed",
-        .content = err.empty() ? name + ": setup kept its program's changes as a patch file. Select it to turn it on."
-                               : name + ": " + err,
+        .content = escape(err.empty() ? name + ": setup kept its program's changes as a patch file. Select it to turn "
+                                               "it on."
+                                      : name + ": " + err),
         .duration = std::chrono::seconds(6),
     });
     lookAgain = true;
@@ -339,7 +378,7 @@ void ModsState::ask_plugin(std::size_t j) {
         push_toast({
             .type = err.empty() ? "" : "warning",
             .title = err.empty() ? title : "The plugin list wasn't changed",
-            .content = err.empty() ? content : "It couldn't be saved: " + err + ".",
+            .content = escape(err.empty() ? content : "It couldn't be saved: " + err + "."),   // (names, paths)
             .duration = std::chrono::seconds(6),
         });
         sConsentChanges++;
