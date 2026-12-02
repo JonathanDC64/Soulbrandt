@@ -1355,8 +1355,8 @@ x.y = 1
         fs::create_directory_symlink(t / "mods" / "A", t / "mods" / "A" / "param" / "loop", ec);   // (a loop)
         fs::create_directory_symlink(t / "kept" / "menu", t / "mods" / "A" / "param" / "again", ec);   // (twice)
         const Mod a = read(t / "mods" / "A");
-        return all({expect(a.usable() && a.files == 3, "A: " + std::to_string(a.files) + " files: " + a.problem),
-            expect(std::find(a.areas.begin(), a.areas.end(), "menu") != a.areas.end(), "no menu among its areas")});
+        // (menu's two files once, under menu/ or param/again/: whichever link the folder's listing gives first)
+        return expect(a.usable() && a.files == 3, "A: " + std::to_string(a.files) + " files: " + a.problem);
     });
 
     // ---- The order file: a folder's name in another case, UTF-16 ----
@@ -1391,10 +1391,14 @@ x.y = 1
         write(t / "mods" / kOrderFile, utf16("on a\n", true, false));   // (no mark: not read)
         bool found = false;
         const std::vector<Entry> none = read_order(t / "mods", &found);
+        write(t / "mods" / kOrderFile, std::string("\xFF\xFE\0\0o\0\0\0n\0\0\0", 12));   // (UTF-32: not read)
+        bool found32 = false;
+        const std::vector<Entry> none32 = read_order(t / "mods", &found32);
         return all({expect(le.size() == 2 && le[0].name == "a" && !le[0].on && le[1].name == "b\xC3\xA9" && le[1].on,
                            "UTF-16 LE: " + std::to_string(le.size())),
             expect(be.size() == 1 && be[0].name == "a" && be[0].on, "UTF-16 BE"),
-            expect(found && none.empty(), "UTF-16 without a mark read")});
+            expect(found && none.empty(), "UTF-16 without a mark read"),
+            expect(found32 && none32.empty(), "UTF-32 read as UTF-16")});
     });
 
 #ifndef _WIN32
@@ -1482,7 +1486,8 @@ x.y = 1
         fs::create_directories(t / "R&D" / "mods" / (std::string(kOrderFile) + ".new") / "x");   // (the save fails)
         s.toggle(0);
         g_data_dir.clear();
-        return expect(g_toasts.size() == 1 && g_toasts[0].content.find("R&D") == std::string::npos &&
+        return expect(g_toasts.size() == 1 && g_toasts[0].content.rfind("<toast-message-text>", 0) == 0 &&
+                          g_toasts[0].content.find("R&D") == std::string::npos &&
                           g_toasts[0].content.find("R&amp;D") != std::string::npos,
                       "toast: " + (g_toasts.empty() ? std::string("none") : g_toasts[0].content));
     });

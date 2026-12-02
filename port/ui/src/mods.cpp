@@ -468,7 +468,11 @@ constexpr auto kWalkLinks = fs::directory_options::skip_permission_denied |
 // Called at each entry: a link to a folder that would loop, or that this walk entered already, isn't entered.
 void guard_link(fs::recursive_directory_iterator& it, std::set<std::string>& entered) {
     std::error_code ec;
-    if (!it->is_symlink(ec) || !it->is_directory(ec)) return;
+    bool link = it->is_symlink(ec);
+#if defined(_MSVC_STL_VERSION)
+    link = link || it->symlink_status(ec).type() == fs::file_type::junction;   // (Windows' own kind of link)
+#endif
+    if (!link || !it->is_directory(ec)) return;
     const fs::path target = fs::canonical(it->path(), ec);
     if (ec) {
         it.disable_recursion_pending();
@@ -964,7 +968,9 @@ std::uint64_t folder_stamp(const fs::path& dir) {
     };
     std::error_code ec;
     std::set<std::string> entered;
+    std::size_t seen = 0;
     for (fs::recursive_directory_iterator it(dir, kWalkLinks, ec), end; !ec && it != end; it.increment(ec)) {
+        if (++seen > kMaxFiles) break;   // (walk stops there too: TooManyFiles)
         guard_link(it, entered);
         const std::string rel = utf8(it->path().lexically_relative(dir));
         mix(rel.data(), rel.size() + 1);
@@ -1045,6 +1051,7 @@ Mod read_folder(const fs::path& modFolder) {
         return m;
     }
     walk(m);
+    if (bar_in_paths(m)) return m;   // (the patch files beside the game's folders, which walk adds)
     note_program(m);
     return m;
 }
@@ -1124,7 +1131,8 @@ namespace {
 // a mark, UTF-32) can't be read: "" and *problem says so.
 std::string order_text(std::string raw, std::string* problem) {
     if (starts_with(raw, "\xEF\xBB\xBF")) return raw.substr(3);
-    const bool le = starts_with(raw, "\xFF\xFE"), be = starts_with(raw, "\xFE\xFF");
+    const bool utf32 = raw.compare(0, 4, std::string("\xFF\xFE\0\0", 4)) == 0;   // (UTF-32's mark starts as UTF-16's)
+    const bool le = !utf32 && starts_with(raw, "\xFF\xFE"), be = starts_with(raw, "\xFE\xFF");
     if (!le && !be) {
         if (raw.find('\0') == std::string::npos) return raw;
         *problem = "it isn't UTF-8 text (UTF-16 without a byte order mark, or UTF-32?), so its order isn't used. Save "
@@ -1145,6 +1153,7 @@ std::string order_text(std::string raw, std::string* problem) {
                 i += 2;
             }
         }
+        if (c >= 0xD800 && c < 0xE000) c = 0xFFFD;   // (half a pair: not a character)
         if (c < 0x80) {
             out += char(c);
         } else if (c < 0x800) {
