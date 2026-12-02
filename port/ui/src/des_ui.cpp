@@ -928,8 +928,8 @@ void push_area_moved_notice(unsigned area) {
         .type = "warning",
         .title = "Started in the Nexus",
         .content = std::string("This character was last in ") + where +
-                   ", an area from a mod that is off. To go back there, turn the mod on in Mods and restart "
-                   "before the game saves here.",
+                   ", an area that no mod in use gives (the mod is off, or missing that area's files). To go back "
+                   "there, turn the mod on in Mods and restart before the game saves here.",
         .duration = kCustomServerNoticeDuration,
     });
     std::fprintf(stderr, "[ui] the started in the Nexus notice is up\n");

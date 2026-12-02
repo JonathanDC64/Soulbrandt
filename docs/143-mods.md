@@ -692,8 +692,8 @@ on its loading screen).
   says `[des] the save is in mWW_BB, which no mod in use gives: the character starts in the Nexus`. The save itself
   isn't changed until the game next saves, which it does soon after the Nexus loads; from then on the character is
   in the Nexus, even after the mod is turned back on.
-- **In the Mods window:** turning off a mod that gives a world (a `map/MapStudio/mWW_*.msb` for world 7 or 9 to 99)
-  shows a warning on its card: if the character in play is in that world, that it will start in the Nexus.
+- **In the Mods window:** turning off a mod that gives such a world shows a warning on its card when the character in
+  play is in that world (or before any area has loaded): with the mod off, it starts in the Nexus.
 - **What counts as giving a world:** for a new world, its load list in any mod in use; for world 7, its map layout
   (`map/MapStudio/m07_00_00_00.msb`).
 

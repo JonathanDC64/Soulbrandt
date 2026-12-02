@@ -189,12 +189,12 @@ int main() {
     // ---- Worlds only mods give ----
     run("worlds", [](const fs::path& t) {
         const fs::path usr = t / "A" / "PS3_GAME" / "USRDIR";
-        write(usr / "map" / "MapStudio" / "m09_00_00_00.msb");
-        write(usr / "map" / "mapstudio" / "M07_01_00_00.msb");
-        write(usr / "map" / "MapStudio" / "m02_00_00_00.msb");   // (a disc world)
-        write(usr / "map" / "MapStudio" / "m08_00_00_00.msb");   // (no world 8)
-        write(usr / "map" / "MapStudio" / "m100_00_00_00.msb");  // (three digits)
-        write(usr / "map" / "MapStudio" / "m10_00_00_00.msbx");  // (not a map)
+        write(usr / "map" / "m09_00_00_00" / "m09_00_00_00.arealoadlist");
+        write(usr / "map" / "mapstudio" / "M07_00_00_00.msb");
+        write(usr / "map" / "MapStudio" / "m07_01_00_00.msb");          // (not world 7's layout)
+        write(usr / "map" / "MapStudio" / "m10_00_00_00.msb");          // (a new world's layout, no load list)
+        write(usr / "map" / "m02_00_00_00" / "m02_00_00_00.arealoadlist");  // (a disc world)
+        write(usr / "map" / "m11_01_00_00" / "m11_01_00_00.arealoadlist");  // (a block's list, not the world's)
         const Mod m = read(t / "A");
         return all({expect(m.usable(), "problem: " + m.problem),
             expect(m.worlds == std::vector<int>{7, 9}, "worlds " + std::to_string(m.worlds.size()))});

@@ -626,18 +626,20 @@ void note_program(Mod& m) {
     }
 }
 
-// A map file of a world only mods give (Mod::worlds): "map/mapstudio/mWW_*.msb" with WW two digits, 7 or 9 to 99.
-// `low` is the path below the root, lower case, '/'.
+// A file that gives a world only mods give (Mod::worlds), by the runtime's own test (des_areas.cpp world_loads): world
+// 7's map layout, "map/mapstudio/m07_00_00_00.msb", or a new world's load list,
+// "map/mWW_00_00_00/mWW_00_00_00.arealoadlist" with WW 9 to 99. `low` is the path below the root, lower case, '/'.
 void note_world(Mod& m, const std::string& low) {
-    static const std::string kDir = "map/mapstudio/m";
-    if (low.compare(0, kDir.size(), kDir) != 0 || low.size() < kDir.size() + 3) return;
-    const char a = low[kDir.size()], b = low[kDir.size() + 1];
-    if (!std::isdigit(static_cast<unsigned char>(a)) || !std::isdigit(static_cast<unsigned char>(b))) return;
-    if (low[kDir.size() + 2] != '_' || low.find('/', kDir.size()) != std::string::npos ||
-        low.size() < 4 || low.compare(low.size() - 4, 4, ".msb") != 0)
-        return;
-    const int world = (a - '0') * 10 + (b - '0');
-    if (world != 7 && world < 9) return;
+    int world = -1;
+    if (low == "map/mapstudio/m07_00_00_00.msb") {
+        world = 7;
+    } else if (low.size() > 7 && low.compare(0, 5, "map/m") == 0 && std::isdigit(static_cast<unsigned char>(low[5])) &&
+               std::isdigit(static_cast<unsigned char>(low[6]))) {
+        const std::string ww = low.substr(5, 2);
+        if (low == "map/m" + ww + "_00_00_00/m" + ww + "_00_00_00.arealoadlist") world = std::stoi(ww);
+        if (world < 9) world = -1;
+    }
+    if (world < 0) return;
     if (std::find(m.worlds.begin(), m.worlds.end(), world) == m.worlds.end()) m.worlds.push_back(world);
 }
 
