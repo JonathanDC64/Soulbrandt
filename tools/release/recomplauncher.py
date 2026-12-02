@@ -18,9 +18,9 @@ program does not do:
 - the start has arguments or environment variables. The program takes any argument as the game's file to run, and a
   variable set in the environment wins over settings.ini and locks its row in the menu;
 - the name or the program is not PRODUCT_NAME's (the program's file name: package.py's program_name);
-- a place in {config} or {local} (config.file's, saves') is in neither of setup_folder.hpp's folders (kFolderName:
-  the earlier versions', kOneFolderName: the one data folder, docs/164), the last settings.ini is not the one data
-  folder's, or no save folder is in it.
+- a place (config.file's, saves') is not in {data}, the folder the launcher passes as RECOMPLAUNCHER_DATA, which the
+  game then keeps all its files in, as a portable install does in its own folder (report::portable_dir); the
+  settings.ini is not {data}/data/settings.ini, or no save folder is in {data}/gamedata.
 
 It reads the C++ sources as text. A change to how kDefs or a catalog row is written can make it miss a key; it then
 says that it cannot find the key, rather than pass. Standard library only.
@@ -36,7 +36,7 @@ FILE = "recomplauncher.json"
 SETTINGS = "port/ui/src/settings.cpp"
 CATALOG = "port/ui/src/settings_catalog.cpp"
 VALUES = "port/ui/src/settings_values.hpp"
-FOLDERS = "port/ui/src/setup_folder.hpp"
+DATA_SETTINGS = "{data}/data/settings.ini"   # (report::portable_dir's data folder, setup_folder.cpp's settings_folder)
 SCHEMA = "https://recomplauncher.com/schema/recomplauncher.json"
 
 # The fields this script checks, at the top and in each part. Anything else fails until it has its checks here.
@@ -234,21 +234,10 @@ def parse_rows(catalog, tables):
     return rows
 
 
-def parse_folder_names(text):
-    """setup_folder.hpp's folder names: (kFolderName, kOneFolderName), the earlier versions' and the one data
-    folder's."""
-    names = []
-    for name in ("kFolderName", "kOneFolderName"):
-        m = re.search(r'inline constexpr const char\*\s*' + name + r'\s*=\s*(' + STRING + r')\s*;', text)
-        if not m:
-            raise ValueError(f"{FOLDERS}: cannot find {name}")
-        names.append(unquote(m.group(1)))
-    return tuple(names)
-
-
-def check_places(doc, old, one):
-    """The places' problems: each {config} or {local} place is in `old` (the earlier versions' folder) or `one` (the
-    one data folder), the last settings.ini is the one folder's, and a save folder is in it."""
+def check_places(doc):
+    """The places' problems: each is in {data} (RECOMPLAUNCHER_DATA, where the game keeps everything when the launcher
+    starts it, laid out as a portable install's folder), settings.ini is {data}/data's, and a save folder is in
+    {data}/gamedata."""
     configs = doc.get("config")
     files = configs[0].get("file") if isinstance(configs, list) and configs and isinstance(configs[0], dict) else None
     files = [f for f in files if isinstance(f, dict)] if isinstance(files, list) else []
@@ -256,21 +245,18 @@ def check_places(doc, old, one):
     problems = []
     for where, place in ([("config.file", f.get(k)) for f in files for k in ("path", "if") if k in f] +
                          [("saves", s) for s in saves]):
-        parts = str(place).split("/")
-        if parts[0] in ("{config}", "{local}") and (len(parts) < 2 or parts[1] not in (old, one)):
-            problems.append(f"{where}: {place!r} is in neither {old!r} (the earlier versions' folder) nor {one!r} "
-                            f"(the one data folder), {FOLDERS}'s names")
-    last = f"{{local}}/{one}/settings.ini"
-    if files and files[-1].get("path") != last:
-        problems.append(f"config.file: the last place is not {last}, the one data folder's (docs/164)")
-    if not any(s.startswith(f"{{local}}/{one}/gamedata/") for s in saves):
-        problems.append(f"saves: none in the one data folder ({{local}}/{one}/gamedata/...)")
+        if not str(place).startswith("{data}/"):
+            problems.append(f"{where}: {place!r} is not in {{data}}, where the game keeps its files under the launcher")
+    if [f.get("path") for f in files] != [DATA_SETTINGS]:
+        problems.append(f"config.file: not just {DATA_SETTINGS}, where the game keeps it under the launcher")
+    if not any(s.startswith("{data}/gamedata/") for s in saves):
+        problems.append("saves: none in {data}/gamedata/...")
     return problems
 
 
-def check(doc, defs, rows, product, folders=None):
+def check(doc, defs, rows, product, where=False):
     """The problems of `doc` (recomplauncher.json, parsed), as sentences; none when it says only what the program
-    does. folders: parse_folder_names' pair, to check the places too."""
+    does. where: check the places too (check_places)."""
     problems = []
     if not isinstance(doc, dict):
         return ["it is not a JSON object"]
@@ -315,8 +301,8 @@ def check(doc, defs, rows, product, folders=None):
     saves = doc.get("saves", [])
     if not isinstance(saves, list) or not all(isinstance(s, str) and s for s in saves):
         problems.append("saves: not a list of places")
-    if folders:
-        problems += check_places(doc, *folders)
+    if where:
+        problems += check_places(doc)
     looks = doc.get("looks", {})
     if not isinstance(looks, dict) or set(looks) - LOOKS_KNOWN:
         problems.append(f"looks: only {sorted(LOOKS_KNOWN)} are checked here")
@@ -433,8 +419,7 @@ def cmd_check(args):
         try:
             defs = parse_defs(read(SETTINGS))
             rows = parse_rows(read(CATALOG), parse_value_tables(read(VALUES)))
-            problems = check(doc, defs, rows, read("PRODUCT_NAME").splitlines()[0].strip(),
-                             parse_folder_names(read(FOLDERS)))
+            problems = check(doc, defs, rows, read("PRODUCT_NAME").splitlines()[0].strip(), where=True)
         except (OSError, ValueError) as e:
             problems = [str(e)]
     name = os.path.relpath(path, ROOT).replace(os.sep, "/")

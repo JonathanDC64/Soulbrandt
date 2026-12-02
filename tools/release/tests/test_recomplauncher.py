@@ -75,10 +75,8 @@ def manifest():
         "format": 1,
         "name": "Game",
         "start": {"program": ["Game.exe", "Game"]},
-        "config": [{"id": "main", "format": "ini", "file": [
-            {"path": "{install}/data/settings.ini", "if": "{install}/portable.txt"},
-            {"path": "{config}/Game/settings.ini"}]}],
-        "saves": ["{install}/gamedata/savedata"],
+        "config": [{"id": "main", "format": "ini", "file": [{"path": "{data}/data/settings.ini"}]}],
+        "saves": ["{data}/gamedata/savedata"],
         "looks": {"allowed": False, "reason": "It has its own."},
         "system": {"windows": {"version": "10", "graphics": {"d3d12": "12"}}, "linux": {"glibc": "2.35"}},
         "settings": [
@@ -125,13 +123,6 @@ class SourcesTest(unittest.TestCase):
         self.assertEqual(rows["DES_DOF"], [("toggle", ["1", "0"], None, False)])   # (not the commented-out row)
         self.assertEqual(rows["DES_GOD"], [("toggle", ["1", "0"], None, True)])
         self.assertEqual(rows["DES_NET_SERVER"], [("made", [], None, False)])
-
-    def test_folder_names(self):
-        text = ('inline constexpr const char* kFolderName = "OldName";\n'
-                'inline constexpr const char* kOneFolderName = "OneName";  // (the fixed folder name)\n')
-        self.assertEqual(r.parse_folder_names(text), ("OldName", "OneName"))
-        with self.assertRaises(ValueError):
-            r.parse_folder_names(text.splitlines()[0])
 
     def test_values_from_an_unknown_table(self):
         with self.assertRaises(ValueError):
@@ -253,35 +244,27 @@ class CheckTest(unittest.TestCase):
     def test_the_config(self):
         doc = manifest()
         doc["config"][0]["always"] = {"DES_FPS": "60"}
-        doc["config"][0]["file"][-1]["if"] = "{config}/Game"
+        doc["config"][0]["file"][-1]["if"] = "{data}/data"
         found = self.problems(doc)
         self.assertTrue(any(p.startswith("config.always:") for p in found), found)
         self.assertTrue(any("the last place has an if" in p for p in found), found)
 
-    def places(self):
-        doc = manifest()
-        doc["config"][0]["file"] = [
-            {"path": "{install}/data/settings.ini", "if": "{install}/portable.txt"},
-            {"path": "{config}/Old/Game/settings.ini", "if": "{config}/Old/Game"},
-            {"path": "{local}/One/settings.ini"}]
-        doc["saves"] = ["{install}/gamedata/savedata", "{local}/One/gamedata/savedata"]
-        return doc
-
     def test_the_places(self):
         def found(doc):
-            return r.check(doc, self.defs, self.rows, "Game", ("Old", "One"))
-        self.assertEqual(found(self.places()), [])
-        doc = self.places()
-        doc["config"][0]["file"][1]["if"] = "{config}/Other/Game"
-        self.assertTrue(any("'{config}/Other/Game' is in neither" in p for p in found(doc)), found(doc))
-        doc = self.places()
-        doc["config"][0]["file"].append({"path": "{config}/Old/Game/settings.ini"})
-        self.assertTrue(any("the last place is not {local}/One/settings.ini" in p for p in found(doc)), found(doc))
-        doc = self.places()
+            return r.check(doc, self.defs, self.rows, "Game", where=True)
+        self.assertEqual(found(manifest()), [])
+        doc = manifest()
+        doc["config"][0]["file"].insert(0, {"path": "{local}/Game/settings.ini", "if": "{local}/Game"})
+        self.assertTrue(any("'{local}/Game/settings.ini' is not in {data}" in p for p in found(doc)), found(doc))
+        self.assertTrue(any(p.startswith("config.file: not just {data}/data/settings.ini") for p in found(doc)),
+                        found(doc))
+        doc = manifest()
         doc["saves"] = ["{install}/gamedata/savedata"]
-        self.assertTrue(any(p.startswith("saves: none in the one data folder") for p in found(doc)), found(doc))
-        # Without the folders (the file's other tests), the places are not checked.
-        self.assertEqual(self.problems(manifest()), [])
+        self.assertTrue(any("'{install}/gamedata/savedata' is not in {data}" in p for p in found(doc)), found(doc))
+        self.assertTrue(any(p.startswith("saves: none in {data}/gamedata") for p in found(doc)), found(doc))
+        # Without where=True (the file's other tests), the places are not checked.
+        doc["saves"] = ["{local}/Game/savedata"]
+        self.assertEqual(self.problems(doc), [])
 
     def test_looks_off_says_why(self):
         doc = manifest()
