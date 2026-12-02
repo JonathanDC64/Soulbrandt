@@ -97,6 +97,10 @@
 # strengths that the image-process update blends from the area's DOF_BANK rows.
 0x002184DC=des_dof   # lbz r0, 0x1C4(r31), the first instruction after the blend (bl 0x005EAF18)
 
+# des_bloom (port/des_options.cpp): DES_BLOOM (0..200%, 100 the game's) scales
+# the bloom's strength in the copy of the composite's vector made for 0x003E7238.
+0x0021830C=des_bloom   # vor v2, v31, v31: lane 1 = the ToneMapBank row's bloom x 0.01
+
 # DES_ASPECT wider than 16:9 (port/des_aspect.cpp): the HUD and menus kept 16:9
 # in the middle (unless DES_HUD=stretch). All are no-ops at 16:9.
 0x00606538=des_coop_hook   # bl 0x0026F378 in a cutscene's copy step 0x006060C0 (its +0x70 draw object's draw path, 0x000D9388: the check for type 4, the character in r29): a friend's copy of an NPC of type 4 drawn as the host does
