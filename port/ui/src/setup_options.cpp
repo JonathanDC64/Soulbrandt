@@ -46,7 +46,8 @@ int matched_scale(int height) {
 }
 
 // Both presets write the same keys, so picking one after the other leaves nothing of the first. The ones neither
-// changes (Texture filtering, HUD, cutscene frame rate, V-sync) go back to their defaults with them.
+// changes (Texture filtering, Shadow resolution, HUD, cutscene frame rate, V-sync) go back to their defaults with
+// them.
 Settings preset_settings(Preset preset, int displayHeight, bool hdr) {
     if (preset == Preset::Custom) return {};
     const bool e = preset == Preset::Enhanced;
@@ -64,6 +65,7 @@ Settings preset_settings(Preset preset, int displayHeight, bool hdr) {
         {"DES_BLOOM", "100"},
         {"DES_ASPECT", ""},
         {"RSX_TEXFILTER", "0"},
+        {"RSX_SHADOW_SCALE", "0"},
         {"DES_HUD", ""},
         {"DES_CUTFPS", "1"},
         {"DES_VSYNC", "1"},
