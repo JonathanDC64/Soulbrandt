@@ -1237,13 +1237,26 @@ extern "C" void des_shadow_dist(ppu_context* ctx, uint32_t addr)
  * bytes as floats, scaled by 0.01 on their way to the DoF pass (0x003E7290).
  * The lifter calls this after the first instruction past the blend
  * (0x002184DC, --insn-hooks); with both strengths 0 the pass blurs nothing.
- * Live. */
+ * Live.
+ *
+ * DES_DOF=2 (Sharp hair): the game's DoF, with the core's RSX_BLEND_DEPTH on.
+ * The pass's mask (fp 0xB41501) reads the scene depth, and the soft strands
+ * of hair are drawn blended without writing depth, so against the sky the
+ * mask takes them for sky and gives them the far blur. RSX_BLEND_DEPTH puts
+ * their depth in before the mask reads it. Set only when it changes (a knob
+ * bump re-reads every knob). */
 extern "C" void des_dof(ppu_context* ctx, uint32_t addr)
 {
     (void)addr;
-    static int on = 1;
-    PS3_KNOB(on, ps3_env_int("DES_DOF", 1) != 0);
-    if (on) return;
+    static int mode = 1;
+    PS3_KNOB(mode, ps3_env_int("DES_DOF", 1));
+    static int core_on = -1;
+    const int want = mode == 2 ? 1 : 0;
+    if (want != core_on) {
+        core_on = want;
+        ps3_setenv("RSX_BLEND_DEPTH", want ? "1" : "0");
+    }
+    if (mode != 0) return;
     const uint32_t blend = (uint32_t)ctx->gpr[1] + 0xD0u;
     vm_writef(blend + 0x08, 0.0f);
     vm_writef(blend + 0x14, 0.0f);

@@ -153,7 +153,8 @@
       "help": "The game's blur on distant scenery.",
       "choices": [
         { "label": "On", "set": { "DES_DOF": "1" } },
-        { "label": "Off", "set": { "DES_DOF": "0" } }
+        { "label": "Off", "set": { "DES_DOF": "0" } },
+        { "label": "Sharp hair", "set": { "DES_DOF": "2" } }
       ],
       "defaults": { "DES_DOF": "1" }
     },
