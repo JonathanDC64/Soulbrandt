@@ -297,6 +297,11 @@ std::vector<TabDesc> make_tabs() {
                 {{"0", "Off", true}, {"1", "On"}, {"2", "On, full strength"}},
                 "Soft shade in corners, creases and where things meet the ground. On leaves lit surfaces as they "
                 "are; full strength darkens more. Costs some frame rate, more on integrated graphics.")),
+            only([] { return s::get_int("RSX_AO") != 0; },
+                preview(choice("Ambient occlusion quality", "RSX_AO_QUALITY",
+                    {{"1", "Low"}, {"2", "Medium", true}, {"3", "High"}, {"4", "Ultra"}},
+                    "How finely the shade is worked out. Low and Medium work at half size, High and Ultra at full "
+                    "size; higher is smoother and costs more frame rate, most at high render resolutions."))),
         }},
     }});
 

@@ -64,6 +64,7 @@ Settings preset_settings(Preset preset, int displayHeight, bool hdr) {
         {"DES_BLOOM", "100"},
         {"RSX_FX", "0"},
         {"RSX_AO", "0"},
+        {"RSX_AO_QUALITY", "2"},
         {"DES_ASPECT", ""},
         {"RSX_TEXFILTER", "0"},
         {"RSX_SHADOW_SCALE", "0"},
