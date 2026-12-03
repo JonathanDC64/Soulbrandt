@@ -1305,13 +1305,41 @@ extern "C" void des_move_post(ppu_context* ctx)
  * blur at 0x00217F50 (bne cr7); otherwise it hands the stage a fixed vector
  * through 0x003E6ED8. RPCS3's "Disable Motion Blur" patch turns that bne
  * into a beq. The lifter calls this after the cmpwi at 0x00217E70
- * (--insn-hooks); flipping cr7's EQ bit there does the same. Live. */
+ * (--insn-hooks); flipping cr7's EQ bit there does the same. Live.
+ *
+ * DES_MOTION_BLUR=2 (Camera and objects, docs/194 item 9): the game's blur
+ * stays on, so its draws and their constants (the strength) still come, and
+ * the core's RSX_MBLUR replaces the camera blur draw (RSX_MBLUR_FP, the run
+ * defaults) with a blur along each pixel's own motion (RSX_MV). The motion is
+ * one frame's; the game's blur is tuned for 30 fps steps, so the shutter is
+ * this frame's 30 Hz steps (kFrameDt, the game's own step) inverted: at
+ * 60 fps a frame moves half as far and the blur reaches twice as far, the
+ * same length on screen as at 30. Set only when it changes (a knob bump
+ * re-reads every knob). */
 extern "C" void des_motion_blur(ppu_context* ctx, uint32_t addr)
 {
     (void)addr;
-    static int on = 1;
-    PS3_KNOB(on, ps3_env_int("DES_MOTION_BLUR", 1) != 0);
-    if (!on) ppu_cr_set(ctx, 7, (uint8_t)(ppu_cr_get(ctx, 7) ^ 2u));   /* cr7's EQ = 2 */
+    static int mode = 1;
+    PS3_KNOB(mode, ps3_env_int("DES_MOTION_BLUR", 1));
+    if (mode == 0) ppu_cr_set(ctx, 7, (uint8_t)(ppu_cr_get(ctx, 7) ^ 2u));   /* cr7's EQ = 2 */
+    static int core_on = -1;
+    static int shutter_q = 0;   /* the shutter in 1/16ths, as last set */
+    const int want = mode == 2 ? 1 : 0;
+    if (want != core_on) {
+        core_on = want;
+        ps3_setenv("RSX_MBLUR", want ? "1" : "0");
+    }
+    if (!want) return;
+    const float dt = vm_readf(DES_AT(kFrameDt));
+    float shutter = (dt > 0.0f && std::isfinite(dt)) ? (1.0f / 30.0f) / dt : 1.0f;
+    shutter = std::clamp(shutter, 0.25f, 8.0f);
+    const int q = int(std::lround(shutter * 16.0f));
+    if (q != shutter_q) {
+        shutter_q = q;
+        char buf[16];
+        std::snprintf(buf, sizeof buf, "%.4f", q / 16.0);
+        ps3_setenv("RSX_MBLUR_SHUTTER", buf);
+    }
 }
 
 /* The cameras ease towards their targets by a fixed fraction a frame,
@@ -3856,6 +3884,10 @@ static void run_defaults()
          * shadow map is an atlas of four cascades, 2x2, so each soft shadow
          * tap stays inside the cascade it started in. */
         {"RSX_SHADOW_SOFT_CELLS", "2"},
+        /* Motion blur: Camera and objects (DES_MOTION_BLUR=2, des_motion_blur)
+         * names the camera blur for the core, which then draws its own blur
+         * along each pixel's motion in its place (docs/194 item 9). */
+        {"RSX_MBLUR_FP", "B40D01"},
         /* Havok's threads at normal priority. ps3recomp raises a title's
          * threads below guest priority 1000 (PPU_RAISE_BELOW), meant for
          * audio and I/O pollers that sleep between blocks. Here those are

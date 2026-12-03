@@ -58,7 +58,7 @@ constexpr Def kDefs[] = {
     {"DES_FPS", "", Apply::Live},              // "" = the game's own 30 fps mode; read at each flip
     {"fps_custom", "90", Apply::UiOnly},       // Frame rate's Custom number, kept while a fixed rate is chosen
     {"DES_CUTFPS", "1", Apply::Live},          // des_options.cpp's cutfps_on, read at each flip; 0 = 30 fps
-    {"DES_MOTION_BLUR", "1", Apply::Live},     // des_motion_blur, read each frame
+    {"DES_MOTION_BLUR", "1", Apply::Live},     // des_motion_blur, read each frame: 0 off, 1 camera, 2 camera and objects
     {"DES_SHADOW_DIST", "100", Apply::Live},   // des_shadow_dist, % of the area's shadow reach; read each frame. No
                                                // row (hard to see in play): settings.ini or the environment only
     {"DES_VSYNC", "1", Apply::Live},           // 1, 0, even, vrr; des_options.cpp sets RSX_VSYNC from it at each flip
@@ -79,7 +79,9 @@ constexpr Def kDefs[] = {
     {"DES_DOF", "1", Apply::Live},             // des_dof, read each frame
     {"DES_BLOOM", "100", Apply::Live},         // des_bloom, read each frame
     {"RSX_FX", "0", Apply::Live},              // Effects quality: 1 = High; the core reads it per draw, remakes targets at the next batch
-    {"RSX_AA", "0", Apply::Live},              // 0 = none, as on the PS3; 1 = FXAA, 2 = SMAA, before the HUD; per batch
+    {"RSX_AO", "0", Apply::Live},              // Ambient occlusion: 1 = on (sparing), 2 = full strength; the core reads it per batch
+    {"RSX_AO_QUALITY", "2", Apply::Live},      // AO quality 1-4 (Low, Medium, High, Ultra); the core remakes its targets at the next batch
+    {"RSX_AA", "0", Apply::Live},              // 0 = none, as on the PS3; 1 = FXAA, 2 = SMAA, 3 = TAA, before the HUD; per batch
     {"RSX_SCALE", "100", Apply::Live},         // the D3D12 backend remakes its render targets at the next batch
     {"RSX_OUTFILTER", "0", Apply::Live},       // 0 = bilinear, as before; 1 = area down, bicubic up; next present
     {"RSX_HDR", "0", Apply::Live},             // 1 = HDR output while the display has HDR on; next frame

@@ -107,11 +107,12 @@
     },
     {
       "id": "anti_aliasing", "label": "Anti-aliasing", "group": "Picture",
-      "help": "Smooths jagged edges. SMAA keeps textures sharper than FXAA.",
+      "help": "Smooths jagged edges. SMAA keeps textures sharper than FXAA. TAA blends several frames, so thin railings and branches also stop shimmering.",
       "choices": [
         { "label": "Off (original)", "set": { "RSX_AA": "0" } },
         { "label": "FXAA", "set": { "RSX_AA": "1" } },
-        { "label": "SMAA", "set": { "RSX_AA": "2" } }
+        { "label": "SMAA", "set": { "RSX_AA": "2" } },
+        { "label": "TAA", "set": { "RSX_AA": "3" } }
       ],
       "defaults": { "RSX_AA": "0" }
     },
@@ -139,9 +140,10 @@
     },
     {
       "id": "motion_blur", "label": "Motion blur", "group": "Picture",
-      "help": "The game's blur when the camera moves.",
+      "help": "Camera is the game's blur when the camera turns. Camera and objects also blurs what moves on its own, such as enemies, swings and rolls; it costs a little frame rate.",
       "choices": [
-        { "label": "On", "set": { "DES_MOTION_BLUR": "1" } },
+        { "label": "Camera (original)", "set": { "DES_MOTION_BLUR": "1" } },
+        { "label": "Camera and objects", "set": { "DES_MOTION_BLUR": "2" } },
         { "label": "Off", "set": { "DES_MOTION_BLUR": "0" } }
       ],
       "defaults": { "DES_MOTION_BLUR": "1" }

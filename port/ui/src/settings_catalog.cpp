@@ -258,9 +258,10 @@ std::vector<TabDesc> make_tabs() {
             preview(choice("Scaling filter", "RSX_OUTFILTER", {{"0", "Bilinear"}, {"1", "Sharp"}},
                 "How the picture is fitted to the window. Sharp is cleaner, most of all with a high Render "
                 "resolution.")),
-            preview(choice("Anti-aliasing", "RSX_AA", {{"0", "Off", true}, {"1", "FXAA"}, {"2", "SMAA"}},
+            preview(choice("Anti-aliasing", "RSX_AA", {{"0", "Off", true}, {"1", "FXAA"}, {"2", "SMAA"}, {"3", "TAA"}},
                 "Smooths jagged edges and keeps the HUD sharp. FXAA softens textures a little; SMAA keeps them sharper "
-                "and costs a little more.")),
+                "and costs a little more. TAA blends several frames, so thin railings, branches and distant edges "
+                "also stop shimmering; fast movement can leave a faint trail.")),
         }},
         {"Textures", {
             preview(choice("Texture filtering", "RSX_TEXFILTER",
@@ -285,7 +286,10 @@ std::vector<TabDesc> make_tabs() {
         }},
         {"Effects", {
             preview(toggle("Depth of field", "DES_DOF", "The game's blur on distant scenery. Off keeps it sharp.")),
-            preview(toggle("Motion blur", "DES_MOTION_BLUR", "The game's blur when the camera moves.")),
+            preview(choice("Motion blur", "DES_MOTION_BLUR",
+                {{"0", "Off"}, {"1", "Camera", true}, {"2", "Camera and objects"}},
+                "Camera is the game's blur when the camera turns. Camera and objects also blurs what moves on its "
+                "own, such as enemies, swings and rolls; it costs a little frame rate.")),
             preview({.label = "Bloom", .key = "DES_BLOOM",
                 .kind = NumberRow{.min = 0, .max = 200, .step = 10, .suffix = "%",
                     .get = [] { return std::clamp(s::get_int("DES_BLOOM"), 0, 200); },
@@ -296,6 +300,15 @@ std::vector<TabDesc> make_tabs() {
             preview(choice("Effects quality", "RSX_FX", {{"0", "Original", true}, {"1", "High"}},
                 "Depth of field and motion blur at the render resolution. Original is the game's, which turns "
                 "blocky or shimmers above 100% render resolution. High costs a little frame rate.")),
+            preview(choice("Ambient occlusion", "RSX_AO",
+                {{"0", "Off", true}, {"1", "On"}, {"2", "On, full strength"}},
+                "Soft shade in corners, creases and where things meet the ground. On leaves lit surfaces as they "
+                "are; full strength darkens more. Costs some frame rate, more on integrated graphics.")),
+            only([] { return s::get_int("RSX_AO") != 0; },
+                preview(choice("Ambient occlusion quality", "RSX_AO_QUALITY",
+                    {{"1", "Low"}, {"2", "Medium", true}, {"3", "High"}, {"4", "Ultra"}},
+                    "How finely the shade is worked out. Low and Medium work at half size, High and Ultra at full "
+                    "size; higher is smoother and costs more frame rate, most at high render resolutions."))),
         }},
     }});
 
