@@ -306,6 +306,9 @@ std::vector<TabDesc> make_tabs() {
                     {{"1", "Low"}, {"2", "Medium", true}, {"3", "High"}, {"4", "Ultra"}},
                     "How finely the shade is worked out. Low and Medium work at half size, High and Ultra at full "
                     "size; higher is smoother and costs more frame rate, most at high render resolutions."))),
+            preview(choice("Contact shadows", "RSX_CS", {{"0", "Off", true}, {"1", "On"}},
+                "Small sharp shadows where feet, props and folds meet the surface, toward the sun's direction, "
+                "where the game's shadows are too coarse to show them. Costs a little frame rate.")),
         }},
     }});
 
