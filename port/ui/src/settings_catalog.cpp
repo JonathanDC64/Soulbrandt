@@ -282,7 +282,10 @@ std::vector<TabDesc> make_tabs() {
         }},
         {"Effects", {
             preview(toggle("Depth of field", "DES_DOF", "The game's blur on distant scenery. Off keeps it sharp.")),
-            preview(toggle("Motion blur", "DES_MOTION_BLUR", "The game's blur when the camera moves.")),
+            preview(choice("Motion blur", "DES_MOTION_BLUR",
+                {{"0", "Off"}, {"1", "Camera", true}, {"2", "Camera and objects"}},
+                "Camera is the game's blur when the camera turns. Camera and objects also blurs what moves on its "
+                "own, such as enemies, swings and rolls; it costs a little frame rate.")),
             preview({.label = "Bloom", .key = "DES_BLOOM",
                 .kind = NumberRow{.min = 0, .max = 200, .step = 10, .suffix = "%",
                     .get = [] { return std::clamp(s::get_int("DES_BLOOM"), 0, 200); },
