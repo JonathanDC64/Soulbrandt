@@ -107,11 +107,12 @@
     },
     {
       "id": "anti_aliasing", "label": "Anti-aliasing", "group": "Picture",
-      "help": "Smooths jagged edges. SMAA keeps textures sharper than FXAA.",
+      "help": "Smooths jagged edges. SMAA keeps textures sharper than FXAA. TAA blends several frames, so thin railings and branches also stop shimmering.",
       "choices": [
         { "label": "Off (original)", "set": { "RSX_AA": "0" } },
         { "label": "FXAA", "set": { "RSX_AA": "1" } },
-        { "label": "SMAA", "set": { "RSX_AA": "2" } }
+        { "label": "SMAA", "set": { "RSX_AA": "2" } },
+        { "label": "TAA", "set": { "RSX_AA": "3" } }
       ],
       "defaults": { "RSX_AA": "0" }
     },
