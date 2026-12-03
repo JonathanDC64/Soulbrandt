@@ -3880,6 +3880,10 @@ static void run_defaults()
         {"RSX_FX_SPREAD_FP", "B41881,B41C81"},
         {"RSX_FX_LINE_FP", "B40D01"},
         {"RSX_FX_SCALE_MIN", "320"},
+        /* Shadow edges: Soft (RSX_SHADOW_SOFT, Picture > Shadows): the sun's
+         * shadow map is an atlas of four cascades, 2x2, so each soft shadow
+         * tap stays inside the cascade it started in. */
+        {"RSX_SHADOW_SOFT_CELLS", "2"},
         /* Motion blur: Camera and objects (DES_MOTION_BLUR=2, des_motion_blur)
          * names the camera blur for the core, which then draws its own blur
          * along each pixel's motion in its place (docs/194 item 9). */

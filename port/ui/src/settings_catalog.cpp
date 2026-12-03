@@ -280,6 +280,9 @@ std::vector<TabDesc> make_tabs() {
                 {{"0", "With render resolution", true}, {"100", "2048"}, {"200", "4096"}, {"400", "8192"}},
                 "Detail in the shadows. With render resolution is the game's 2048, growing with Render resolution. "
                 "Higher is sharper and uses more graphics memory. Integrated graphics stop at 4096.")),
+            preview(choice("Shadow edges", "RSX_SHADOW_SOFT", {{"0", "Original", true}, {"1", "Soft"}},
+                "Original is the game's shadow edge. Soft blurs the edge a little, the same width in the world at "
+                "every Shadow resolution, so it stays smooth without stair steps.")),
         }},
         {"Effects", {
             preview(toggle("Depth of field", "DES_DOF", "The game's blur on distant scenery. Off keeps it sharp.")),
