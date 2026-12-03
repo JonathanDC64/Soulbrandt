@@ -79,6 +79,8 @@ constexpr Def kDefs[] = {
     {"DES_DOF", "1", Apply::Live},             // des_dof, read each frame
     {"DES_BLOOM", "100", Apply::Live},         // des_bloom, read each frame
     {"RSX_FX", "0", Apply::Live},              // Effects quality: 1 = High; the core reads it per draw, remakes targets at the next batch
+    {"RSX_AO", "0", Apply::Live},              // Ambient occlusion: 1 = on (sparing), 2 = full strength; the core reads it per batch
+    {"RSX_AO_QUALITY", "2", Apply::Live},      // AO quality 1-4 (Low, Medium, High, Ultra); the core remakes its targets at the next batch
     {"RSX_AA", "0", Apply::Live},              // 0 = none, as on the PS3; 1 = FXAA, 2 = SMAA, 3 = TAA, before the HUD; per batch
     {"RSX_SCALE", "100", Apply::Live},         // the D3D12 backend remakes its render targets at the next batch
     {"RSX_OUTFILTER", "0", Apply::Live},       // 0 = bilinear, as before; 1 = area down, bicubic up; next present
