@@ -293,6 +293,10 @@ std::vector<TabDesc> make_tabs() {
             preview(choice("Effects quality", "RSX_FX", {{"0", "Original", true}, {"1", "High"}},
                 "Depth of field and motion blur at the render resolution. Original is the game's, which turns "
                 "blocky or shimmers above 100% render resolution. High costs a little frame rate.")),
+            preview(choice("Ambient occlusion", "RSX_AO",
+                {{"0", "Off", true}, {"1", "On"}, {"2", "On, full strength"}},
+                "Soft shade in corners, creases and where things meet the ground. On leaves lit surfaces as they "
+                "are; full strength darkens more. Costs some frame rate, more on integrated graphics.")),
         }},
     }});
 
