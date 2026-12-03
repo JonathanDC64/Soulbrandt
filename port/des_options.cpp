@@ -3852,6 +3852,10 @@ static void run_defaults()
         {"RSX_FX_SPREAD_FP", "B41881,B41C81"},
         {"RSX_FX_LINE_FP", "B40D01"},
         {"RSX_FX_SCALE_MIN", "320"},
+        /* Shadow edges: Soft (RSX_SHADOW_SOFT, Picture > Shadows): the sun's
+         * shadow map is an atlas of four cascades, 2x2, so each soft shadow
+         * tap stays inside the cascade it started in. */
+        {"RSX_SHADOW_SOFT_CELLS", "2"},
         /* Havok's threads at normal priority. ps3recomp raises a title's
          * threads below guest priority 1000 (PPU_RAISE_BELOW), meant for
          * audio and I/O pollers that sleep between blocks. Here those are
