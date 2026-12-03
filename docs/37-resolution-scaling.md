@@ -456,16 +456,18 @@ while the 3D picture stays at the render scale.
   after anti-aliasing. The picture is scaled to the window's size there,
   and the slot the game draws into points at the larger target for the rest
   of the frame. The picture at that point carries no HUD: it is what DLSS,
-  FSR 3.1 or frame generation would take.
+  FSR 3.1 or frame generation would take. A 2D frame (a loading screen, the
+  title) is drawn at the window's size from its first draw.
 - **Checked.** Off is byte-identical. With the UI at the picture's own size,
   a replay matches off on D3D12 and on Vulkan.
   At 50% (Stonefang, 1280x720 window), the mean difference from the 100%
   frame in a HUD text block falls from 13.2 to 0.07, and in the menu's text
-  blocks from 23-32 to 3.6-10. The HUD stays in the same place.
+  blocks from 23-32 to 3.6-10. The HUD stays in the same place. A captured
+  loading screen at 50% comes out byte-identical to the 100% frame.
 - **Cost.** RTX 5070 Ti, a 1280x720 replay, GPU time per frame:
-  - +0.022 ms at 50%;
-  - +0.005 ms at 100%;
-  - 0.074 ms less at 200%, where the HUD and the display copy draw at 720p.
-- **Not yet.** Loading screens and the title keep the render scale. The
-  sprite-edge clamp and the mip bias still use the frame's scale. Not run
-  yet: Sharp's bicubic for the split, HDR, and 16:10 or 21:9 pictures.
+  - +0.03 ms at 50%;
+  - +0.007 ms at 100%;
+  - 0.10 ms less at 200%, where the HUD and the display copy draw at 720p.
+- **Not yet.** The sprite-edge clamp and the mip bias still use the frame's
+  scale, and the split's upscale is bilinear (no Sharp bicubic). Not run
+  yet: the game with HDR's FP16 scene target, and a live drag-resize.
