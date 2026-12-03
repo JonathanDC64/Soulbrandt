@@ -457,7 +457,9 @@ while the 3D picture stays at the render scale.
   and the slot the game draws into points at the larger target for the rest
   of the frame. The picture at that point carries no HUD: it is what DLSS,
   FSR 3.1 or frame generation would take. A 2D frame (a loading screen, the
-  title) is drawn at the window's size from its first draw.
+  title) is drawn at the window's size from its first draw. Going down
+  (render scale above the window), each pixel averages a box of taps over
+  its footprint, so 400% into a 720p window does not alias.
 - **Checked.** Off is byte-identical. With the UI at the picture's own size,
   a replay matches off on D3D12 and on Vulkan.
   At 50% (Stonefang, 1280x720 window), the mean difference from the 100%
