@@ -459,7 +459,8 @@ while the 3D picture stays at the render scale.
   FSR 3.1 or frame generation would take. A 2D frame (a loading screen, the
   title) is drawn at the window's size from its first draw. Going down
   (render scale above the window), each pixel averages a box of taps over
-  its footprint, so 400% into a 720p window does not alias.
+  its footprint, so 400% into a 720p window does not alias. Going up,
+  Scaling filter > Sharp makes it the same bicubic the window's scale uses.
 - **Checked.** Off is byte-identical. With the UI at the picture's own size,
   a replay matches off on D3D12 and on Vulkan.
   At 50% (Stonefang, 1280x720 window), the mean difference from the 100%
@@ -471,5 +472,4 @@ while the 3D picture stays at the render scale.
   - +0.007 ms at 100%;
   - 0.10 ms less at 200%, where the HUD and the display copy draw at 720p.
 - **Not yet.** The sprite-edge clamp and the mip bias still use the frame's
-  scale, and the split's upscale is bilinear (no Sharp bicubic). Not run
-  yet: the game with HDR's FP16 scene target, and a live drag-resize.
+  scale. Not run yet: the game with HDR's FP16 scene target, and a live drag-resize.
