@@ -285,7 +285,9 @@ std::vector<TabDesc> make_tabs() {
                 "every Shadow resolution, so it stays smooth without stair steps.")),
         }},
         {"Effects", {
-            preview(toggle("Depth of field", "DES_DOF", "The game's blur on distant scenery. Off keeps it sharp.")),
+            preview(choice("Depth of field", "DES_DOF", {{"0", "Off"}, {"1", "On", true}, {"2", "Sharp hair"}},
+                "The game's blur on distant scenery. Off keeps it sharp. Sharp hair is the game's blur without "
+                "blurring hair and other soft edges in front of the sky.")),
             preview(choice("Motion blur", "DES_MOTION_BLUR",
                 {{"0", "Off"}, {"1", "Camera", true}, {"2", "Camera and objects"}},
                 "Camera is the game's blur when the camera turns. Camera and objects also blurs what moves on its "
