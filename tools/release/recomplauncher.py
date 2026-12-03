@@ -229,6 +229,9 @@ def parse_rows(catalog, tables):
         elif re.search(r"\.choices\s*=\s*\{", body):
             at = re.search(r"\.choices\s*=\s*\{", body)
             rows.setdefault(key, []).append(("choice", choices_at(m.end() - 1 + at.end() - 1, key), system, dev))
+        elif re.search(r"\.live\s*=", body) and PAIR_RE.search(body):
+            # (live choices written out in the function: Anti-aliasing's list, and the choice it adds on D3D12)
+            rows.setdefault(key, []).append(("choice", [unquote(v) for v in PAIR_RE.findall(body)], system, dev))
         else:
             rows.setdefault(key, []).append(("made", [], system, dev))   # (live choices, or a function's)
     return rows

@@ -2,11 +2,15 @@
 #include "settings_hooks.hpp"
 
 #include "app.hpp"
+#include "ffx_files.hpp"
 #include "input.hpp"
 #include "looks.hpp"
 #include "modal.hpp"
+#include "question.hpp"
 #include "report.hpp"
 #include "settings.hpp"
+#include "settings_catalog.hpp"
+#include "settings_values.hpp"
 #include "souls_model.hpp"
 #include "stick_preview.hpp"
 #include "ui.hpp"
@@ -16,12 +20,16 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
+#include <optional>
+#include <string_view>
 
 // cellPad.h (declared here: des_ui does not take ps3recomp's include paths): the i-th controller connected now, its
 // PAD_CONTROLLER name ("controller1", "playstation2") and what it is ("DualSense (USB)"); 0 past the last.
 extern "C" int cellPad_host_controller(int i, char* id, int idn, char* name, int namen);
 extern "C" uint8_t g_des_region;  // des_region.h
+extern "C" void ps3_setenv(const char* name, const char* value);  // boot_main.cpp: through the getenv cache
 
 namespace ui::catalog::hooks {
 
@@ -157,6 +165,90 @@ void ask_go_back(const std::string& kept) {
 
 bool data_dir_known() {
     return !report::data_dir().empty();
+}
+
+namespace {
+std::string sAaBefore = "0";  // the last Anti-aliasing value but FSR 3.1: Cancel, and a failed download, go back to it
+std::string sAaNotice;        // a toast waiting for the UI to be awake (the UI thread's only)
+bool sAaWatching = false;     // a download this run started is running: its end is acted on once
+bool sAaNoticeWarns = false;  // the toast is a warning
+
+bool fsr_chosen() {
+    return settings::in_use("RSX_AA") == "4";
+}
+}  // namespace
+
+bool renderer_is_d3d12() {
+    if (const char* r = report::renderer_name(nullptr)) return std::string_view(r) == "d3d12";
+    return settings::in_use("RSX_BACKEND") != "vulkan";  // (before the window: as the Renderer row says)
+}
+
+FsrFiles fsr_files() {
+    if (ffx::present()) return FsrFiles::Ready;
+    return ffx::state() == ffx::State::Running ? FsrFiles::Downloading : FsrFiles::Missing;
+}
+
+std::string fsr_progress() {
+    const auto mb = [](unsigned long long bytes) { return std::to_string((bytes + 500000) / 1000000); };
+    return mb(ffx::progress()) + " of " + mb(ffx::total()) + " MB";
+}
+
+void aa_seen(const std::string& value) {
+    if (value != "4") sAaBefore = value;
+}
+
+void aa_changed() {
+    if (!fsr_chosen() || !renderer_is_d3d12() || ffx::present() || ffx::state() == ffx::State::Running) return;
+    const bool asked = ask(Question{
+        .title = "Download AMD's FSR files?",
+        .body = "FSR 3.1 needs two files from AMD (58 MB). They come from AMD's FidelityFX page on GitHub and are "
+                "checked before use. They are AMD's, under AMD's licence (Settings > About > Made with). TAA runs "
+                "until they are in place.",
+        .answers = {{"Download",
+                        [] {
+                            sAaWatching = true;
+                            ffx::start();
+                        }},
+                    {"Cancel", [] { settings::set("RSX_AA", sAaBefore); }}},
+        .safe = 1,
+    });
+    if (!asked) settings::set("RSX_AA", sAaBefore);  // (another question is up: nothing was agreed)
+}
+
+void aa_poll() {
+    if (!sAaWatching) return;
+    const ffx::State state = ffx::state();
+    if (state == ffx::State::Running) return;
+    sAaWatching = false;
+    if (state == ffx::State::Done) {
+        // (the core tries again for its files after any ps3_setenv; the value is the same, so FSR starts now)
+        ps3_setenv("RSX_FFX_DIR", report::narrow(ffx::dir().wstring()).c_str());
+        std::fprintf(stderr, "[ui] FSR 3.1: AMD's files are in place\n");
+        if (fsr_chosen()) {
+            sAaNotice = "FSR 3.1 is on.";
+            sAaNoticeWarns = false;
+        }
+    } else if (state == ffx::State::Failed) {
+        std::fprintf(stderr, "[ui] FSR 3.1: AMD's files could not be downloaded (%s)\n", ffx::why().c_str());
+        if (!fsr_chosen()) return;
+        settings::set("RSX_AA", sAaBefore);
+        const std::optional<Shown> now = shown("RSX_AA");
+        sAaNotice = "AMD's files could not be downloaded (" + ffx::why() + "). Anti-aliasing is back to " +
+                    (now ? now->value : sAaBefore) + ".";
+        sAaNoticeWarns = true;
+    }
+}
+
+bool aa_notice_pending() {
+    return !sAaNotice.empty();
+}
+
+void aa_notice_drain() {
+    if (sAaNotice.empty()) return;
+    push_toast({.type = sAaNoticeWarns ? "warning" : "", .title = "Anti-aliasing",
+        .content = "<toast-message-text>" + escape(sAaNotice) + "</toast-message-text>",
+        .duration = std::chrono::seconds(8)});
+    sAaNotice.clear();
 }
 
 }  // namespace ui::catalog::hooks
