@@ -258,9 +258,10 @@ std::vector<TabDesc> make_tabs() {
             preview(choice("Scaling filter", "RSX_OUTFILTER", {{"0", "Bilinear"}, {"1", "Sharp"}},
                 "How the picture is fitted to the window. Sharp is cleaner, most of all with a high Render "
                 "resolution.")),
-            preview(choice("Anti-aliasing", "RSX_AA", {{"0", "Off", true}, {"1", "FXAA"}, {"2", "SMAA"}},
+            preview(choice("Anti-aliasing", "RSX_AA", {{"0", "Off", true}, {"1", "FXAA"}, {"2", "SMAA"}, {"3", "TAA"}},
                 "Smooths jagged edges and keeps the HUD sharp. FXAA softens textures a little; SMAA keeps them sharper "
-                "and costs a little more.")),
+                "and costs a little more. TAA blends several frames, so thin railings, branches and distant edges "
+                "also stop shimmering; fast movement can leave a faint trail.")),
         }},
         {"Textures", {
             preview(choice("Texture filtering", "RSX_TEXFILTER",
