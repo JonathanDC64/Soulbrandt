@@ -107,7 +107,16 @@ private:
             }
             fs::path part = file;
             part += ".part";
-            if (size_of(part) > f.size) fs::remove(part, ec);  // (longer than the file: not one of ours to carry on)
+            // A whole .part (a rename that failed, or an exit just before it) is checked and put in place: asking
+            // the server for the bytes after its end would fail every time. A longer or wrong one is not ours.
+            if (const unsigned long long have = size_of(part); have >= f.size) {
+                if (have == f.size && sha256_file(part) == f.sha256 && report::replace_file(part, file)) {
+                    done += f.size;
+                    mBytes = done;
+                    continue;
+                }
+                fs::remove(part, ec);
+            }
             const std::string url = std::string(kBase) + f.name;
             const setup::HttpDownload::Result got = mHttp.get(
                 url.c_str(), part, [&] { mBytes = done + size_of(part); }, [this] { return mStopping.load(); });
