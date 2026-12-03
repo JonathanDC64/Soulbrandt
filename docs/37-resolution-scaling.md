@@ -440,3 +440,32 @@ across; only the row stopped at 100%.
   little sharper with it, closer to the 1x look; at 50% its thin strokes are
   less even. Nothing else changed in four replayed in-game frames, and 100%
   and 200% are bit-identical.
+
+### The HUD and menus at the window's size (2026-12-03, off by default)
+
+At a render scale below 100% the HUD and menus are drawn into the same small
+display buffers as the picture, so their text comes out soft. `RSX_UI_RES`
+(ps3recomp #381, design in docs/154) draws them at the window's size instead,
+while the 3D picture stays at the render scale.
+
+- **Knob.** `RSX_UI_RES=0` (off, the default) changes nothing.
+  `RSX_UI_RES=1` uses the window's picture, capped at 3840x2160's pixel
+  count. `RSX_UI_RES=<W>x<H>` uses a fixed size. The knob is live. A new
+  window size is taken once it has held for 10 frames.
+- **Where it splits.** At the last post effect before the display copy,
+  after anti-aliasing. The picture is scaled to the window's size there,
+  and the slot the game draws into points at the larger target for the rest
+  of the frame. The picture at that point carries no HUD: it is what DLSS,
+  FSR 3.1 or frame generation would take.
+- **Checked.** Off is byte-identical. With the UI at the picture's own size,
+  a replay matches off on D3D12 and on Vulkan.
+  At 50% (Stonefang, 1280x720 window), the mean difference from the 100%
+  frame in a HUD text block falls from 13.2 to 0.07, and in the menu's text
+  blocks from 23-32 to 3.6-10. The HUD stays in the same place.
+- **Cost.** RTX 5070 Ti, a 1280x720 replay, GPU time per frame:
+  - +0.022 ms at 50%;
+  - +0.005 ms at 100%;
+  - 0.074 ms less at 200%, where the HUD and the display copy draw at 720p.
+- **Not yet.** Loading screens and the title keep the render scale. The
+  sprite-edge clamp and the mip bias still use the frame's scale. Not run
+  yet: Sharp's bicubic for the split, HDR, and 16:10 or 21:9 pictures.
