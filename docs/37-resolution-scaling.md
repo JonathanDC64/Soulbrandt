@@ -484,3 +484,36 @@ while the 3D picture stays at the render scale.
   surface of their own clear the shared depth buffer, now at the UI size.
   On a resize or toggle, a batch that only presents again can show one frame
   without the HUD.
+
+### Upscaler and Quality (2026-12-04, off by default)
+
+Below native with an upscaler: `RSX_UPSCALE=<percent>` (ps3recomp #396)
+draws the 3D picture at that share of the window and lets the upscaler fill
+in the window's resolution. It acts only with `RSX_AA` 3, 4 or 5 (TAA,
+FSR 3.1, DLSS). While it is on, the core takes the render scale from the
+window (over `RSX_SCALE`) and splits the HUD off at the window's size (as
+`RSX_UI_RES=1`).
+
+- **Rows.** Settings > Picture > Sharpness:
+  - **Anti-aliasing**: Off, FXAA, SMAA (`RSX_AA` 0, 1, 2).
+  - **Upscaler**: Off, TAA, FSR 3.1, DLSS (`RSX_AA` 0, 3, 4, 5). FSR 3.1
+    with D3D12, DLSS with D3D12 and an NVIDIA card (or while it is the
+    saved value), as before; their downloads, NVIDIA's licence page, the
+    build job, notes and toasts are the old Anti-aliasing ones. "DLAA" is
+    called DLSS now.
+  - **Quality**, shown only while the Upscaler is on: Ultra Performance
+    (33%), Performance (50%), Balanced (58%), Quality (67%), Native (100%,
+    the default; "Native (DLAA)" with DLSS) (`RSX_UPSCALE` 33, 50, 58, 67, 0).
+- **One key, two rows.** Both rows show `RSX_AA`. Each shows Off while the
+  key holds the other's value (`ChoiceRow::counts_as`), and picking one of
+  its own turns the other off: SMAA there turns the Upscaler off. The
+  Upscaler's Off goes back to the last Anti-aliasing choice seen this run
+  (else Off). No new setting and no migration: a settings.ini with
+  `RSX_AA=3/4/5` shows that Upscaler at Native, the same picture as before.
+- **Render resolution and HUD and menus** keep their values while Quality
+  is below Native, with a note "Set by Quality while the Upscaler is on";
+  Quality's own note says they follow the window.
+- **Launcher.** The same three rows (docs/166). Two of its rows share
+  `RSX_AA`; the check allows that when they share only the default.
+- **Not yet.** A Frame generation row goes after Quality. Vulkan has no
+  FSR 3.1 or DLSS: TAA there, as before.

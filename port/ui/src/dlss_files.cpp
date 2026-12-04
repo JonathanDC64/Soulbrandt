@@ -68,11 +68,11 @@ bool start(Step step, const std::vector<std::string>& what) {
     }
     if (!j.engine.start_command(args)) {
         j.why = j.engine.why().empty() ? "setup could not start" : j.engine.why();
-        std::fprintf(stderr, "[ui] DLAA: the job could not start (%s)\n", j.why.c_str());
+        std::fprintf(stderr, "[ui] DLSS: the job could not start (%s)\n", j.why.c_str());
         return false;
     }
     j.step = step;
-    std::fprintf(stderr, "[ui] DLAA: the %s job started\n", step == Step::Licence ? "licence" : "build");
+    std::fprintf(stderr, "[ui] DLSS: the %s job started\n", step == Step::Licence ? "licence" : "build");
     return true;
 #else
     (void)step;
@@ -162,7 +162,7 @@ Result poll() {
     } else {
         j.why = s.errorText.empty() ? std::string("setup stopped") : s.errorText;
     }
-    std::fprintf(stderr, "[ui] DLAA: the job failed (%s)\n", j.why.c_str());
+    std::fprintf(stderr, "[ui] DLSS: the job failed (%s)\n", j.why.c_str());
     return Result::Failed;
 }
 

@@ -83,7 +83,8 @@ constexpr Def kDefs[] = {
     {"RSX_AO", "0", Apply::Live},              // Ambient occlusion: 1 = on (sparing), 2 = full strength; the core reads it per batch
     {"RSX_AO_QUALITY", "2", Apply::Live},      // AO quality 1-4 (Low, Medium, High, Ultra); the core remakes its targets at the next batch
     {"RSX_CS", "0", Apply::Live},              // Contact shadows: 1 = on; the core reads it per batch
-    {"RSX_AA", "0", Apply::Live},              // 0 = none, as on the PS3; 1 = FXAA, 2 = SMAA, 3 = TAA, before the HUD; 4 = FSR 3.1 (ffx_files.hpp), 5 = DLAA (dlss_files.hpp); per batch
+    {"RSX_AA", "0", Apply::Live},              // 0 = none, as on the PS3; 1 = FXAA, 2 = SMAA (the Anti-aliasing row); 3 = TAA, before the HUD; 4 = FSR 3.1 (ffx_files.hpp), 5 = DLSS (dlss_files.hpp) (the Upscaler row); per batch
+    {"RSX_UPSCALE", "0", Apply::Live},         // Quality, with the Upscaler on: the % of the window the 3D picture is drawn at (67, 58, 50, 33); 0 = Native; per batch
     {"RSX_SCALE", "100", Apply::Live},         // the D3D12 backend remakes its render targets at the next batch
     {"RSX_OUTFILTER", "0", Apply::Live},       // 0 = bilinear, as before; 1 = area down, bicubic up; next present
     {"RSX_UI_RES", "0", Apply::Live},          // HUD and menus: 0 = at the render resolution, as before; 1 = at the window's size; per batch
@@ -892,7 +893,7 @@ void apply_ffx_dir() {
     ps3_setenv("RSX_FFX_DIR", report::narrow((dir / L"ffx").wstring()).c_str());
 }
 
-// DLAA (RSX_AA=5) loads des_dlss_bridge.dll and NVIDIA's nvngx_dlss.dll from RSX_DLSS_DIR (dlss_files.hpp): the folder
+// DLSS (RSX_AA=5) loads des_dlss_bridge.dll and NVIDIA's nvngx_dlss.dll from RSX_DLSS_DIR (dlss_files.hpp): the folder
 // setup's `dlss` job fills, in setup's data folder. Only the folder is told here: no file is looked at, nothing is
 // built. An RSX_DLSS_DIR from the environment wins.
 void apply_dlss_dir() {

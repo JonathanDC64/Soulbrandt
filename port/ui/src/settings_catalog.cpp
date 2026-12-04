@@ -76,6 +76,44 @@ RowDesc preview(RowDesc row) {
     return row;
 }
 
+// ---- Picture: Anti-aliasing, Upscaler and Quality ----
+
+// RSX_AA holds both rows' choice: 0 to 2 are Anti-aliasing's (Off, FXAA, SMAA), 0 and 3 to 5 the Upscaler's (Off, TAA,
+// FSR 3.1, DLSS). Each row shows Off while the setting holds the other's choice, and picking one of its own turns the
+// other off.
+bool upscaler_on() {
+    const std::string v = s::in_use("RSX_AA");
+    return v == "3" || v == "4" || v == "5";
+}
+
+std::string aa_row_value(const std::string& v) {
+    return v == "3" || v == "4" || v == "5" ? "0" : v;
+}
+
+std::string upscaler_row_value(const std::string& v) {
+    return v == "1" || v == "2" ? "0" : v;
+}
+
+// With the Upscaler on and Quality below Native, the core takes the render resolution and the HUD's size from the
+// window (RSX_UPSCALE): Render resolution and HUD and menus keep their values but are not used.
+bool quality_sets_size() {
+    const std::string q = s::in_use("RSX_UPSCALE");
+    return upscaler_on() && !q.empty() && q != "0";
+}
+
+std::vector<Note> set_by_quality() {
+    std::vector<Note> out;
+    if (quality_sets_size())
+        out.push_back({Note::Kind::Info, "Set by Quality while the Upscaler is on: it follows the window. Your choice "
+                                         "here is kept for when the Upscaler is off."});
+    return out;
+}
+
+RowDesc with_notes(RowDesc row, std::function<std::vector<Note>()> notes) {
+    row.notes = std::move(notes);
+    return row;
+}
+
 // ---- Network ----
 
 std::vector<Choice> server_choices() {
@@ -123,12 +161,12 @@ constexpr Credit kCredits[] = {
              "and Diego Gutierrez.",
      "MIT", "https://www.iryoku.com/smaa/"},
     {"AMD FidelityFX SDK (FSR 3.1)",
-     "The FSR 3.1 anti-aliasing choice. Copyright (C) Advanced Micro Devices, Inc. The API headers are MIT. The DLLs "
+     "The FSR 3.1 upscaler choice. Copyright (C) Advanced Micro Devices, Inc. The API headers are MIT. The DLLs "
      "are not shipped: they are downloaded from AMD on request and are under AMD's licence, which permits no reverse "
      "engineering, decompilation or disassembly; provided as is, without warranty.",
      "MIT (headers), AMD's licence (DLLs)", "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK"},
-    {"NVIDIA DLSS (DLAA)",
-     "The DLAA anti-aliasing choice. Copyright (C) NVIDIA Corporation. The files are not shipped: they are downloaded "
+    {"NVIDIA DLSS",
+     "The DLSS upscaler choice. Copyright (C) NVIDIA Corporation. The files are not shipped: they are downloaded "
      "from NVIDIA on request, after you accept NVIDIA's licence, and a small part is built from them on this PC.",
      "NVIDIA's licence", "https://github.com/NVIDIA/DLSS"},
     {"SDL", "The controllers, and on Linux the window, keyboard, mouse and sound.", "zlib", "https://www.libsdl.org"},
@@ -258,56 +296,75 @@ std::vector<TabDesc> make_tabs() {
 
     tabs.push_back({"Picture", {
         {"Sharpness", {
-            preview(choice("Render resolution", "RSX_SCALE",
+            with_notes(preview(choice("Render resolution", "RSX_SCALE",
                 {{"50", "50% (640 × 360)"}, {"60", "60% (768 × 432)"}, {"70", "70% (896 × 504)"},
                     {"80", "80% (1024 × 576)"}, {"90", "90% (1152 × 648)"}, {"100", "100% (1280 × 720)", true},
                     {"150", "150% (1920 × 1080)"}, {"200", "200% (2560 × 1440)"}, {"300", "300% (3840 × 2160)"}},
                 "Above 100% draws the game sharper and costs more GPU time. Below 100% costs less, for handhelds and "
-                "slower graphics cards, but the picture and the HUD are softer.")),
+                "slower graphics cards, but the picture and the HUD are softer.")), set_by_quality),
             preview(choice("Scaling filter", "RSX_OUTFILTER", {{"0", "Bilinear"}, {"1", "Sharp"}},
                 "How the picture is fitted to the window. Sharp is cleaner, most of all with a high Render "
                 "resolution.")),
-            preview(choice("HUD and menus", "RSX_UI_RES", {{"0", "Render resolution", true}, {"1", "Window resolution"}},
+            with_notes(preview(choice("HUD and menus", "RSX_UI_RES",
+                {{"0", "Render resolution", true}, {"1", "Window resolution"}},
                 "Window resolution draws the HUD, menus and text sharp at the window's size when the 3D picture is "
                 "drawn smaller, as with a Render resolution below 100%. It costs a little video memory.")),
+                set_by_quality),
+            with_notes(preview({.label = "Anti-aliasing", .key = "RSX_AA",
+                .kind = ChoiceRow{
+                    .live = [](const std::string& current) {
+                        hooks::aa_seen(current);  // (the value the Upscaler's Off goes back to, on every system)
+                        return std::vector<Choice>{{"0", "Off", true}, {"1", "FXAA"}, {"2", "SMAA"}};
+                    },
+                    .counts_as = aa_row_value,
+                    .again = hooks::aa_row_again},
+                .help = "Smooths jagged edges and keeps the HUD sharp. FXAA softens textures a little; SMAA keeps them "
+                        "sharper and costs a little more. The Upscaler below smooths edges too and replaces this while "
+                        "it is on."}),
+                [] {
+                    std::vector<Note> out;
+                    if (upscaler_on())
+                        out.push_back({Note::Kind::Info, "Upscaler in use: it smooths the edges now. A choice here "
+                                                         "turns it off."});
+                    return out;
+                }),
 #ifdef _WIN32
             // FSR 3.1 is listed with the D3D12 renderer (or while it is the saved value, so the row is not blank).
-            preview({.label = "Anti-aliasing", .key = "RSX_AA",
+            preview({.label = "Upscaler", .key = "RSX_AA",
                 .kind = ChoiceRow{
                     .live = [](const std::string& current) {
                         hooks::aa_seen(current);
-                        std::vector<Choice> list = {{"0", "Off", true}, {"1", "FXAA"}, {"2", "SMAA"}, {"3", "TAA"}};
+                        std::vector<Choice> list = {{"0", "Off", true}, {"3", "TAA"}};
                         if (current == "4" || hooks::renderer_is_d3d12()) list.push_back({"4", "FSR 3.1"});
-                        // (DLAA only with an NVIDIA adapter: nobody else is asked to accept NVIDIA's licence)
+                        // (DLSS only with an NVIDIA adapter: nobody else is asked to accept NVIDIA's licence)
                         if (current == "5" || (hooks::renderer_is_d3d12() && hooks::nvidia_gpu()))
-                            list.push_back({"5", "DLAA"});
+                            list.push_back({"5", "DLSS"});
                         return list;
                     },
+                    .counts_as = upscaler_row_value,
                     .changed = hooks::aa_changed,
                     .again = hooks::aa_again},
-                .help = "Smooths jagged edges and keeps the HUD sharp. FXAA softens textures a little; SMAA keeps them "
-                        "sharper and costs a little more. TAA blends several frames, so thin railings, branches and "
-                        "distant edges also stop shimmering; fast movement can leave a faint trail. FSR 3.1 is AMD's "
-                        "and steadier than TAA on fine edges; the first time, it downloads AMD's files (58 MB). DLAA is "
-                        "NVIDIA's DLSS as anti-aliasing at full resolution; it needs an NVIDIA RTX graphics card "
-                        "(others get TAA), and the first time it downloads NVIDIA's files (63 MB) and builds a small "
-                        "part on this PC.",
+                .help = "What smooths the edges and scales the 3D picture up to the window, in place of "
+                        "Anti-aliasing. TAA blends several frames, so thin railings and branches stop shimmering. FSR "
+                        "3.1 (AMD) is steadier on fine edges; it downloads AMD's files (58 MB) the first time. DLSS "
+                        "(NVIDIA RTX cards) is the sharpest; it downloads NVIDIA's files (63 MB) the first time and "
+                        "builds a small part on this PC.",
                 .notes = [] {  // (the text changes as the files come: a note, not a LiveNote)
                     std::vector<Note> out;
                     if (s::in_use("RSX_AA") == "5") {
                         if (!hooks::renderer_is_d3d12()) {
-                            out.push_back({Note::Kind::Warning, "DLAA needs D3D12 (Renderer): TAA runs instead."});
+                            out.push_back({Note::Kind::Warning, "DLSS needs D3D12 (Renderer): TAA runs instead."});
                         } else if (const hooks::DlaaFiles files = hooks::dlaa_files();
                                    files == hooks::DlaaFiles::Working) {
-                            out.push_back({Note::Kind::Info, "Getting DLAA ready: " + hooks::dlaa_progress()});
+                            out.push_back({Note::Kind::Info, "Getting DLSS ready: " + hooks::dlaa_progress()});
                         } else if (hooks::dlaa_dir_given()) {  // (the player's own folder: nothing is fetched)
                             out.push_back(files == hooks::DlaaFiles::Ready
-                                              ? Note{Note::Kind::Info, "DLAA's files are taken from the folder "
+                                              ? Note{Note::Kind::Info, "DLSS's files are taken from the folder "
                                                                        "RSX_DLSS_DIR names."}
                                               : Note{Note::Kind::Warning, "NVIDIA's files are missing from the folder "
                                                                           "RSX_DLSS_DIR names: TAA runs."});
                         } else if (files == hooks::DlaaFiles::Missing) {
-                            out.push_back({Note::Kind::Warning, "NVIDIA's files are missing: TAA runs. Pick DLAA again "
+                            out.push_back({Note::Kind::Warning, "NVIDIA's files are missing: TAA runs. Pick DLSS again "
                                                                 "to get them."});
                         }
                         return out;
@@ -324,11 +381,30 @@ std::vector<TabDesc> make_tabs() {
                     return out;
                 }}),
 #else
-            preview(choice("Anti-aliasing", "RSX_AA", {{"0", "Off", true}, {"1", "FXAA"}, {"2", "SMAA"}, {"3", "TAA"}},
-                "Smooths jagged edges and keeps the HUD sharp. FXAA softens textures a little; SMAA keeps them sharper "
-                "and costs a little more. TAA blends several frames, so thin railings, branches and distant edges "
-                "also stop shimmering; fast movement can leave a faint trail.")),
+            preview({.label = "Upscaler", .key = "RSX_AA",
+                .kind = ChoiceRow{.choices = {{"0", "Off", true}, {"3", "TAA"}}, .counts_as = upscaler_row_value,
+                    .changed = hooks::aa_changed},
+                .help = "What smooths the edges and scales the 3D picture up to the window, in place of "
+                        "Anti-aliasing. TAA blends several frames, so thin railings and branches stop shimmering."}),
 #endif
+            // Smallest to full size, as upscalers name their modes; Native is DLAA with DLSS.
+            only(upscaler_on, preview({.label = "Quality", .key = "RSX_UPSCALE",
+                .kind = ChoiceRow{.live = [](const std::string&) {
+                    std::vector<Choice> list = {{"33", "Ultra Performance (33%)"}, {"50", "Performance (50%)"},
+                        {"58", "Balanced (58%)"}, {"67", "Quality (67%)"}, {"0", "Native (100%)", true}};
+                    if (s::in_use("RSX_AA") == "5") list.back().label = "Native (DLAA)";
+                    return list;
+                }},
+                .help = "The share of the window the 3D picture is drawn at; the Upscaler fills in the rest. Smaller "
+                        "is faster and softer. Native draws it at full size: with DLSS that is DLAA, the sharpest and "
+                        "the heaviest.",
+                .notes = [] {
+                    std::vector<Note> out;
+                    if (quality_sets_size())
+                        out.push_back({Note::Kind::Info, "Render resolution and HUD and menus follow the window."});
+                    return out;
+                }})),
+            // (a Frame generation row, FSR 3.1 / DLSS, goes here, after the Upscaler and its Quality)
         }},
         {"Textures", {
             preview(choice("Texture filtering", "RSX_TEXFILTER",
@@ -957,7 +1033,7 @@ std::string help_with_key(const RowDesc& row) {
 namespace {
 
 std::string shown_value(const ChoiceRow& kind, const std::string& value) {
-    const std::string v = value.empty() && !kind.blank.empty() ? kind.blank : value;
+    const std::string v = kind.counts_as ? kind.counts_as(value) : value.empty() && !kind.blank.empty() ? kind.blank : value;
     for (const Choice& c : kind.live ? kind.live(value) : kind.choices)
         if (c.value == v) return c.label;
     return "Custom (" + value + ")";

@@ -35,7 +35,7 @@ DlssLicenceWindow::DlssLicenceWindow(Props props) : SetupPage("setup-dlss-licenc
     using S = RailStep::State;
     set_rail({{"NVIDIA's licence", "", S::Now}});
     set_heading("NVIDIA's licence for DLSS",
-                "To use DLAA, NVIDIA's DLSS files are downloaded to this PC. They come under NVIDIA's licence below; "
+                "To use DLSS, NVIDIA's files are downloaded to this PC. They come under NVIDIA's licence below; "
                 "accepting it is between you and NVIDIA.");
     auto* box = panel(append(content(), "setup-body"), true);
     box->SetClass("update-notes", true);

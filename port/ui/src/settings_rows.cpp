@@ -25,6 +25,7 @@ std::vector<Choice> list_of(const RowDesc& row, const ChoiceRow& kind) {
 
 std::string current_of(const RowDesc& row, const ChoiceRow& kind) {
     const std::string v = settings::in_use(row.key);
+    if (kind.counts_as) return kind.counts_as(v);
     return v.empty() && !kind.blank.empty() ? kind.blank : v;
 }
 

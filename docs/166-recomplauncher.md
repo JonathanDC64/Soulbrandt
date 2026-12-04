@@ -109,6 +109,8 @@ Picture mode may come back over the game. The game itself goes on. Question 7.5.
 | | V-sync | `DES_VSYNC` | On, Even frames, G-Sync / FreeSync, Off |
 | Picture | Render resolution | `RSX_SCALE` | 50% to 300%, as in the menu |
 | | Anti-aliasing | `RSX_AA` | Off, FXAA, SMAA |
+| | Upscaler | `RSX_AA` | Off, TAA, FSR 3.1 (Windows, D3D12), DLSS (Windows, NVIDIA RTX; its files are made from the game's own Settings, until then TAA) |
+| | Quality | `RSX_UPSCALE` | Ultra Performance (33%), Performance (50%), Balanced (58%), Quality (67%), Native (100%); acts only with an Upscaler |
 | | Scaling filter | `RSX_OUTFILTER` | Bilinear, Sharp |
 | | HUD and menus | `RSX_UI_RES` | Render resolution, Window resolution |
 | | Anisotropic filtering | `RSX_ANISO` | Original (4x), Off, 2x to 16x |
@@ -124,6 +126,8 @@ Left out on purpose:
 - **Language**: its choices depend on the disc.
 - **A custom frame rate**: a number the menu writes (Frame rate's Custom) matches no choice, so the row shows none of
   them until the player picks one.
+- **Anti-aliasing and Upscaler** share `RSX_AA`: while an Upscaler is on, the Anti-aliasing row matches none of its
+  choices (the game's menu shows it as Off), and the other way round. Picking either sets the key.
 - Everything online, the controls and the HUD: they need the game's own pages.
 
 ## 4. The check
@@ -134,7 +138,8 @@ settings.cpp's `kDefs` and settings_catalog.cpp's rows as text and fails when:
 - a key is not in `kDefs`, is a developer build's, or is per session (never read from settings.ini);
 - a default is not the one in `kDefs`, or a key has a different default on another system;
 - a value is not one its row writes, or a value the row writes has no choice;
-- two rows change one key, or one row's choices set different keys;
+- two rows change one key (unless each changes only that key and they share only its default, as Anti-aliasing and
+  Upscaler share `RSX_AA`'s Off), or one row's choices set different keys;
 - the file has a field the check does not know. Adding `game`, `prepare`, `inputs`, `mods` or the like means adding
   its checks first, so nothing that handles game files or downloads comes in unnoticed;
 - `start` has arguments or variables, or the name and program are not PRODUCT_NAME's;

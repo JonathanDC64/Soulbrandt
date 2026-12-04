@@ -419,10 +419,10 @@ def cmd_dlss(a) -> int:
                       "pass it as --accept once the player has accepted it)")
             emit.step("dlss", "done")
         elif res.state == "skip":
-            emit.text(f"ok   the DLAA files are up to date: {res.path}")
+            emit.text(f"ok   the DLSS files are up to date: {res.path}")
             emit.step("dlss", "skip")
         else:
-            emit.text(f"ok   the DLAA files: {res.path}")
+            emit.text(f"ok   the DLSS files: {res.path}")
             emit.step("dlss", "done")
         emit.overall(1.0)
         emit.done("ok")
@@ -635,7 +635,7 @@ def main(argv=None) -> int:
     sp.add_argument("-j", "--jobs", type=int, default=0, help="workers for the lift and the compile (default: auto)")
     toolchain_args(sp)
     sp.set_defaults(fn=cmd_program_mods)
-    sp = sub.add_parser("dlss", help="DLAA's files: NVIDIA's DLSS SDK (after its licence is accepted) and our bridge "
+    sp = sub.add_parser("dlss", help="DLSS's files: NVIDIA's DLSS SDK (after its licence is accepted) and our bridge "
                         "DLL built from it, into <data>/dlss (resumes; does nothing when up to date)")
     data_arg(sp)
     what = sp.add_mutually_exclusive_group(required=True)
