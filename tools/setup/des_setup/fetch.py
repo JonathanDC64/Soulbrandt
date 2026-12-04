@@ -214,14 +214,15 @@ def archive_path(e: dict, cache: Path) -> Path:
     return Path(cache) / f"{e['name']}-{e['version']}{suffix(e['url'])}"
 
 
-def fetch(e: dict, cache, progress=None, allow_http=False, timeout=60, note=None) -> Path:
+def fetch(e: dict, cache, progress=None, allow_http=False, timeout=60, note=None, dest=None) -> Path:
     """Download entry `e` into `cache` (or reuse a matching copy) and return its path.
     progress(done, total) is called as bytes arrive. note(line): a line for setup's log, when the download goes
-    through Windows' own curl."""
+    through Windows' own curl. dest: the file's own path instead of the archive's name in `cache` (dlss.py's)."""
     _check_entry(e, allow_http)
     cache = Path(cache)
     cache.mkdir(parents=True, exist_ok=True)
-    final = archive_path(e, cache)
+    final = Path(dest) if dest else archive_path(e, cache)
+    final.parent.mkdir(parents=True, exist_ok=True)
     if final.is_file():
         if final.stat().st_size == e["size"] and _sha256(final) == e["sha256"]:
             return final

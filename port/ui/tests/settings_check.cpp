@@ -92,6 +92,14 @@ bool replace_file(const std::filesystem::path& from, const std::filesystem::path
 }
 }  // namespace ui::report
 
+// What settings.cpp needs of setup_engine.cpp: no setup folder (RSX_DLSS_DIR is left alone).
+namespace ui::setup {
+const std::filesystem::path& data_dir() {
+    static const std::filesystem::path none;
+    return none;
+}
+}  // namespace ui::setup
+
 namespace ui::privacy {
 int version() { return 1; }
 void set_needed(bool) {}

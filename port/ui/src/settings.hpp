@@ -96,6 +96,10 @@ void now_in_effect(std::string_view key);
 extern const char* const kKeysLayout;
 std::string keys_with_layout(const std::string& changes);
 
+// RSX_DLSS_DIR came from the environment before the game started (the player's own folder of DLAA's files), not from
+// apply_dlss_dir: DLAA's job then never runs, and the value is never overwritten.
+bool dlss_dir_given();
+
 // True for a test harness run (PS3_PIDFILE set by tools/des, and not a play.sh session) and for any run whose input
 // is scripted (DES_AUTO_CONTINUE, PAD_FILE, EXIT_AFTER_MS): no start screen there.
 bool harness_run();
