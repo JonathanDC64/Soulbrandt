@@ -60,7 +60,11 @@ std::vector<Button> buttons_of(const RowDesc& row) {
 bool choose(const RowDesc& row, const ChoiceRow& kind, int index) {
     const std::vector<Choice> list = list_of(row, kind);
     const int count = static_cast<int>(list.size()) + (kind.custom ? 1 : 0);
-    if (index < 0 || index >= count || index == index_of(row, kind, list)) return false;
+    if (index < 0 || index >= count) return false;
+    if (index == index_of(row, kind, list)) {
+        if (kind.again) kind.again();
+        return false;
+    }
     if (index < static_cast<int>(list.size())) {
         settings::set(row.key, list[index].value);
         if (kind.changed) kind.changed();

@@ -122,6 +122,14 @@ void open_update_notes() {}
 std::string update_kept_version() { return "0.1.0"; }
 void ask_go_back(const std::string&) {}
 bool data_dir_known() { return false; }
+bool renderer_is_d3d12() { return true; }
+FsrFiles fsr_files() { return FsrFiles::Missing; }
+std::string fsr_progress() { return "23 of 58 MB"; }
+void aa_seen(const std::string&) {}
+void aa_changed() {}
+void aa_poll() {}
+bool aa_notice_pending() { return false; }
+void aa_notice_drain() {}
 }  // namespace ui::catalog::hooks
 
 namespace {

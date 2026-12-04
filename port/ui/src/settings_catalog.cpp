@@ -122,6 +122,11 @@ constexpr Credit kCredits[] = {
     {"SMAA", "The SMAA anti-aliasing setting. By Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro "
              "and Diego Gutierrez.",
      "MIT", "https://www.iryoku.com/smaa/"},
+    {"AMD FidelityFX SDK (FSR 3.1)",
+     "The FSR 3.1 anti-aliasing choice. Copyright (C) Advanced Micro Devices, Inc. The API headers are MIT. The DLLs "
+     "are not shipped: they are downloaded from AMD on request and are under AMD's licence, which permits no reverse "
+     "engineering, decompilation or disassembly; provided as is, without warranty.",
+     "MIT (headers), AMD's licence (DLLs)", "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK"},
     {"SDL", "The controllers, and on Linux the window, keyboard, mouse and sound.", "zlib", "https://www.libsdl.org"},
     {"libusb", "The Switch 2 controllers over USB (Windows).", "LGPL 2.1 or later", "https://libusb.info"},
     {"FFmpeg", "The game's movies.", "LGPL 2.1 or later", "https://ffmpeg.org"},
@@ -258,9 +263,41 @@ std::vector<TabDesc> make_tabs() {
             preview(choice("Scaling filter", "RSX_OUTFILTER", {{"0", "Bilinear"}, {"1", "Sharp"}},
                 "How the picture is fitted to the window. Sharp is cleaner, most of all with a high Render "
                 "resolution.")),
-            preview(choice("Anti-aliasing", "RSX_AA", {{"0", "Off", true}, {"1", "FXAA"}, {"2", "SMAA"}},
+#ifdef _WIN32
+            // FSR 3.1 is listed with the D3D12 renderer (or while it is the saved value, so the row is not blank).
+            preview({.label = "Anti-aliasing", .key = "RSX_AA",
+                .kind = ChoiceRow{
+                    .live = [](const std::string& current) {
+                        hooks::aa_seen(current);
+                        std::vector<Choice> list = {{"0", "Off", true}, {"1", "FXAA"}, {"2", "SMAA"}, {"3", "TAA"}};
+                        if (current == "4" || hooks::renderer_is_d3d12()) list.push_back({"4", "FSR 3.1"});
+                        return list;
+                    },
+                    .changed = hooks::aa_changed,
+                    .again = hooks::aa_changed},
+                .help = "Smooths jagged edges and keeps the HUD sharp. FXAA softens textures a little; SMAA keeps them "
+                        "sharper and costs a little more. TAA blends several frames, so thin railings, branches and "
+                        "distant edges also stop shimmering; fast movement can leave a faint trail. FSR 3.1 is AMD's "
+                        "and steadier than TAA on fine edges; the first time, it downloads AMD's files (58 MB).",
+                .notes = [] {  // (the text changes as the files come: a note, not a LiveNote)
+                    std::vector<Note> out;
+                    if (s::in_use("RSX_AA") != "4") return out;
+                    if (!hooks::renderer_is_d3d12()) {
+                        out.push_back({Note::Kind::Warning, "FSR needs D3D12 (Renderer): TAA runs instead."});
+                    } else if (const hooks::FsrFiles files = hooks::fsr_files(); files == hooks::FsrFiles::Downloading) {
+                        out.push_back({Note::Kind::Info, "Downloading AMD's files: " + hooks::fsr_progress()});
+                    } else if (files == hooks::FsrFiles::Missing) {
+                        out.push_back({Note::Kind::Warning, "AMD's files are missing: TAA runs. Pick FSR 3.1 again to "
+                                                            "download them."});
+                    }
+                    return out;
+                }}),
+#else
+            preview(choice("Anti-aliasing", "RSX_AA", {{"0", "Off", true}, {"1", "FXAA"}, {"2", "SMAA"}, {"3", "TAA"}},
                 "Smooths jagged edges and keeps the HUD sharp. FXAA softens textures a little; SMAA keeps them sharper "
-                "and costs a little more.")),
+                "and costs a little more. TAA blends several frames, so thin railings, branches and distant edges "
+                "also stop shimmering; fast movement can leave a faint trail.")),
+#endif
         }},
         {"Textures", {
             preview(choice("Texture filtering", "RSX_TEXFILTER",
@@ -279,10 +316,18 @@ std::vector<TabDesc> make_tabs() {
                 {{"0", "With render resolution", true}, {"100", "2048"}, {"200", "4096"}, {"400", "8192"}},
                 "Detail in the shadows. With render resolution is the game's 2048, growing with Render resolution. "
                 "Higher is sharper and uses more graphics memory. Integrated graphics stop at 4096.")),
+            preview(choice("Shadow edges", "RSX_SHADOW_SOFT", {{"0", "Original", true}, {"1", "Soft"}},
+                "Original is the game's shadow edge. Soft blurs the edge a little, the same width in the world at "
+                "every Shadow resolution, so it stays smooth without stair steps.")),
         }},
         {"Effects", {
-            preview(toggle("Depth of field", "DES_DOF", "The game's blur on distant scenery. Off keeps it sharp.")),
-            preview(toggle("Motion blur", "DES_MOTION_BLUR", "The game's blur when the camera moves.")),
+            preview(choice("Depth of field", "DES_DOF", {{"0", "Off"}, {"1", "On", true}, {"2", "Sharp hair"}},
+                "The game's blur on distant scenery. Off keeps it sharp. Sharp hair is the game's blur without "
+                "blurring hair and other soft edges in front of the sky.")),
+            preview(choice("Motion blur", "DES_MOTION_BLUR",
+                {{"0", "Off"}, {"1", "Camera", true}, {"2", "Camera and objects"}},
+                "Camera is the game's blur when the camera turns. Camera and objects also blurs what moves on its "
+                "own, such as enemies, swings and rolls; it costs a little frame rate.")),
             preview({.label = "Bloom", .key = "DES_BLOOM",
                 .kind = NumberRow{.min = 0, .max = 200, .step = 10, .suffix = "%",
                     .get = [] { return std::clamp(s::get_int("DES_BLOOM"), 0, 200); },
@@ -293,6 +338,18 @@ std::vector<TabDesc> make_tabs() {
             preview(choice("Effects quality", "RSX_FX", {{"0", "Original", true}, {"1", "High"}},
                 "Depth of field and motion blur at the render resolution. Original is the game's, which turns "
                 "blocky or shimmers above 100% render resolution. High costs a little frame rate.")),
+            preview(choice("Ambient occlusion", "RSX_AO",
+                {{"0", "Off", true}, {"1", "On"}, {"2", "On, full strength"}},
+                "Soft shade in corners, creases and where things meet the ground. On leaves lit surfaces as they "
+                "are; full strength darkens more. Costs some frame rate, more on integrated graphics.")),
+            only([] { return s::get_int("RSX_AO") != 0; },
+                preview(choice("Ambient occlusion quality", "RSX_AO_QUALITY",
+                    {{"1", "Low"}, {"2", "Medium", true}, {"3", "High"}, {"4", "Ultra"}},
+                    "How finely the shade is worked out. Low and Medium work at half size, High and Ultra at full "
+                    "size; higher is smoother and costs more frame rate, most at high render resolutions."))),
+            preview(choice("Contact shadows", "RSX_CS", {{"0", "Off", true}, {"1", "On"}},
+                "Small sharp shadows where feet, props and folds meet the surface, toward the sun's direction, "
+                "where the game's shadows are too coarse to show them. Costs a little frame rate.")),
         }},
     }});
 
