@@ -10,6 +10,7 @@
 #include "settings.hpp"
 #include "settings_catalog.hpp"
 #include "settings_hooks.hpp"
+#include "settings_rows.hpp"
 #include "../../des_seamless.h"
 
 #include <algorithm>
@@ -130,16 +131,20 @@ void open_update_notes() {}
 std::string update_kept_version() { return "0.1.0"; }
 void ask_go_back(const std::string&) {}
 bool data_dir_known() { return false; }
-bool renderer_is_d3d12() { return true; }
-FsrFiles fsr_files() { return FsrFiles::Missing; }
+bool g_d3d12 = true, g_nvidia = true;  // what this PC is, for the checks of the locked choices
+std::string g_up_why;                  // the renderer's words for why the chosen upscaler is not running
+std::string upscaler_why() { return g_up_why; }
+bool renderer_is_d3d12() { return g_d3d12; }
+bool g_files = false;  // the files of FSR 3.1 and DLSS are there
+FsrFiles fsr_files() { return g_files ? FsrFiles::Ready : FsrFiles::Missing; }
 std::string fsr_progress() { return "23 of 58 MB"; }
-DlaaFiles dlaa_files() { return DlaaFiles::Missing; }
+DlaaFiles dlaa_files() { return g_files ? DlaaFiles::Ready : DlaaFiles::Missing; }
 std::string dlaa_progress() { return "23 of 63 MB"; }
 void aa_seen(const std::string&) {}
 void aa_changed() {}
 void aa_again() {}
 void aa_row_again() {}
-bool nvidia_gpu() { return true; }
+bool nvidia_gpu() { return g_nvidia; }
 bool dlaa_dir_given() { return false; }
 void aa_poll() {}
 bool aa_notice_pending() { return false; }
@@ -176,6 +181,8 @@ void check_kind(const catalog::RowDesc& row, const catalog::ChoiceRow& kind) {
         check(c.label.find("(original)") == std::string::npos,
             "\"" + c.label + "\" says (original): mark it Choice::original instead");
         originals += c.original;
+        check(c.locked.empty() || !c.original, "a locked choice that is the original");
+        check(c.locked.empty() || c.locked.back() != '.', "\"" + c.label + "\"'s reason ends in a full stop");
     }
     check(originals <= 1, "more than one original choice");
     if (!kind.live) {  // (the default must be one of the choices, or it shows as "Custom (...)")
@@ -323,6 +330,116 @@ void check_aa_rows() {
     settings::set("RSX_AA", "0");
 }
 
+bool& g_d3d12 = ui::catalog::hooks::g_d3d12;
+bool& g_nvidia = ui::catalog::hooks::g_nvidia;
+std::string& g_up_why = ui::catalog::hooks::g_up_why;
+bool& g_files = ui::catalog::hooks::g_files;
+
+const catalog::RowDesc* find_row(const char* tabTitle, const char* label) {
+    for (const catalog::TabDesc& tab : catalog::tabs())
+        if (tab.title == tabTitle)
+            for (const catalog::SectionDesc& s : tab.sections)
+                for (const catalog::RowDesc& r : s.rows)
+                    if (r.label == label) return &r;
+    return nullptr;
+}
+
+// The Upscaler lists FSR 3.1 and DLSS on every PC: one this PC can't run is locked with a reason, can't be picked
+// or stepped to, and the renderer's reason it is not running shows as a note.
+void check_upscaler_locks() {
+    g_where = "Picture > Upscaler (locked choices)";
+    const catalog::RowDesc* up = find_row("Picture", "Upscaler");
+    if (!up) return check(false, "no Upscaler row");
+    const auto locked_of = [&](const char* value) -> std::string {
+        for (const catalog::Choice& c : std::get<catalog::ChoiceRow>(up->kind).live(settings::get("RSX_AA")))
+            if (c.value == value) return c.locked;
+        return "(not listed)";
+    };
+    const auto item_of = [&](const char* label) -> ui::rows::Item {
+        for (const ui::rows::Item& i : ui::rows::items(*up))
+            if (i.label == label) return i;
+        return {.label = "(not listed)"};
+    };
+    settings::set("RSX_AA", "0");
+    g_d3d12 = true, g_nvidia = true;
+    check(locked_of("4").empty() && locked_of("5").empty(), "FSR 3.1 or DLSS locked on a PC that runs both");
+    g_nvidia = false;
+    check(locked_of("4").empty(), "FSR 3.1 locked without an NVIDIA card");
+    check(!locked_of("5").empty() && locked_of("5") != "(not listed)", "DLSS not locked without an NVIDIA card");
+    check(locked_of("5").find("NVIDIA") != std::string::npos, "DLSS's reason does not name the card: " + locked_of("5"));
+    const ui::rows::Item dlss = item_of("DLSS");
+    check(dlss.disabled && !dlss.reason.empty(), "a locked DLSS is not an item that is disabled with a reason");
+    check(!ui::rows::pick(*up, 3), "a locked DLSS was picked");
+    check(settings::get("RSX_AA") == "0", "picking a locked DLSS changed RSX_AA to " + settings::get("RSX_AA"));
+    g_d3d12 = false;
+    check(!locked_of("4").empty() && !locked_of("5").empty(), "FSR 3.1 or DLSS not locked off D3D12");
+    check(locked_of("4").find("D3D12") != std::string::npos, "FSR 3.1's reason does not name D3D12");
+    // Stepping from TAA goes nowhere while the two after it are locked, and to FSR 3.1 once it is not.
+    settings::set("RSX_AA", "3");
+    check(!ui::rows::step(*up, 1) && settings::get("RSX_AA") == "3", "stepped onto a locked choice");
+    g_d3d12 = true;
+    check(ui::rows::step(*up, 1) && settings::get("RSX_AA") == "4", "did not step from TAA to FSR 3.1");
+    check(!ui::rows::step(*up, 1) && settings::get("RSX_AA") == "4", "stepped from FSR 3.1 onto a locked DLSS");
+    g_nvidia = true;
+    check(ui::rows::step(*up, 1) && settings::get("RSX_AA") == "5", "did not step to DLSS when it can run");
+    // The note: the renderer's words, once the file notes have nothing to say; none while it runs.
+    auto has_why = [&] {
+        for (const catalog::Note& n : up->notes())
+            if (n.text.find("TAA runs instead") != std::string::npos && n.text.find("is not running") != std::string::npos)
+                return n.text;
+        return std::string();
+    };
+    g_up_why = "its files are missing";
+    check(has_why().empty(), "the why-note is said beside a note about the missing files");
+    g_files = true;
+    g_up_why = "";
+    check(has_why().empty(), "a why-note while the renderer says nothing");
+    g_up_why = "this graphics card cannot run it";
+    const std::string note = has_why();
+    check(note.find("DLSS is not running") != std::string::npos && note.find(g_up_why) != std::string::npos,
+        "the why-note for DLSS is \"" + note + "\"");
+    settings::set("RSX_AA", "4");
+    g_up_why = "its files are missing";
+    check(has_why().find("FSR 3.1 is not running") != std::string::npos, "no why-note for FSR 3.1");
+    settings::set("RSX_AA", "0");
+    check(has_why().empty(), "a why-note with no engine chosen");
+    g_up_why = "";
+    g_files = false;
+}
+
+// Sharpness: a dependent row under Quality, shown while an upscaler or TAA is chosen, Default (empty) then 0 to 100% in
+// tens, live, and none of its own in kDefs' default.
+void check_sharpness_row() {
+    g_where = "Picture > Sharpness";
+    const catalog::RowDesc* r = find_row("Picture", "Sharpness");
+    if (!r) return check(false, "no Sharpness row");
+    check(r->key == "RSX_SHARPEN", "its key is " + r->key);
+    check((r->flags & catalog::kSub) != 0, "not marked as a sub-option");
+    check(r->when && bool(r->help().size()), "no when or help");
+    const auto* kind = std::get_if<catalog::ChoiceRow>(&r->kind);
+    check(kind && kind->live, "not a live choice row");
+    if (!kind || !kind->live || !r->when) return;
+    const std::vector<catalog::Choice> list = kind->live("");
+    check(list.size() == 12, "choices: " + std::to_string(list.size()) + ", not Default and 0 to 100 in tens");
+    if (list.size() == 12) {
+        check(list[0].value.empty() && list[0].label == "Default", "the first choice is not Default");
+        check(list[1].value == "0" && list[1].label == "0%" && list[11].value == "100" && list[11].label == "100%",
+            "the range is not 0% to 100%");
+        for (size_t i = 2; i < 12; i++) check(std::stoi(list[i].value) == int(i - 1) * 10, "a step off in " + list[i].label);
+    }
+    check(settings::get("RSX_SHARPEN").empty(), "RSX_SHARPEN does not default to empty");
+    const settings::Def* def = settings::find("RSX_SHARPEN");
+    check(def && def->apply == settings::Apply::Live, "RSX_SHARPEN is not live");
+    for (int v = 0; v < 6; v++) {
+        settings::set("RSX_AA", std::to_string(v));
+        check(r->when() == (v >= 3), "Sharpness's shown state for RSX_AA=" + std::to_string(v));
+    }
+    settings::set("RSX_AA", "3");
+    check(ui::rows::pick(*r, 5) && settings::get("RSX_SHARPEN") == "40", "the fifth choice is not 40%");
+    check(ui::rows::pick(*r, 0) && settings::get("RSX_SHARPEN").empty(), "Default does not clear it");
+    settings::set("RSX_AA", "0");
+}
+
 void check_coop_tab() {
     g_where = "coop_tabs";
     const std::vector<catalog::TabDesc>& coop = catalog::coop_tabs();
@@ -400,6 +517,7 @@ void check_sub_rows() {
         return false;
     };
     check(marks("Quality"), "Quality is not marked");
+    check(marks("Sharpness"), "Sharpness is not marked");
     check(marks("Custom frame rate"), "Custom frame rate is not marked");
     check(marks("Ambient occlusion quality"), "Ambient occlusion quality is not marked");
     check(marks("Custom glow colour"), "Custom glow colour is not marked");
@@ -438,6 +556,8 @@ int main() {
     check_coop_tab();
     check_aa_rows();
     check_sub_rows();
+    check_upscaler_locks();
+    check_sharpness_row();
     check_region(0, 1, true);
     check_region(1, 1, true);
     check_region(2, 0, false);

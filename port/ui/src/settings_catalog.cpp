@@ -335,16 +335,18 @@ std::vector<TabDesc> make_tabs() {
                     return out;
                 }),
 #ifdef _WIN32
-            // FSR 3.1 is listed with the D3D12 renderer (or while it is the saved value, so the row is not blank).
+            // FSR 3.1 and DLSS are always listed. One this PC can't run is locked, dimmed, with its reason beside it
+            // (nobody who can't use DLSS is asked to accept NVIDIA's licence: a locked choice can't be picked).
             preview({.label = "Upscaler", .key = "RSX_AA",
                 .kind = ChoiceRow{
                     .live = [](const std::string& current) {
                         hooks::aa_seen(current);
+                        const bool d3d12 = hooks::renderer_is_d3d12();
+                        const std::string no_d3d12 = "needs the D3D12 renderer";
                         std::vector<Choice> list = {{"0", "Off", true}, {"3", "TAA"}};
-                        if (current == "4" || hooks::renderer_is_d3d12()) list.push_back({"4", "FSR 3.1"});
-                        // (DLSS only with an NVIDIA adapter: nobody else is asked to accept NVIDIA's licence)
-                        if (current == "5" || (hooks::renderer_is_d3d12() && hooks::nvidia_gpu()))
-                            list.push_back({"5", "DLSS"});
+                        list.push_back({"4", "FSR 3.1", false, d3d12 ? "" : no_d3d12});
+                        list.push_back({"5", "DLSS", false,
+                            !d3d12 ? no_d3d12 : !hooks::nvidia_gpu() ? "needs an NVIDIA RTX card" : ""});
                         return list;
                     },
                     .counts_as = upscaler_row_value,
@@ -357,6 +359,15 @@ std::vector<TabDesc> make_tabs() {
                         "builds a small part on this PC.",
                 .notes = [] {  // (the text changes as the files come: a note, not a LiveNote)
                     std::vector<Note> out;
+                    // The renderer's own reason the chosen engine is not running (TAA runs in its place), once the
+                    // notes above, which know what the files are doing, have nothing to say.
+                    const auto why = [&out](const char* engine) {
+                        if (!out.empty()) return;
+                        const std::string w = hooks::upscaler_why();
+                        if (!w.empty())
+                            out.push_back({Note::Kind::Warning, std::string(engine) + " is not running: " + w +
+                                                                    ". TAA runs instead."});
+                    };
                     if (s::in_use("RSX_AA") == "5") {
                         if (!hooks::renderer_is_d3d12()) {
                             out.push_back({Note::Kind::Warning, "DLSS needs D3D12 (Renderer): TAA runs instead."});
@@ -373,6 +384,7 @@ std::vector<TabDesc> make_tabs() {
                             out.push_back({Note::Kind::Warning, "NVIDIA's files are missing: TAA runs. Pick DLSS again "
                                                                 "to get them."});
                         }
+                        why("DLSS");
                         return out;
                     }
                     if (s::in_use("RSX_AA") != "4") return out;
@@ -384,11 +396,14 @@ std::vector<TabDesc> make_tabs() {
                         out.push_back({Note::Kind::Warning, "AMD's files are missing: TAA runs. Pick FSR 3.1 again to "
                                                             "download them."});
                     }
+                    why("FSR 3.1");
                     return out;
                 }}),
 #else
             preview({.label = "Upscaler", .key = "RSX_AA",
-                .kind = ChoiceRow{.choices = {{"0", "Off", true}, {"3", "TAA"}}, .counts_as = upscaler_row_value,
+                .kind = ChoiceRow{.choices = {{"0", "Off", true}, {"3", "TAA"}, {"4", "FSR 3.1", false, "needs Windows"},
+                                      {"5", "DLSS", false, "needs Windows and an NVIDIA RTX card"}},
+                    .counts_as = upscaler_row_value,
                     .changed = hooks::aa_changed},
                 .help = "What smooths the edges and scales the 3D picture up to the window, in place of "
                         "Anti-aliasing. TAA blends several frames, so thin railings and branches stop shimmering."}),
@@ -410,6 +425,17 @@ std::vector<TabDesc> make_tabs() {
                         out.push_back({Note::Kind::Info, "Render resolution and HUD and menus follow the window."});
                     return out;
                 }}))),
+            // Our own sharpening, after the engine: Default leaves each engine's (FSR's RCAS, TAA's) as it is.
+            only(upscaler_on, sub(preview({.label = "Sharpness", .key = "RSX_SHARPEN",
+                .kind = ChoiceRow{.live = [](const std::string&) {
+                    std::vector<Choice> list = {{"", "Default"}};
+                    for (int p = 0; p <= 100; p += 10) list.push_back({std::to_string(p), std::to_string(p) + "%"});
+                    return list;
+                }},
+                .help = "Crisps up the edges and fine detail after the Upscaler. It keeps the sky and soft shading "
+                        "alone and does not halo around edges. Default keeps each engine's own: FSR 3.1 and TAA "
+                        "sharpen a little, DLSS and DLAA not at all and look soft. A percent here replaces that "
+                        "(0% is none). Good starts: 30% for TAA, 40% for FSR 3.1, 50% for DLSS and DLAA."}))),
             // (a Frame generation row, FSR 3.1 / DLSS, goes here, after the Upscaler and its Quality)
         }},
         {"Textures", {
