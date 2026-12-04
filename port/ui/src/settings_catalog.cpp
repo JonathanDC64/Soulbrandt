@@ -267,6 +267,9 @@ std::vector<TabDesc> make_tabs() {
             preview(choice("Scaling filter", "RSX_OUTFILTER", {{"0", "Bilinear"}, {"1", "Sharp"}},
                 "How the picture is fitted to the window. Sharp is cleaner, most of all with a high Render "
                 "resolution.")),
+            preview(choice("HUD and menus", "RSX_UI_RES", {{"0", "Render resolution", true}, {"1", "Window resolution"}},
+                "Window resolution draws the HUD, menus and text sharp at the window's size when the 3D picture is "
+                "drawn smaller, as with a Render resolution below 100%. It costs a little video memory.")),
 #ifdef _WIN32
             // FSR 3.1 is listed with the D3D12 renderer (or while it is the saved value, so the row is not blank).
             preview({.label = "Anti-aliasing", .key = "RSX_AA",

@@ -440,3 +440,47 @@ across; only the row stopped at 100%.
   little sharper with it, closer to the 1x look; at 50% its thin strokes are
   less even. Nothing else changed in four replayed in-game frames, and 100%
   and 200% are bit-identical.
+
+### The HUD and menus at the window's size (2026-12-03, off by default)
+
+At a render scale below 100% the HUD and menus are drawn into the same small
+display buffers as the picture, so their text comes out soft. `RSX_UI_RES`
+(ps3recomp #381, design in docs/154) draws them at the window's size instead,
+while the 3D picture stays at the render scale.
+
+- **Knob.** `RSX_UI_RES=0` (off, the default) changes nothing.
+  `RSX_UI_RES=1` uses the window's picture, capped at 3840x2160's pixel
+  count. `RSX_UI_RES=<W>x<H>` uses a fixed size, under the same cap. The knob is live. A new
+  window size is taken once it has held for 10 frames.
+- **Row.** Settings > Picture > Sharpness > HUD and menus: Render
+  resolution (the default, `RSX_UI_RES=0`, the game's own) or Window
+  resolution (`RSX_UI_RES=1`). Live, on D3D12 and Vulkan on every OS, and in
+  the launcher's Picture list. Off by default like every graphics feature;
+  it costs a little video memory. A fixed `<W>x<H>` stays a knob for
+  `settings.ini` and the environment.
+- **Where it splits.** At the last post effect before the display copy,
+  after anti-aliasing. The picture is scaled to the window's size there,
+  and the slot the game draws into points at the larger target for the rest
+  of the frame. The picture at that point carries no HUD: it is what DLSS,
+  FSR 3.1 or frame generation would take. A 2D frame (a loading screen, the
+  title) is drawn at the window's size from its first draw. Going down
+  (render scale above the window), each pixel averages a box of taps over
+  its footprint, so 400% into a 720p window does not alias. Going up,
+  Scaling filter > Sharp makes it the same bicubic the window's scale uses.
+- **Checked.** Off is byte-identical. With the UI at the picture's own size,
+  a replay matches off on D3D12 and on Vulkan.
+  At 50% (Stonefang, 1280x720 window), the mean difference from the 100%
+  frame in a HUD text block falls from 13.2 to 0.07, and in the menu's text
+  blocks from 23-32 to 3.6-10. The HUD stays in the same place. A captured
+  loading screen at 50% comes out byte-identical to the 100% frame.
+- **Cost.** RTX 5070 Ti, a 1280x720 replay, GPU time per frame:
+  - +0.03 ms at 50%;
+  - +0.007 ms at 100%;
+  - 0.10 ms less at 200%, where the HUD and the display copy draw at 720p.
+- **Not yet.** The sprite-edge clamp and the mip bias still use the frame's
+  scale. Not run yet: the game with HDR's FP16 scene target, and a live drag-resize.
+  A title that draws its scene straight into the display buffer draws it at
+  the UI size with the knob on (not Demon's Souls). Draws with no depth
+  surface of their own clear the shared depth buffer, now at the UI size.
+  On a resize or toggle, a batch that only presents again can show one frame
+  without the HUD.

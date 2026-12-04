@@ -110,6 +110,7 @@ Picture mode may come back over the game. The game itself goes on. Question 7.5.
 | Picture | Render resolution | `RSX_SCALE` | 50% to 300%, as in the menu |
 | | Anti-aliasing | `RSX_AA` | Off, FXAA, SMAA |
 | | Scaling filter | `RSX_OUTFILTER` | Bilinear, Sharp |
+| | HUD and menus | `RSX_UI_RES` | Render resolution, Window resolution |
 | | Anisotropic filtering | `RSX_ANISO` | Original (4x), Off, 2x to 16x |
 | | Motion blur, Depth of field | `DES_MOTION_BLUR`, `DES_DOF` | On, Off |
 | Start | Start screen | `show_start_screen` | Show, Skip (F1 still opens the menu) |

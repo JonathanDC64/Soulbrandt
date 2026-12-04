@@ -128,6 +128,15 @@
       "defaults": { "RSX_OUTFILTER": "0" }
     },
     {
+      "id": "ui_resolution", "label": "HUD and menus", "group": "Picture",
+      "help": "Window resolution draws the HUD, menus and text sharp at the window's size when the 3D picture is drawn smaller, as with a Render resolution below 100%. It costs a little video memory.",
+      "choices": [
+        { "label": "Render resolution", "set": { "RSX_UI_RES": "0" } },
+        { "label": "Window resolution", "set": { "RSX_UI_RES": "1" } }
+      ],
+      "defaults": { "RSX_UI_RES": "0" }
+    },
+    {
       "id": "anisotropic", "label": "Anisotropic filtering", "group": "Picture",
       "help": "Keeps floors and walls sharp into the distance.",
       "choices": [
