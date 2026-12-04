@@ -211,7 +211,7 @@ std::vector<Note> fg_amount_notes() {
         else
             line += " (the frame rate is unlocked)";
         out.push_back({Note::Kind::Info, line});
-    } else if (a.whyCode == 1 || a.whyCode == 2 || a.whyCode == 5 || a.whyCode == 6) {  // (past the display, HDR, the engine not running, the game reaches the display's rate)
+    } else if (a.whyCode == 1 || a.whyCode == 2 || a.whyCode == 5) {  // (past the display, HDR, the engine not running; the rest come and go with the game's frames)
         out.push_back({Note::Kind::Info, "Auto: none, " + a.why + "."});
     }
     return out;
@@ -547,8 +547,10 @@ std::vector<TabDesc> make_tabs() {
                 .help = "How many frames are shown for each frame the game draws. Auto picks the most that fit your "
                         "display at the game's frame rate: 2x at 60 fps on a 120 Hz display, and none when 2x would pass "
                         "the display's refresh rate. It makes 3x or 4x only when the game draws 45 fps or more; below "
-                        "that it stays at 2x. FSR 3.1 makes 2x; DLSS up to what the card makes (2x on an RTX 40 "
-                        "series).",
+                        "that it stays at 2x. With the frame rate unlocked Auto makes 2x on a display of 120 Hz or more. "
+                        "For more frames than the display shows, pick an amount and turn V-sync off; with V-sync on, the "
+                        "frames shown are held just under its refresh rate. FSR 3.1 makes 2x; DLSS up to what "
+                        "the card makes (2x on an RTX 40 series). Frame generation pauses while this menu is open.",
                 .notes = fg_amount_notes})),
             only(fg_dlss, sub(choice("NVIDIA Reflex", "RSX_FG_REFLEX", {{"1", "On"}, {"2", "On + Boost"}},
                 "Cuts the delay frame generation adds between your button and the picture. On + Boost also keeps the "

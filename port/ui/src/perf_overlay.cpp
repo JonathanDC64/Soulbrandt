@@ -30,6 +30,8 @@ uint64_t des_frame_at_us(uint64_t n);  // when frame n came (µs, steady clock);
 int des_frame_target_mhz(void);        // the frame rate its pacing aims at (mHz); 0: none (unlocked)
 #ifdef _WIN32
 uint64_t rsxc_fg_shown_count(void);     // the renderer's: the frames DXGI presented since frame generation started; 0 without it
+int rsxc_fg_why(void);                  // why frame generation makes no frame now (a code); 0: it does, or it is not chosen
+const char* rsxc_fg_why_short(int why);  // that in a few words, to read after "frame generation " ("paused: window not in front")
 #endif
 }
 
@@ -67,6 +69,16 @@ uint64_t shown_frames() {
     return rsxc_fg_shown_count();
 #else
     return 0;
+#endif
+}
+
+// While frame generation is chosen but makes no frame: why, in a few words ("paused: window not in front"), else "".
+const char* fg_why() {
+#ifdef _WIN32
+    const int why = rsxc_fg_why();
+    return why != 0 ? rsxc_fg_why_short(why) : "";
+#else
+    return "";
 #endif
 }
 
@@ -221,6 +233,7 @@ void Counter::update(Rml::Element* parent, bool hidden) {
         mBox->SetClass("off", m == Mode::Off || hidden);
         mBox->SetClass("times", m == Mode::Times);
         mShownFps = mShownLow = mShownTarget = mShownDrawn = -1;
+        mShownWhy = "?";  // (never a reason: the unit is written again)
         mTextAt = {};
         mGraphed = 0;
         mSampled = 0;
@@ -280,7 +293,7 @@ void Counter::take_counts(uint64_t nowUs) {
 }
 
 void Counter::update_text(Mode m, uint64_t nowUs) {
-    char text[48];
+    char text[96];
     const bool any = mSeen >= mFirst + 2;  // (a frame's time needs the one before it)
     const uint64_t last = any ? at(mSeen - 1) : 0;
     // The frame rate: the frames of the last second, by their own times; none for a while is 0.
@@ -311,15 +324,21 @@ void Counter::update_text(Mode m, uint64_t nowUs) {
             }
         }
     }
-    if (fps != mShownFps || drawn != mShownDrawn) {
-        const bool unit = drawn != mShownDrawn;
+    // Frame generation chosen but making no frame (the window not in front, a menu of the game's, loading): the frame rate
+    // is the game's own then, and the reason stands beside it instead of the rate looking like frame generation's.
+    const std::string why = drawn < 0 ? fg_why() : "";
+    if (fps != mShownFps || drawn != mShownDrawn || why != mShownWhy) {
+        const bool unit = drawn != mShownDrawn || why != mShownWhy;
         mShownFps = fps;
         mShownDrawn = drawn;
+        mShownWhy = why;
         std::snprintf(text, sizeof text, "%d", fps);
         set_text_content(mFps, text);
         if (unit) {
             if (drawn >= 0)
                 std::snprintf(text, sizeof text, "fps (%d drawn)", drawn);
+            else if (!why.empty())
+                std::snprintf(text, sizeof text, "fps (frame generation %s)", why.c_str());
             else
                 std::snprintf(text, sizeof text, "fps");
             set_text_content(mUnit, text);

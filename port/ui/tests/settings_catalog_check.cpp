@@ -431,9 +431,14 @@ void check_fg_rows() {
     g_fgAuto = {true, 0, 1, "the frame rate times two is past the display's refresh", 165000};
     n = notes(amount);
     check(has(n, "Auto: none, the frame rate times two is past the display's refresh"), "Auto's none: " + n);
-    g_fgAuto = {true, 0, 6, "the game already draws at the display's rate on its own", 0};
+    g_fgAuto = {true, 0, 6, "the F1 menu is open", 0};
+    check(notes(amount).empty(), "no note for the menu being open (it comes and goes)");
+    g_fgAuto = {true, 2, 0, "", 0};
     n = notes(amount);
-    check(has(n, "Auto: none, the game already draws at the display's rate on its own"), "Auto's none (the game reaches the display's rate): " + n);
+    check(has(n, "Auto: 2x (the frame rate is unlocked)"), "Auto's pick with no cap: " + n);
+    g_fgAuto = {true, 0, 5, "frame generation could not start here", 0};
+    n = notes(amount);
+    check(has(n, "Auto: none, frame generation could not start here"), "Auto's none (the engine does not run): " + n);
     g_fgAuto = {true, 0, 4, "no game picture", 60000};
     check(notes(amount).empty(), "no note for a menu's 'no inputs'");
     g_fgAuto = {false, 0, 0, "", 60000};

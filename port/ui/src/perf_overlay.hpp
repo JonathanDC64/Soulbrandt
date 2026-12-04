@@ -10,7 +10,9 @@
 //
 // While frame generation makes frames, the rate is the frames shown: the display's own count of them (the renderer's
 // rsxc_fg_shown_count), at least one and a half times the game's, with the game's own rate after the unit: "330 fps (165
-// drawn)". Without it the text is the game's rate alone. The frame times and the 1% low stay the game's.
+// drawn)". Without it the text is the game's rate alone, but when frame generation is chosen and makes no frame (the
+// window not in front, a menu of the game's, loading, HDR, 2x past the display) the reason follows the unit: "165 fps
+// (frame generation paused: window not in front)". The frame times and the 1% low stay the game's.
 #pragma once
 
 #include <RmlUi/Core/Types.h>
@@ -18,6 +20,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <string>
 
 namespace ui::perf {
 
@@ -76,6 +79,7 @@ private:
     bool mShownHidden = false;
     int mShownFps = -1;
     int mShownDrawn = -1;  // the game's rate shown beside it while frames are generated, else -1
+    std::string mShownWhy;  // the reason shown beside it while frame generation is chosen but makes no frame, else ""
     int mShownLow = -1;
     int mShownTarget = -1;  // mHz
     float mTopMs = 0.f;     // the graph's height in ms, while no target sets it
