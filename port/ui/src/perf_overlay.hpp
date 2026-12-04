@@ -9,7 +9,7 @@
 // (des_ui.cpp's frame); with the setting off it costs one check a frame.
 //
 // While frame generation makes frames, the rate is the frames shown: the display's own count of them (the renderer's
-// rsx_fg_shown_count), at least one and a half times the game's, with the game's own rate after the unit: "330 fps (165
+// rsxc_fg_shown_count), at least one and a half times the game's, with the game's own rate after the unit: "330 fps (165
 // drawn)". Without it the text is the game's rate alone. The frame times and the 1% low stay the game's.
 #pragma once
 

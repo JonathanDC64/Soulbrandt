@@ -29,7 +29,7 @@ uint64_t des_frame_count(void);        // des_options.cpp: the game's frames so 
 uint64_t des_frame_at_us(uint64_t n);  // when frame n came (µs, steady clock); 0 if it is not kept
 int des_frame_target_mhz(void);        // the frame rate its pacing aims at (mHz); 0: none (unlocked)
 #ifdef _WIN32
-uint64_t rsx_fg_shown_count(void);     // the renderer's: the frames DXGI presented since frame generation started; 0 without it
+uint64_t rsxc_fg_shown_count(void);     // the renderer's: the frames DXGI presented since frame generation started; 0 without it
 #endif
 }
 
@@ -64,7 +64,7 @@ uint64_t now_us() {
 // than the game draws. 0 without it.
 uint64_t shown_frames() {
 #ifdef _WIN32
-    return rsx_fg_shown_count();
+    return rsxc_fg_shown_count();
 #else
     return 0;
 #endif
