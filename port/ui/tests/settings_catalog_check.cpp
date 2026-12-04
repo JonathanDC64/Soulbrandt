@@ -70,6 +70,14 @@ bool replace_file(const std::filesystem::path& from, const std::filesystem::path
 }
 }  // namespace ui::report
 
+// What settings.cpp needs of setup_engine.cpp: no setup folder (RSX_DLSS_DIR is left alone).
+namespace ui::setup {
+const std::filesystem::path& data_dir() {
+    static const std::filesystem::path none;
+    return none;
+}
+}  // namespace ui::setup
+
 namespace ui::privacy {
 int version() { return 1; }
 void set_needed(bool) {}
@@ -125,8 +133,13 @@ bool data_dir_known() { return false; }
 bool renderer_is_d3d12() { return true; }
 FsrFiles fsr_files() { return FsrFiles::Missing; }
 std::string fsr_progress() { return "23 of 58 MB"; }
+DlaaFiles dlaa_files() { return DlaaFiles::Missing; }
+std::string dlaa_progress() { return "23 of 63 MB"; }
 void aa_seen(const std::string&) {}
 void aa_changed() {}
+void aa_again() {}
+bool nvidia_gpu() { return true; }
+bool dlaa_dir_given() { return false; }
 void aa_poll() {}
 bool aa_notice_pending() { return false; }
 void aa_notice_drain() {}

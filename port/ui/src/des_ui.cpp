@@ -1184,7 +1184,7 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
     ui::net_notices::poll();          // what the online sign-in has to tell the player
     ui::button_icons::poll();         // the device used last, Button icons (button_icons.hpp)
     ui::discord::poll();              // the Discord status's row (discord_presence.hpp)
-    ui::catalog::hooks::aa_poll();    // the end of FSR 3.1's file download, if one ran (settings_hooks.cpp)
+    ui::catalog::hooks::aa_poll();    // the end of FSR 3.1's file download or DLAA's job, if one ran (settings_hooks.cpp)
 
     // A menu of the game with the pointer over it (game_menu.cpp) keeps the UI running too.
     const bool gameMenu = ui::game_menu::poll();
@@ -1284,7 +1284,7 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
     ui::net_notices::drain();
     ui::coop_notices::drain();   // seamless co-op's joins, leaves, deaths
     ui::mods_limits::drain();    // a mod past one of the game's limits
-    ui::catalog::hooks::aa_notice_drain();  // FSR 3.1's download: on, or not downloaded
+    ui::catalog::hooks::aa_notice_drain();  // FSR 3.1's download and DLAA's job: the licence page, on, or not made
     ui::update();
     sStartUp.store(ui::is_prelaunch_open());
 

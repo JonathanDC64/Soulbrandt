@@ -2,6 +2,8 @@
 #include "settings_hooks.hpp"
 
 #include "app.hpp"
+#include "dlss_files.hpp"
+#include "dlss_licence_window.hpp"
 #include "ffx_files.hpp"
 #include "input.hpp"
 #include "looks.hpp"
@@ -11,6 +13,7 @@
 #include "settings.hpp"
 #include "settings_catalog.hpp"
 #include "settings_values.hpp"
+#include "sha256.hpp"
 #include "souls_model.hpp"
 #include "stick_preview.hpp"
 #include "ui.hpp"
@@ -18,6 +21,7 @@
 #include "updates.hpp"
 #include "../../des_seamless.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -168,13 +172,127 @@ bool data_dir_known() {
 }
 
 namespace {
-std::string sAaBefore = "0";  // the last Anti-aliasing value but FSR 3.1: Cancel, and a failed download, go back to it
+// The last Anti-aliasing value but FSR 3.1 and DLAA: Cancel, a failed download or job and Decline go back to it.
+std::string sAaBefore = "0";
 std::string sAaNotice;        // a toast waiting for the UI to be awake (the UI thread's only)
 bool sAaWatching = false;     // a download this run started is running: its end is acted on once
 bool sAaNoticeWarns = false;  // the toast is a warning
+// DLAA: NVIDIA's licence text is fetched, then shown (the frame hook opens the page once the UI is awake), then the
+// build job runs. sLicenceSum is the text's SHA-256, what Accept keeps and passes on.
+bool sLicenceShow = false;    // the licence page is to be opened
+bool sLicenceUp = false;      // from the licence's arrival until the page is answered
+std::string sLicenceSum;
+constexpr int kDlaaMb = 63;        // NVIDIA's files, as the help says (dlss.json's sizes)
+constexpr int kDlaaFetched = 900;  // of the job's 1000: the downloads (dlss.py SDK_PART); the build is the rest
 
 bool fsr_chosen() {
     return settings::in_use("RSX_AA") == "4";
+}
+
+bool dlaa_chosen() {
+    return settings::in_use("RSX_AA") == "5";
+}
+
+void aa_tell(const std::string& text, bool warns) {
+    sAaNotice = text;
+    sAaNoticeWarns = warns;
+}
+
+bool sPick = false;  // the job running is for a pick (its end is told in a toast), not the quiet check at start
+
+// The job could not be had. Files already there keep working (a failed update changes nothing; a pick says so, the check
+// at start only logs). With none there, back to the choice before, and why in a toast.
+void dlaa_fail(std::string why) {
+    const std::size_t eol = why.find('\n');
+    if (eol != std::string::npos) why.resize(eol);
+    if (why.size() > 200) why = why.substr(0, 200) + "...";
+    std::fprintf(stderr, "[ui] DLAA: not ready (%s)\n", why.c_str());
+    if (!dlaa_chosen()) return;
+    if (dlss::present()) {
+        if (sPick) aa_tell("DLAA's files could not be brought up to date (" + why + "). The ones here are used.", true);
+        return;
+    }
+    if (!sPick) return;
+    settings::set("RSX_AA", sAaBefore);
+    const std::optional<Shown> now = shown("RSX_AA");
+    aa_tell("DLAA could not be made ready (" + why + "). Anti-aliasing is back to " + (now ? now->value : sAaBefore) +
+                ".",
+            true);
+}
+
+void dlaa_build(const std::string& sum) {
+    if (!dlss::build(sum)) dlaa_fail(dlss::why());
+}
+
+// DLAA picked (again: the choice in use pressed again, which only gets what is missing): the licence text comes first,
+// then the job, which does nothing when the files are current. Not for a folder the player named (RSX_DLSS_DIR).
+void dlaa_begin(bool again) {
+    if (settings::dlss_dir_given() || dlss::busy() || sLicenceUp) return;
+    if (again && dlss::present()) return;
+    sPick = true;
+    if (!dlss::fetch_licence()) dlaa_fail(dlss::why());
+}
+
+// At start with DLAA on and its licence accepted: the same job once, quietly. It skips in a moment when its stamp is
+// current, and rebuilds for a new pin, bridge source or recipe. The files stay usable meanwhile.
+void dlaa_check_at_start() {
+    const std::string sum = settings::get("dlss_licence");
+    if (!dlaa_chosen() || sum.empty() || settings::dlss_dir_given() || !renderer_is_d3d12() || !dlss::present() ||
+        dlss::busy())
+        return;
+    sPick = false;
+    std::fprintf(stderr, "[ui] DLAA: checking that its files are current\n");
+    dlaa_build(sum);
+}
+
+void dlaa_poll() {
+    static bool checked = false;
+    if (!checked) {
+        checked = true;
+        dlaa_check_at_start();
+    }
+    switch (dlss::poll()) {
+    case dlss::Result::None:
+        return;
+    case dlss::Result::Licence: {
+        const std::string sum = sha256_file(dlss::licence());
+        if (sum.empty()) return dlaa_fail("NVIDIA's licence text could not be read");
+        if (!dlaa_chosen()) return;  // (the player went on to another choice meanwhile)
+        if (settings::get("dlss_licence") == sum) {
+            std::fprintf(stderr, "[ui] DLAA: NVIDIA's licence was accepted before\n");
+            return dlaa_build(sum);
+        }
+        sLicenceSum = sum;
+        sLicenceShow = sLicenceUp = true;
+        return;
+    }
+    case dlss::Result::Built:
+        // (the core tries again for its files after any ps3_setenv; the value is the same, so DLAA starts now)
+        ps3_setenv("RSX_DLSS_DIR", report::narrow(dlss::built_dir().wstring()).c_str());
+        std::fprintf(stderr, "[ui] DLAA: NVIDIA's files and the bridge are %s\n",
+                     dlss::skipped() ? "current" : "in place");
+        if (!dlaa_chosen()) return;
+        if (sPick) aa_tell("DLAA is on.", false);
+        else if (!dlss::skipped()) aa_tell("DLAA's files were brought up to date.", false);
+        return;
+    case dlss::Result::Failed:
+        return dlaa_fail(dlss::why());
+    }
+}
+
+void licence_answered(bool accepted) {
+    sLicenceUp = false;
+    if (accepted) {
+        settings::set("dlss_licence", sLicenceSum);
+        std::fprintf(stderr, "[ui] DLAA: NVIDIA's licence accepted\n");
+        if (dlaa_chosen()) dlaa_build(sLicenceSum);
+    } else {
+        std::fprintf(stderr, "[ui] DLAA: NVIDIA's licence declined\n");
+        if (dlaa_chosen()) {
+            settings::set("RSX_AA", sAaBefore);
+            aa_tell("DLAA was not turned on.", false);
+        }
+    }
 }
 }  // namespace
 
@@ -193,12 +311,37 @@ std::string fsr_progress() {
     return mb(ffx::progress()) + " of " + mb(ffx::total()) + " MB";
 }
 
+bool nvidia_gpu() {
+    return dlss::nvidia_gpu();
+}
+
+bool dlaa_dir_given() {
+    return settings::dlss_dir_given();
+}
+
+DlaaFiles dlaa_files() {
+    if (dlss::present()) return DlaaFiles::Ready;
+    return dlss::busy() || sLicenceUp ? DlaaFiles::Working : DlaaFiles::Missing;
+}
+
+std::string dlaa_progress() {
+    if (dlss::step() == dlss::Step::Build) {
+        const int p = dlss::permille();
+        if (p >= kDlaaFetched) return "building a small part on this PC";
+        return std::to_string(std::min(kDlaaMb, p * kDlaaMb / kDlaaFetched)) + " of " + std::to_string(kDlaaMb) + " MB";
+    }
+    return dlss::step() == dlss::Step::Licence ? "fetching NVIDIA's licence"
+                                               : "waiting for you to accept NVIDIA's licence";
+}
+
 void aa_seen(const std::string& value) {
-    if (value != "4") sAaBefore = value;
+    if (value != "4" && value != "5") sAaBefore = value;
 }
 
 void aa_changed() {
-    if (!fsr_chosen() || !renderer_is_d3d12() || ffx::present() || ffx::state() == ffx::State::Running) return;
+    if (!renderer_is_d3d12()) return;
+    if (dlaa_chosen()) return dlaa_begin(false);
+    if (!fsr_chosen() || ffx::present() || ffx::state() == ffx::State::Running) return;
     const bool asked = ask(Question{
         .title = "Download AMD's FSR files?",
         .body = "FSR 3.1 needs two files from AMD (58 MB). They come from AMD's FidelityFX page on GitHub and are "
@@ -215,7 +358,13 @@ void aa_changed() {
     if (!asked) settings::set("RSX_AA", sAaBefore);  // (another question is up: nothing was agreed)
 }
 
+void aa_again() {
+    if (renderer_is_d3d12() && dlaa_chosen()) return dlaa_begin(true);
+    aa_changed();
+}
+
 void aa_poll() {
+    dlaa_poll();
     if (!sAaWatching) return;
     const ffx::State state = ffx::state();
     if (state == ffx::State::Running) return;
@@ -240,10 +389,20 @@ void aa_poll() {
 }
 
 bool aa_notice_pending() {
-    return !sAaNotice.empty();
+    return !sAaNotice.empty() || sLicenceShow;
 }
 
 void aa_notice_drain() {
+    if (sLicenceShow) {
+        std::fprintf(stderr, "[ui] DLAA: the licence page is up\n");
+        sLicenceShow = false;
+        push_document(std::make_unique<DlssLicenceWindow>(DlssLicenceWindow::Props{
+            .text = dlss::licence(),
+            .accepted = [] { licence_answered(true); },
+            .declined = [] { licence_answered(false); },
+            .closed = [] { sLicenceUp = false; },
+        }));
+    }
     if (sAaNotice.empty()) return;
     push_toast({.type = sAaNoticeWarns ? "warning" : "", .title = "Anti-aliasing",
         .content = "<toast-message-text>" + escape(sAaNotice) + "</toast-message-text>",

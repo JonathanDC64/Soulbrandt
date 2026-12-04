@@ -107,13 +107,14 @@
     },
     {
       "id": "anti_aliasing", "label": "Anti-aliasing", "group": "Picture",
-      "help": "Smooths jagged edges. SMAA keeps textures sharper than FXAA. TAA blends several frames, so thin railings and branches also stop shimmering. FSR 3.1 is AMD's: pick it once in the game's own Settings to download AMD's files; until then TAA runs.",
+      "help": "Smooths jagged edges. SMAA keeps textures sharper than FXAA. TAA blends several frames, so thin railings and branches also stop shimmering. FSR 3.1 is AMD's: pick it once in the game's own Settings to download AMD's files; until then TAA runs. DLAA is NVIDIA's DLSS as anti-aliasing (an RTX card): pick it once in the game's own Settings, which gets NVIDIA's files and builds a small part; until then, or on another card, TAA runs.",
       "choices": [
         { "label": "Off (original)", "set": { "RSX_AA": "0" } },
         { "label": "FXAA", "set": { "RSX_AA": "1" } },
         { "label": "SMAA", "set": { "RSX_AA": "2" } },
         { "label": "TAA", "set": { "RSX_AA": "3" } },
-        { "label": "FSR 3.1 (Windows, D3D12)", "set": { "RSX_AA": "4" } }
+        { "label": "FSR 3.1 (Windows, D3D12)", "set": { "RSX_AA": "4" } },
+        { "label": "DLAA (Windows, NVIDIA RTX)", "set": { "RSX_AA": "5" } }
       ],
       "defaults": { "RSX_AA": "0" }
     },

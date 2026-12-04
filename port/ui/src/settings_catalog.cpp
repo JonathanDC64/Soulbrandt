@@ -127,6 +127,10 @@ constexpr Credit kCredits[] = {
      "are not shipped: they are downloaded from AMD on request and are under AMD's licence, which permits no reverse "
      "engineering, decompilation or disassembly; provided as is, without warranty.",
      "MIT (headers), AMD's licence (DLLs)", "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK"},
+    {"NVIDIA DLSS (DLAA)",
+     "The DLAA anti-aliasing choice. Copyright (C) NVIDIA Corporation. The files are not shipped: they are downloaded "
+     "from NVIDIA on request, after you accept NVIDIA's licence, and a small part is built from them on this PC.",
+     "NVIDIA's licence", "https://github.com/NVIDIA/DLSS"},
     {"SDL", "The controllers, and on Linux the window, keyboard, mouse and sound.", "zlib", "https://www.libsdl.org"},
     {"libusb", "The Switch 2 controllers over USB (Windows).", "LGPL 2.1 or later", "https://libusb.info"},
     {"FFmpeg", "The game's movies.", "LGPL 2.1 or later", "https://ffmpeg.org"},
@@ -274,16 +278,40 @@ std::vector<TabDesc> make_tabs() {
                         hooks::aa_seen(current);
                         std::vector<Choice> list = {{"0", "Off", true}, {"1", "FXAA"}, {"2", "SMAA"}, {"3", "TAA"}};
                         if (current == "4" || hooks::renderer_is_d3d12()) list.push_back({"4", "FSR 3.1"});
+                        // (DLAA only with an NVIDIA adapter: nobody else is asked to accept NVIDIA's licence)
+                        if (current == "5" || (hooks::renderer_is_d3d12() && hooks::nvidia_gpu()))
+                            list.push_back({"5", "DLAA"});
                         return list;
                     },
                     .changed = hooks::aa_changed,
-                    .again = hooks::aa_changed},
+                    .again = hooks::aa_again},
                 .help = "Smooths jagged edges and keeps the HUD sharp. FXAA softens textures a little; SMAA keeps them "
                         "sharper and costs a little more. TAA blends several frames, so thin railings, branches and "
                         "distant edges also stop shimmering; fast movement can leave a faint trail. FSR 3.1 is AMD's "
-                        "and steadier than TAA on fine edges; the first time, it downloads AMD's files (58 MB).",
+                        "and steadier than TAA on fine edges; the first time, it downloads AMD's files (58 MB). DLAA is "
+                        "NVIDIA's DLSS as anti-aliasing at full resolution; it needs an NVIDIA RTX graphics card "
+                        "(others get TAA), and the first time it downloads NVIDIA's files (63 MB) and builds a small "
+                        "part on this PC.",
                 .notes = [] {  // (the text changes as the files come: a note, not a LiveNote)
                     std::vector<Note> out;
+                    if (s::in_use("RSX_AA") == "5") {
+                        if (!hooks::renderer_is_d3d12()) {
+                            out.push_back({Note::Kind::Warning, "DLAA needs D3D12 (Renderer): TAA runs instead."});
+                        } else if (const hooks::DlaaFiles files = hooks::dlaa_files();
+                                   files == hooks::DlaaFiles::Working) {
+                            out.push_back({Note::Kind::Info, "Getting DLAA ready: " + hooks::dlaa_progress()});
+                        } else if (hooks::dlaa_dir_given()) {  // (the player's own folder: nothing is fetched)
+                            out.push_back(files == hooks::DlaaFiles::Ready
+                                              ? Note{Note::Kind::Info, "DLAA's files are taken from the folder "
+                                                                       "RSX_DLSS_DIR names."}
+                                              : Note{Note::Kind::Warning, "NVIDIA's files are missing from the folder "
+                                                                          "RSX_DLSS_DIR names: TAA runs."});
+                        } else if (files == hooks::DlaaFiles::Missing) {
+                            out.push_back({Note::Kind::Warning, "NVIDIA's files are missing: TAA runs. Pick DLAA again "
+                                                                "to get them."});
+                        }
+                        return out;
+                    }
                     if (s::in_use("RSX_AA") != "4") return out;
                     if (!hooks::renderer_is_d3d12()) {
                         out.push_back({Note::Kind::Warning, "FSR needs D3D12 (Renderer): TAA runs instead."});

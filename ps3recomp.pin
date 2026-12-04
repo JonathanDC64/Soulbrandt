@@ -7,4 +7,4 @@
 # master, so the ps3recomp pull request merges first. Change it with tools/release/pin_ps3recomp.py.
 repo=https://github.com/JonathanDC64/ps3recomp
 tag=none
-commit=ea302ad31477ca1f5ee52e8322697bc2ee12bb8c
+commit=2af8b7de9ee9e909cbcb1deb5d048e2e019464eb
