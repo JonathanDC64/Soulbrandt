@@ -505,6 +505,40 @@ void check_region(int r, int rows, bool heading) {
     check(false, "no Language section");
 }
 
+// A sub-option (kSub) is drawn with an arrow before its label and keeps its plain label everywhere else: no row
+// starts a section as one (it has no row above to depend on), none repeats the arrow in its label, and the rows that
+// depend on another row's value are marked.
+void check_sub_rows() {
+    g_where = "sub-options";
+    int marked = 0;
+    for (const catalog::TabDesc& tab : catalog::tabs())
+        for (const catalog::SectionDesc& s : tab.sections)
+            for (size_t i = 0; i < s.rows.size(); i++) {
+                const catalog::RowDesc& r = s.rows[i];
+                if (!(r.flags & catalog::kSub)) continue;
+                marked++;
+                check(i > 0, r.label + " starts its section but sits under a row");
+                check(r.label.find("â³") == std::string::npos, r.label + " has the arrow in its label");
+            }
+    const auto marks = [&](const char* label) {
+        for (const catalog::TabDesc& tab : catalog::tabs())
+            for (const catalog::SectionDesc& s : tab.sections)
+                for (const catalog::RowDesc& r : s.rows)
+                    if (r.label == label) return (r.flags & catalog::kSub) != 0;
+        return false;
+    };
+    check(marks("Quality"), "Quality is not marked");
+    check(marks("Custom frame rate"), "Custom frame rate is not marked");
+    check(marks("Ambient occlusion quality"), "Ambient occlusion quality is not marked");
+    check(marks("Custom glow colour"), "Custom glow colour is not marked");
+#ifdef _WIN32
+    check(marks("Amount"), "Amount is not marked");
+    check(marks("NVIDIA Reflex"), "NVIDIA Reflex is not marked");
+#endif
+    check(!marks("Upscaler") && !marks("Frame generation"), "a parent row is marked");
+    check(marked >= 6, "too few sub-options");
+}
+
 }  // namespace
 
 int main() {
@@ -536,6 +570,7 @@ int main() {
     check_coop_tab();
     check_aa_rows();
     check_fg_rows();
+    check_sub_rows();
     check_region(0, 1, true);
     check_region(1, 1, true);
     check_region(2, 0, false);

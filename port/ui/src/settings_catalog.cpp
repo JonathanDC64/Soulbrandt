@@ -76,6 +76,12 @@ RowDesc preview(RowDesc row) {
     return row;
 }
 
+// A row under the row above it that it depends on (Quality under Upscaler): drawn with a "↳" before its label.
+RowDesc sub(RowDesc row) {
+    row.flags |= kSub;
+    return row;
+}
+
 // ---- Picture: Anti-aliasing, Upscaler and Quality ----
 
 // RSX_AA holds both rows' choice: 0 to 2 are Anti-aliasing's (Off, FXAA, SMAA), 0 and 3 to 5 the Upscaler's (Off, TAA,
@@ -370,10 +376,10 @@ std::vector<TabDesc> make_tabs() {
                     .custom = ChoiceRow::Custom{"Custom", [] { return std::to_string(s::fps_custom()); }}},
                 .help = "The game's frame rate. 30 fps (original) is the PS3's. \"Real frame time\" is also 30 but "
                         "copes better when a frame runs late. Unlocked has no cap. Above 60 fps is less tested."},
-            {.label = "Custom frame rate", .key = "DES_FPS",
+            sub({.label = "Custom frame rate", .key = "DES_FPS",
                 .kind = NumberRow{.min = s::kFpsMin, .max = s::kFpsMax, .suffix = " fps", .get = s::fps_custom,
                     .set = s::set_fps_custom, .modified = s::fps_is_custom},
-                .help = "Your own frame rate, 30 to 500. Setting it picks Custom in Frame rate."},
+                .help = "Your own frame rate, 30 to 500. Setting it picks Custom in Frame rate."}),
             choice("Cutscene frame rate", "DES_CUTFPS", {{"0", "30 fps", true}, {"1", "Same as Frame rate"}},
                 "By default cutscenes play at your frame rate, with their camera smoothed between its 30 fps steps, "
                 "so they don't judder. 30 fps plays them as in the original."),
@@ -491,7 +497,7 @@ std::vector<TabDesc> make_tabs() {
                         "Anti-aliasing. TAA blends several frames, so thin railings and branches stop shimmering."}),
 #endif
             // Smallest to full size, as upscalers name their modes; Native is DLAA with DLSS.
-            only(upscaler_on, preview({.label = "Quality", .key = "RSX_UPSCALE",
+            only(upscaler_on, sub(preview({.label = "Quality", .key = "RSX_UPSCALE",
                 .kind = ChoiceRow{.live = [](const std::string&) {
                     std::vector<Choice> list = {{"33", "Ultra Performance (33%)"}, {"50", "Performance (50%)"},
                         {"58", "Balanced (58%)"}, {"67", "Quality (67%)"}, {"0", "Native (100%)", true}};
@@ -506,7 +512,7 @@ std::vector<TabDesc> make_tabs() {
                     if (quality_sets_size())
                         out.push_back({Note::Kind::Info, "Render resolution and HUD and menus follow the window."});
                     return out;
-                }})),
+                }}))),
 #ifdef _WIN32
             // Frame generation: Off / FSR 3.1 / DLSS. The engines that cannot run here are not listed; a saved one keeps its
             // name, and the note says why it makes no frames.
@@ -527,7 +533,7 @@ std::vector<TabDesc> make_tabs() {
                         "first time. DLSS (NVIDIA RTX 40 series and newer) downloads NVIDIA's files (9 MB) the first time "
                         "and builds a small part on this PC. Off while HDR is on.",
                 .notes = fg_notes},
-            only(fg_on, {.label = "Amount", .key = "RSX_FG_MULT",
+            only(fg_on, sub({.label = "Amount", .key = "RSX_FG_MULT",
                 .kind = ChoiceRow{.live = [](const std::string& current) {
                     std::vector<Choice> list = {{"0", "Auto"}, {"2", "2x"}};
                     if (fg_most() >= 3) list.push_back({"3", "3x"});
@@ -541,10 +547,10 @@ std::vector<TabDesc> make_tabs() {
                         "display at the game's frame rate: 2x at 60 fps on a 120 Hz display, and none when 2x would pass "
                         "the display's refresh rate. FSR 3.1 makes 2x; DLSS up to what the card makes (2x on an RTX 40 "
                         "series).",
-                .notes = fg_amount_notes}),
-            only(fg_dlss, choice("NVIDIA Reflex", "RSX_FG_REFLEX", {{"1", "On"}, {"2", "On + Boost"}},
+                .notes = fg_amount_notes})),
+            only(fg_dlss, sub(choice("NVIDIA Reflex", "RSX_FG_REFLEX", {{"1", "On"}, {"2", "On + Boost"}},
                 "Cuts the delay frame generation adds between your button and the picture. On + Boost also keeps the "
-                "graphics card's clocks up, which uses more power.")),
+                "graphics card's clocks up, which uses more power."))),
 #endif
         }},
         {"Textures", {
@@ -591,10 +597,10 @@ std::vector<TabDesc> make_tabs() {
                 "Soft shade in corners, creases and where things meet the ground. On leaves lit surfaces as they "
                 "are; full strength darkens more. Costs some frame rate, more on integrated graphics.")),
             only([] { return s::get_int("RSX_AO") != 0; },
-                preview(choice("Ambient occlusion quality", "RSX_AO_QUALITY",
+                sub(preview(choice("Ambient occlusion quality", "RSX_AO_QUALITY",
                     {{"1", "Low"}, {"2", "Medium", true}, {"3", "High"}, {"4", "Ultra"}},
                     "How finely the shade is worked out. Low and Medium work at half size, High and Ultra at full "
-                    "size; higher is smoother and costs more frame rate, most at high render resolutions."))),
+                    "size; higher is smoother and costs more frame rate, most at high render resolutions.")))),
             preview(choice("Contact shadows", "RSX_CS", {{"0", "Off", true}, {"1", "On"}},
                 "Small sharp shadows where feet, props and folds meet the surface, toward the sun's direction, "
                 "where the game's shadows are too coarse to show them. Costs a little frame rate.")),
@@ -833,7 +839,7 @@ std::vector<TabDesc> make_tabs() {
                         if (s::get("DES_NET_SERVER") == s::kNetCustomKey) s::choose_custom_and_say();
                     }},
                 .help = server_help()},
-            {.label = "Custom server", .key = "DES_NET_CUSTOM", .kind = TextRow{253, s::set_custom_server},
+            sub({.label = "Custom server", .key = "DES_NET_CUSTOM", .kind = TextRow{253, s::set_custom_server},
                 .help = "A server not in the list: an IP address or a host name. Typing one picks Custom.",
                 .notes = [warning] {
                     std::vector<Note> out;
@@ -845,7 +851,7 @@ std::vector<TabDesc> make_tabs() {
                         out.push_back(warning("This address came in a copied settings file, so you stay offline. To "
                                               "play on it, press Custom in Server again."));
                     return out;
-                }},
+                }}),
 #else
             {.label = "Server", .key = "DES_NET_SERVER", .kind = ChoiceRow{.choices = server_choices()},
                 .help = server_help()},
@@ -930,12 +936,12 @@ std::vector<TabDesc> make_tabs() {
                 .help = "The colour of your phantom glow while you are in a host's world. The other players see it, "
                         "and so do you. Each player picks its own. A change counts at once.",
                 .swatch = s::glow_swatch},
-            {.label = "Custom glow colour", .key = "DES_SEAMLESS_GLOW_COLOR",
+            sub({.label = "Custom glow colour", .key = "DES_SEAMLESS_GLOW_COLOR",
                 .kind = NumberRow{.min = 0, .max = 350, .step = 10, .get = s::glow_hue, .set = s::set_glow_hue,
                     .format = [](int v) { return "Hue " + std::to_string(v); }, .modified = s::glow_is_custom},
                 .help = "Your own glow colour, by hue: 0 red, 60 yellow, 120 green, 180 cyan, 240 blue, 300 magenta. "
                         "Setting it picks Custom in Your glow colour.",
-                .swatch = [](const std::string&) { return s::hue_hex(s::glow_hue()); }},
+                .swatch = [](const std::string&) { return s::hue_hex(s::glow_hue()); }}),
         }},
         {std::string(kCoopHeading) + kCoopScreen, {
             own_setting(toggle("Co-op notices", "coop_notices",
