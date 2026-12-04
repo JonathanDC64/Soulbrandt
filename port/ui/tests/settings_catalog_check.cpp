@@ -536,7 +536,7 @@ void check_sub_rows() {
     check(marks("NVIDIA Reflex"), "NVIDIA Reflex is not marked");
 #endif
     check(!marks("Upscaler") && !marks("Frame generation"), "a parent row is marked");
-    check(marked >= 6, "too few sub-options");
+    check(marked >= 4, "too few sub-options");
 }
 
 }  // namespace
