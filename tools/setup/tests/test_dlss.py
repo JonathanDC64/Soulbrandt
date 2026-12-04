@@ -7,10 +7,12 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from des_setup import dlss, journal  # noqa: E402
@@ -200,6 +202,99 @@ class Commands(unittest.TestCase):
             self.skipTest("no ps3recomp with the bridge in this tree")
         text = cmake.read_text(encoding="utf-8")
         self.assertEqual(tuple(re.search(r"foreach\(d ([^)]*)\)", text).group(1).split()), dlss.IMPLIBS)
+
+
+class FakeCompile:
+    """compile.Compile's stand-in: its commands are logged, not run; the link step makes the bridge DLL."""
+
+    ran = []
+
+    def __init__(self, data, jr, cc, ld):
+        self.data, self.cc, self.ld = Path(data), list(cc), [str(ld)]   # (command lists, as Compile has them)
+
+    def _log(self, step):
+        return self.data / "setup" / "logs" / (step + ".log")
+
+    def _exec(self, step, cmd, cwd, run=None, name=None):
+        FakeCompile.ran.append(step)
+        if step == "dlss-link":
+            Path(cwd, dlss.BRIDGE_DLL).write_bytes(b"bridge")
+        return 0, "", None
+
+
+@unittest.skipUnless(os.name == "nt", "the job is Windows-only")
+class WholeJob(unittest.TestCase):
+    """run() after the gate with the downloads and the compiler faked: no network, no tools."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.bridge = bridge_folder(self.root)
+        self.data = self.root / "data"
+        (self.root / "cc.exe").write_bytes(b"cc")
+        (self.root / "ld.exe").write_bytes(b"ld")
+        self.pins = json.loads(json.dumps(PINS))
+        dlss.pin(self.pins, self.pins["model"])["size"] = 1     # (the stand-in's file is one byte)
+        FakeCompile.ran = []
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def job(self, got):
+        return dlss.run(self.data, dlss.licence_sha(self.pins), bridge=self.bridge, cc=str(self.root / "cc.exe"),
+                        ld=str(self.root / "ld.exe"), pins=self.pins, fetch_fn=got)
+
+    def test_files_land_by_rename_and_the_stamp_comes_last_and_a_second_run_skips(self):
+        out = dlss.out_dir(self.data)
+        replaced, stamp_at_put = [], []
+        real_replace = os.replace
+
+        def replace(src, dest):
+            replaced.append((Path(src).name, Path(dest).name))
+            stamp_at_put.append((Path(dest).parent / dlss.STAMP).exists())
+            real_replace(src, dest)
+        got = Fetched()
+        with mock.patch.object(dlss.compile_step, "Compile", FakeCompile), mock.patch.object(dlss.os, "replace", replace):
+            r = self.job(got)
+        self.assertEqual((r.state, r.path), ("ok", out))
+        self.assertEqual(sorted(got.asked), sorted(f["path"] for f in self.pins["files"]))
+        self.assertEqual(replaced, [(dlss.BRIDGE_DLL + ".part", dlss.BRIDGE_DLL),
+                                    (dlss.MODEL_DLL + ".part", dlss.MODEL_DLL)])
+        self.assertEqual(stamp_at_put, [False, False])           # (no stamp while the files are being put in place)
+        self.assertEqual(sorted(p.name for p in out.iterdir()), sorted([dlss.BRIDGE_DLL, dlss.MODEL_DLL, dlss.STAMP]))
+        self.assertTrue(FakeCompile.ran and FakeCompile.ran[-1] == "dlss-link")
+        stamp = json.loads((out / dlss.STAMP).read_text(encoding="utf-8"))
+        self.assertEqual(stamp, dlss.wanted(self.pins, self.bridge, str(self.root / "cc.exe"), str(self.root / "ld.exe")))
+        # the second run finds everything current: nothing fetched, nothing compiled
+        again, ran = Fetched(), len(FakeCompile.ran)
+        with mock.patch.object(dlss.compile_step, "Compile", FakeCompile):
+            r2 = self.job(again)
+        self.assertEqual(r2.state, "skip")
+        self.assertEqual(again.asked, [])
+        self.assertEqual(len(FakeCompile.ran), ran)
+
+    def test_a_failed_compile_leaves_no_stamp(self):
+        class Failing(FakeCompile):
+            def _exec(self, step, cmd, cwd, run=None, name=None):
+                return (1, "error: nope", None) if step == "dlss-cc-bridge" else super()._exec(step, cmd, cwd)
+        with mock.patch.object(dlss.compile_step, "Compile", Failing):
+            with self.assertRaises(journal.StepFailed):
+                self.job(Fetched())
+        self.assertFalse((dlss.out_dir(self.data) / dlss.STAMP).exists())
+
+
+class NothingOfNvidiasIsTracked(unittest.TestCase):
+    def test_no_nvidia_file_is_in_the_repository(self):
+        root = Path(__file__).resolve().parents[3]
+        try:
+            tracked = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True).stdout
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("no git, or not a checkout")
+        names = [p.decode("utf-8", "replace") for p in tracked.split(b"\0") if p]
+        self.assertTrue(names)
+        bad = [n for n in names
+               if re.fullmatch(r"nvsdk_ngx.*\.(h|lib)|nvngx_.*\.dll", n.rsplit("/", 1)[-1], re.IGNORECASE)]
+        self.assertEqual(bad, [])
 
 
 if __name__ == "__main__":

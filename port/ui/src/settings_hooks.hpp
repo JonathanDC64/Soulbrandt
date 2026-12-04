@@ -20,9 +20,17 @@ bool renderer_is_d3d12();  // the renderer running, or the Renderer setting befo
 enum class FsrFiles { Ready, Missing, Downloading };
 FsrFiles fsr_files();
 std::string fsr_progress();                // "23 of 58 MB", while they download
-void aa_seen(const std::string& value);    // the row shows this value now: Cancel goes back to the last one but FSR 3.1
-void aa_changed();                         // a choice was set, or FSR 3.1 pressed again: asks about the download
-// The frame hook (des_ui.cpp): the download's end is acted on there, and told in a toast once the UI is awake.
+// DLAA (RSX_AA=5) needs NVIDIA's files and a bridge built on this PC (dlss_files.hpp): the licence page, then setup's
+// `dlss` job, started when the player picks it.
+enum class DlaaFiles { Ready, Missing, Working };
+DlaaFiles dlaa_files();
+bool nvidia_gpu();                         // an NVIDIA graphics adapter is in this PC (DLAA is not listed without one)
+bool dlaa_dir_given();                     // the player named the folder of the files (RSX_DLSS_DIR): none is fetched
+std::string dlaa_progress();               // "23 of 63 MB", then "building a small part on this PC"
+void aa_seen(const std::string& value);    // the row shows this value now: Cancel goes back to the last one but FSR 3.1 or DLAA
+void aa_changed();                         // a choice was set: asks about FSR 3.1's download, or starts DLAA's job
+void aa_again();                           // the choice in use pressed again: asks again while its files are missing
+// The frame hook (des_ui.cpp): the end of a download or job is acted on there, and told in a toast once the UI is awake.
 void aa_poll();
 bool aa_notice_pending();
 void aa_notice_drain();
