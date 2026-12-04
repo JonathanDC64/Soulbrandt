@@ -311,16 +311,21 @@ std::vector<TabDesc> make_tabs() {
                 "drawn smaller, as with a Render resolution below 100%. It costs a little video memory.")),
                 set_by_quality),
             with_notes(preview({.label = "Anti-aliasing", .key = "RSX_AA",
-                .kind = ChoiceRow{.choices = {{"0", "Off", true}, {"1", "FXAA"}, {"2", "SMAA"}},
-                    .counts_as = aa_row_value},
+                .kind = ChoiceRow{
+                    .live = [](const std::string& current) {
+                        hooks::aa_seen(current);  // (the value the Upscaler's Off goes back to, on every system)
+                        return std::vector<Choice>{{"0", "Off", true}, {"1", "FXAA"}, {"2", "SMAA"}};
+                    },
+                    .counts_as = aa_row_value,
+                    .again = hooks::aa_row_again},
                 .help = "Smooths jagged edges and keeps the HUD sharp. FXAA softens textures a little; SMAA keeps them "
                         "sharper and costs a little more. The Upscaler below smooths edges too and replaces this while "
                         "it is on."}),
                 [] {
                     std::vector<Note> out;
                     if (upscaler_on())
-                        out.push_back({Note::Kind::Info, "Upscaler in use: it smooths the edges now. Pick FXAA or SMAA "
-                                                         "to turn it off."});
+                        out.push_back({Note::Kind::Info, "Upscaler in use: it smooths the edges now. A choice here "
+                                                         "turns it off."});
                     return out;
                 }),
 #ifdef _WIN32
@@ -377,7 +382,8 @@ std::vector<TabDesc> make_tabs() {
                 }}),
 #else
             preview({.label = "Upscaler", .key = "RSX_AA",
-                .kind = ChoiceRow{.choices = {{"0", "Off", true}, {"3", "TAA"}}, .counts_as = upscaler_row_value},
+                .kind = ChoiceRow{.choices = {{"0", "Off", true}, {"3", "TAA"}}, .counts_as = upscaler_row_value,
+                    .changed = hooks::aa_changed},
                 .help = "What smooths the edges and scales the 3D picture up to the window, in place of "
                         "Anti-aliasing. TAA blends several frames, so thin railings and branches stop shimmering."}),
 #endif

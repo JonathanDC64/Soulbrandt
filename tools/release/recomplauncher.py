@@ -382,10 +382,11 @@ def check(doc, defs, rows, product, folders=None):
             # Two rows may share a key when each sets only that key and they have only its default in common
             # (Anti-aliasing and Upscaler, both on RSX_AA, each with its own Off): the file then matches a choice past
             # the default in at most one of them.
-            for other_id, other_keys, other in owner.get(key, []):
-                if len(keysets[0]) != 1 or len(other_keys) != 1 or mine & other != {defaults.get(key)}:
+            for other_id, other_keys, other, other_default in owner.get(key, []):
+                default = defaults.get(key)
+                if len(keysets[0]) != 1 or len(other_keys) != 1 or mine & other != {default} or other_default != default:
                     problems.append(f"{where}: {key} is also {other_id!r}'s")
-            owner.setdefault(key, []).append((s.get("id"), keysets[0], mine))
+            owner.setdefault(key, []).append((s.get("id"), keysets[0], mine, defaults.get(key)))
             written.setdefault(key, (where, set()))[1].update(mine)
             problems += check_key(where, key, [c["set"][key] for c in choices], defaults.get(key), defs, rows)
         values = [tuple(c["set"][k] for k in sorted(keysets[0])) for c in choices]

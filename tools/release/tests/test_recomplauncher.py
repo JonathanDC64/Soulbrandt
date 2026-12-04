@@ -225,6 +225,11 @@ class CheckTest(unittest.TestCase):
         doc["settings"][-1]["choices"].append({"label": "Also 60", "set": {"DES_FPS": "60"}})
         self.assertProblem(doc, "DES_FPS is also 'fps''s")
         doc["settings"][-1]["choices"].pop()
+        doc["settings"][-1]["choices"].append({"label": "Unlocked", "set": {"DES_FPS": "unlocked"}})
+        doc["settings"][-1]["defaults"] = {"DES_FPS": "unlocked"}   # (another default: they share "", not it)
+        self.assertProblem(doc, "DES_FPS is also 'fps''s")
+        doc["settings"][-1]["defaults"] = {"DES_FPS": ""}
+        doc["settings"][-1]["choices"].pop()
         doc["settings"][-1]["choices"].append({"label": "Other", "set": {"DES_FPS": "x"}})
         self.assertProblem(doc, "DES_FPS='unlocked', which the menu can write, has no choice")
 

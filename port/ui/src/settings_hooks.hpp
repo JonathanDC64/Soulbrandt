@@ -30,6 +30,7 @@ std::string dlaa_progress();               // "23 of 63 MB", then "building a sm
 void aa_seen(const std::string& value);    // RSX_AA is this now: Cancel goes back to the last one but FSR 3.1 or DLSS; the Upscaler's Off, to the last of Anti-aliasing's own
 void aa_changed();                         // an Upscaler choice was set: asks about FSR 3.1's download, or starts DLSS's job
 void aa_again();                           // the choice in use pressed again: asks again while its files are missing
+void aa_row_again();                       // Anti-aliasing's Off pressed while an Upscaler is on (it shows Off): turns it off
 // The frame hook (des_ui.cpp): the end of a download or job is acted on there, and told in a toast once the UI is awake.
 void aa_poll();
 bool aa_notice_pending();

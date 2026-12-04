@@ -371,6 +371,11 @@ void aa_again() {
     aa_changed();
 }
 
+void aa_row_again() {
+    const std::string v = settings::in_use("RSX_AA");
+    if (v == "3" || v == "4" || v == "5") settings::set("RSX_AA", "0");
+}
+
 void aa_poll() {
     dlaa_poll();
     if (!sAaWatching) return;
