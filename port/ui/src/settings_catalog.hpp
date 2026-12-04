@@ -81,6 +81,7 @@ struct ChoiceRow {
     };
     std::optional<LiveNote> liveNote;
     std::function<void()> changed;  // after a choice is set
+    std::function<void()> again;    // the choice in use is pressed again (FSR 3.1 asks again while its files are missing)
 };
 
 // On or off: "1" or "0". inverted: On stores "0" (AUDIO_MUTE shown as Sound).
