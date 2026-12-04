@@ -139,6 +139,36 @@
       "defaults": { "RSX_UPSCALE": "0" }
     },
     {
+      "id": "frame_generation", "label": "Frame generation", "group": "Picture",
+      "help": "Makes extra frames between the game's own, so motion looks smoother. It needs FSR 3.1 or DLSS as the Upscaler, and starts after the game is started again. FSR 3.1 is AMD's: pick it once in the game's own Settings to download AMD's file; until then no frames are made. DLSS is NVIDIA's (an RTX 40 series or newer): pick it once in the game's own Settings, which gets NVIDIA's files and builds a small part; until then, or on another card, no frames are made.",
+      "choices": [
+        { "label": "Off (original)", "set": { "RSX_FG": "0" } },
+        { "label": "FSR 3.1 (Windows, D3D12)", "set": { "RSX_FG": "1" } },
+        { "label": "DLSS (Windows, NVIDIA RTX 40 or newer)", "set": { "RSX_FG": "2" } }
+      ],
+      "defaults": { "RSX_FG": "0" }
+    },
+    {
+      "id": "frame_generation_amount", "label": "Amount", "group": "Picture",
+      "help": "With frame generation on: how many frames are shown for each frame the game draws. Auto picks the most that fit your display at the game's frame rate: 2x at 60 fps on a 120 Hz display, and none when 2x would pass the display's refresh rate. FSR 3.1 makes 2x; DLSS up to what the card makes (2x on an RTX 40 series).",
+      "choices": [
+        { "label": "Auto", "set": { "RSX_FG_MULT": "0" } },
+        { "label": "2x", "set": { "RSX_FG_MULT": "2" } },
+        { "label": "3x", "set": { "RSX_FG_MULT": "3" } },
+        { "label": "4x", "set": { "RSX_FG_MULT": "4" } }
+      ],
+      "defaults": { "RSX_FG_MULT": "0" }
+    },
+    {
+      "id": "nvidia_reflex", "label": "NVIDIA Reflex", "group": "Picture",
+      "help": "With DLSS frame generation: cuts the delay it adds between your button and the picture. On + Boost also keeps the graphics card's clocks up, which uses more power.",
+      "choices": [
+        { "label": "On", "set": { "RSX_FG_REFLEX": "1" } },
+        { "label": "On + Boost", "set": { "RSX_FG_REFLEX": "2" } }
+      ],
+      "defaults": { "RSX_FG_REFLEX": "1" }
+    },
+    {
       "id": "scaling_filter", "label": "Scaling filter", "group": "Picture",
       "help": "How the picture is fitted to the window. Sharp is cleaner.",
       "choices": [

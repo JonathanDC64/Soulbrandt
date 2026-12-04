@@ -17,7 +17,8 @@ namespace {
 
 namespace fs = std::filesystem;
 
-// AMD's FidelityFX SDK on GitHub, at the commit these were taken from: its signed binaries for the D3D12 upscaler.
+// AMD's FidelityFX SDK on GitHub, at the commit these were taken from: its signed binaries for the D3D12 upscaler and for
+// frame generation (the last file; every download takes it too, so the player downloads once).
 constexpr char kBase[] =
     "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/"
     "Kits/FidelityFX/signedbin/";
@@ -30,7 +31,10 @@ constexpr File kFiles[] = {
     {"amd_fidelityfx_loader_dx12.dll", 39184ull, "e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb"},
     {"amd_fidelityfx_upscaler_dx12.dll", 57664272ull,
         "aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace"},
+    {"amd_fidelityfx_framegeneration_dx12.dll", 29679376ull,
+        "e6843252f58b0341a0d80f6a20bc0d840643ee95bc48c22cac08745344577bb6"},
 };
+constexpr int kUpscalerFiles = 2;  // the first two: what FSR 3.1 as the Upscaler needs
 
 unsigned long long size_of(const fs::path& p) {
     std::error_code ec;
@@ -159,15 +163,24 @@ fs::path dir() {
     return report::program_dir() / "ffx";
 }
 
-bool present() {
+static bool present_first(int count) {
 #ifdef _WIN32
     const fs::path folder = dir();
-    for (const File& f : kFiles)
-        if (size_of(folder / f.name) != f.size) return false;
+    for (int i = 0; i < count; i++)
+        if (size_of(folder / kFiles[i].name) != kFiles[i].size) return false;
     return true;
 #else
+    (void)count;
     return false;
 #endif
+}
+
+bool present() {
+    return present_first(kUpscalerFiles);
+}
+
+bool frame_generation_present() {
+    return present_first(static_cast<int>(sizeof kFiles / sizeof kFiles[0]));
 }
 
 void start() {

@@ -1,0 +1,36 @@
+{
+ "comment": "NVIDIA's DLSS frame generation files (Streamline) the frame generation bridge (ps3recomp/libs/video/rsxcore/sl_bridge) is built from and runs with, each at one exact tag, checked by size and SHA-256 (dlssg.py). They are NVIDIA's, under the licences named in 'licences': setup fetches them to the player's PC only after the player has accepted those licences (the combined text's SHA-256 is licence_sha256), and none of them is in this repository or in the download. The five Streamline DLLs exist only inside the release zip, so they are read from it (HTTP ranges, else the whole zip). The sums are of GitHub's bytes.",
+ "dlss_tag": "v310.9.16",
+ "dlss_base": "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/",
+ "streamline_tag": "v2.14.16",
+ "streamline_base": "https://raw.githubusercontent.com/NVIDIA-RTX/Streamline/v2.14.16/",
+ "licence_sha256": "c7f0b6b9aa30aa20a5e19ba6d8f08c1a570be7782984a4f282f69e924098a920",
+ "model": {"path": "lib/Windows_x86_64/rel/nvngx_dlssg.dll", "size": 7506544, "sha256": "8d59d49b36410dd6b62fef2503a5871d347415bd85d943fa0848563a95dd50c7"},
+ "zip": {"url": "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip", "size": 276016170, "sha256": "32041e51db0cab709a271b72a352281b690c2abbd669a827809401a5dd23956b"},
+ "licences": [
+  {"path": "external/ngx-sdk/license.txt", "size": 26727, "sha256": "3027f23ca5a46dd9cb8183fbd522983a86f64d7daac5982912bf9f214671f294", "save_as": "nvngx_dlss.license.txt", "title": "NVIDIA RTX SDKs licence (nvngx_dlssg.dll, DLSS frame generation)"},
+  {"path": "external/reflex-sdk-vk/reflex.license.txt", "size": 20504, "sha256": "ebf83c07fb3b2939908c3795d887afde3161c89a28ba391724efc784ce1bdabe", "save_as": "reflex.license.txt", "title": "NVIDIA Reflex licence"},
+  {"path": "license.txt", "size": 1591, "sha256": "7b6f23e7d6f3ad6292f9308d2b42cdc3d82ae4e9b2abb55f230279d83bedd43d", "save_as": "license.txt", "title": "NVIDIA Streamline licence"}
+ ],
+ "headers": [
+  {"path": "include/sl.h", "size": 2201, "sha256": "e1e81a7428d15b30db37587e9469bd68a56d630d820a4accec0aee3b17e157dd"},
+  {"path": "include/sl_dlss_g.h", "size": 10941, "sha256": "1fc18cbe004e280df1f787276d08a1b28b8a8c4c65856fbaa659f56dff6a915d"},
+  {"path": "include/sl_pcl.h", "size": 5726, "sha256": "f43c5135fc8d5349ccd345e424f8cf1f61953a9f17e9897204b0741a3ab7b0fb"},
+  {"path": "include/sl_reflex.h", "size": 10565, "sha256": "3b623a1189e04a686384d224a58c4ad9974c4e6e3204077676f6ec529475164c"},
+  {"path": "include/sl_struct.h", "size": 4839, "sha256": "28deda67ea1a74371dd4f33ff4842b7db03b2db007001da6db06f6982297928d"},
+  {"path": "include/sl_consts.h", "size": 12814, "sha256": "17de74afda2cb96204ff380464bed926f660d92015fe0304dff4e329509c88b9"},
+  {"path": "include/sl_version.h", "size": 3641, "sha256": "2a43f565b45a07d4a4259dc61038ec93a7fb8ce7cb3509ea1fbeeb217f9a1ce8"},
+  {"path": "include/sl_result.h", "size": 2535, "sha256": "2a0f6c12863bdc00b38910a5ec85d1f083c5671ee817a920afe626ac2a9100f7"},
+  {"path": "include/sl_appidentity.h", "size": 206, "sha256": "1337385ac9867d66fa6beb34c750e79aaf25a74a156a47e83f24937299dade87"},
+  {"path": "include/sl_device_wrappers.h", "size": 205, "sha256": "af7741305b1a468c3a83efaa2005ecd53d2ffd7aadb8ec6868c9dcb4a8a8e3a1"},
+  {"path": "include/sl_core_api.h", "size": 17127, "sha256": "328dc3a2c1dee579c200ca97e2d5b1ec38c893be4ba2745ef5ad506af7172e81"},
+  {"path": "include/sl_core_types.h", "size": 34283, "sha256": "f420cb052ce14489fc9fa0d933c3ed81a010deb01fa13b1aa8d45da1c5ba3234"}
+ ],
+ "dlls": [
+  {"path": "bin/x64/sl.interposer.dll", "size": 652928, "sha256": "b1d7395aebd7b9722841d64dcf7433680020b6a8e421f851c16d5ba0c2182edf"},
+  {"path": "bin/x64/sl.common.dll", "size": 843904, "sha256": "38eea3b4209afc455636ea372b5933d65fcc13becec6c84d101dcfc4d8648f75"},
+  {"path": "bin/x64/sl.dlss_g.dll", "size": 637056, "sha256": "3ed9538df724993bea8a050195a6a78b9c8c8a566d5b05ade477aab3c390e90f"},
+  {"path": "bin/x64/sl.reflex.dll", "size": 388736, "sha256": "443577e869352436ff7ec8f4d9c90418d3e95368436ce219261e0f4f07a38122"},
+  {"path": "bin/x64/sl.pcl.dll", "size": 360064, "sha256": "5698c38e722318681f215c9fe68e45b9bedd51378acc699d8eee26e961e57770"}
+ ]
+}

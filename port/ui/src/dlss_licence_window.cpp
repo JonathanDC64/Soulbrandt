@@ -33,10 +33,11 @@ std::vector<std::string> paragraphs(const std::filesystem::path& file) {
 
 DlssLicenceWindow::DlssLicenceWindow(Props props) : SetupPage("setup-dlss-licence"), mProps(std::move(props)) {
     using S = RailStep::State;
-    set_rail({{"NVIDIA's licence", "", S::Now}});
-    set_heading("NVIDIA's licence for DLSS",
-                "To use DLSS, NVIDIA's files are downloaded to this PC. They come under NVIDIA's licence below; "
-                "accepting it is between you and NVIDIA.");
+    set_rail({{mProps.rail.empty() ? "NVIDIA's licence" : mProps.rail.c_str(), "", S::Now}});
+    set_heading(mProps.title.empty() ? "NVIDIA's licence for DLSS" : mProps.title,
+                mProps.lead.empty() ? "To use DLSS, NVIDIA's files are downloaded to this PC. They come under NVIDIA's "
+                                      "licence below; accepting it is between you and NVIDIA."
+                                    : mProps.lead);
     auto* box = panel(append(content(), "setup-body"), true);
     box->SetClass("update-notes", true);
     const std::vector<std::string> lines = paragraphs(mProps.text);

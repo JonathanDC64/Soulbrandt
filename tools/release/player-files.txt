@@ -64,3 +64,7 @@ ps3recomp/runtime/spu/*.h
 # DLAA's bridge DLL: des_setup/dlss.py builds it on the player's PC from this source, with NVIDIA's SDK files fetched there
 # after the player accepts NVIDIA's licence (none of those is carried here).
 ps3recomp/libs/video/rsxcore/dlss_bridge/**
+
+# DLSS frame generation's bridge DLL: des_setup/dlssg.py builds it on the player's PC from this source, with NVIDIA's Streamline
+# files fetched there after the player accepts NVIDIA's licences (none of those is carried here).
+ps3recomp/libs/video/rsxcore/sl_bridge/**
