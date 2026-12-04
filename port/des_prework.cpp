@@ -84,6 +84,7 @@ extern "C" const char* ppu_vfs_root;
 extern "C" const char* rsx_d3d12_shader_cache_path(void);
 extern "C" void rsx_d3d12_pso_index_game(const char* game);
 extern "C" void cellGame_init_from_paramsfo(const char* sfo_path);
+extern "C" void des_light_table_init(void);   /* des_light_table.cpp */
 extern "C" const char* cellGame_get_title_id(void);
 extern "C" const char* cellGame_get_app_ver(void);
 
@@ -671,6 +672,7 @@ extern "C" void ps3_title_prework(void)
 {
     des_ui_privacy_wait();   /* (the privacy note's question, when it is due: before anything goes online) */
     rsx_d3d12_pso_index_game(game_tag().c_str());   /* (boot_main has read PARAM.SFO) */
+    des_light_table_init();   /* (the point lights of "Light shadows", at every start: not behind the shader cache) */
     const char* knob = std::getenv("DES_PRECOMPILE");
     if (knob && std::strcmp(knob, "0") == 0) return;
     rsx_shader_precompile_stats s{};
