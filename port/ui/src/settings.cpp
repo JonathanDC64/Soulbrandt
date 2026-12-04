@@ -85,6 +85,7 @@ constexpr Def kDefs[] = {
     {"RSX_AA", "0", Apply::Live},              // 0 = none, as on the PS3; 1 = FXAA, 2 = SMAA, 3 = TAA, before the HUD; 4 = FSR 3.1 (ffx_files.hpp); per batch
     {"RSX_SCALE", "100", Apply::Live},         // the D3D12 backend remakes its render targets at the next batch
     {"RSX_OUTFILTER", "0", Apply::Live},       // 0 = bilinear, as before; 1 = area down, bicubic up; next present
+    {"RSX_UI_RES", "0", Apply::Live},          // HUD and menus: 0 = at the render resolution, as before; 1 = at the window's size; per batch
     {"RSX_HDR", "0", Apply::Live},             // 1 = HDR output while the display has HDR on; next frame
     {"RSX_HDR_WHITE", "0", Apply::Live},       // HDR paper white, nits; 0 = Windows' or the desktop's
     {"RSX_HDR_PEAK", "0", Apply::Live},        // HDR peak, nits; 0 = the display's

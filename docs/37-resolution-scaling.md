@@ -452,6 +452,12 @@ while the 3D picture stays at the render scale.
   `RSX_UI_RES=1` uses the window's picture, capped at 3840x2160's pixel
   count. `RSX_UI_RES=<W>x<H>` uses a fixed size. The knob is live. A new
   window size is taken once it has held for 10 frames.
+- **Row.** Settings > Picture > Sharpness > HUD and menus: Render
+  resolution (the default, `RSX_UI_RES=0`, the game's own) or Window
+  resolution (`RSX_UI_RES=1`). Live, on D3D12 and Vulkan on every OS, and in
+  the launcher's Picture list. Off by default like every graphics feature;
+  it costs a little video memory. A fixed `<W>x<H>` stays a knob for
+  `settings.ini` and the environment.
 - **Where it splits.** At the last post effect before the display copy,
   after anti-aliasing. The picture is scaled to the window's size there,
   and the slot the game draws into points at the larger target for the rest

@@ -57,6 +57,7 @@ Settings preset_settings(Preset preset, int displayHeight, bool hdr) {
         {"RSX_AA", e ? "2" : "0"},  // SMAA: smooth edges without FXAA's soft textures
         {"RSX_ANISO", e ? "16" : "0"},
         {"RSX_OUTFILTER", e ? "1" : "0"},
+        {"RSX_UI_RES", "0"},
         {"RSX_HDR", e && hdr ? "1" : "0"},  // (the game's HDR shows only while Windows has HDR on for its display)
         {"DES_FULLSCREEN", e ? "1" : "0"},
         {"DES_MOTION_BLUR", "1"},
