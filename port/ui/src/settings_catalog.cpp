@@ -122,6 +122,11 @@ constexpr Credit kCredits[] = {
     {"SMAA", "The SMAA anti-aliasing setting. By Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro "
              "and Diego Gutierrez.",
      "MIT", "https://www.iryoku.com/smaa/"},
+    {"AMD FidelityFX SDK (FSR 3.1)",
+     "The FSR 3.1 anti-aliasing choice. Copyright (C) Advanced Micro Devices, Inc. The API headers are MIT. The DLLs "
+     "are not shipped: they are downloaded from AMD on request and are under AMD's licence, which permits no reverse "
+     "engineering, decompilation or disassembly; provided as is, without warranty.",
+     "MIT (headers), AMD's licence (DLLs)", "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK"},
     {"SDL", "The controllers, and on Linux the window, keyboard, mouse and sound.", "zlib", "https://www.libsdl.org"},
     {"libusb", "The Switch 2 controllers over USB (Windows).", "LGPL 2.1 or later", "https://libusb.info"},
     {"FFmpeg", "The game's movies.", "LGPL 2.1 or later", "https://ffmpeg.org"},
@@ -258,10 +263,41 @@ std::vector<TabDesc> make_tabs() {
             preview(choice("Scaling filter", "RSX_OUTFILTER", {{"0", "Bilinear"}, {"1", "Sharp"}},
                 "How the picture is fitted to the window. Sharp is cleaner, most of all with a high Render "
                 "resolution.")),
+#ifdef _WIN32
+            // FSR 3.1 is listed with the D3D12 renderer (or while it is the saved value, so the row is not blank).
+            preview({.label = "Anti-aliasing", .key = "RSX_AA",
+                .kind = ChoiceRow{
+                    .live = [](const std::string& current) {
+                        hooks::aa_seen(current);
+                        std::vector<Choice> list = {{"0", "Off", true}, {"1", "FXAA"}, {"2", "SMAA"}, {"3", "TAA"}};
+                        if (current == "4" || hooks::renderer_is_d3d12()) list.push_back({"4", "FSR 3.1"});
+                        return list;
+                    },
+                    .changed = hooks::aa_changed,
+                    .again = hooks::aa_changed},
+                .help = "Smooths jagged edges and keeps the HUD sharp. FXAA softens textures a little; SMAA keeps them "
+                        "sharper and costs a little more. TAA blends several frames, so thin railings, branches and "
+                        "distant edges also stop shimmering; fast movement can leave a faint trail. FSR 3.1 is AMD's "
+                        "and steadier than TAA on fine edges; the first time, it downloads AMD's files (58 MB).",
+                .notes = [] {  // (the text changes as the files come: a note, not a LiveNote)
+                    std::vector<Note> out;
+                    if (s::in_use("RSX_AA") != "4") return out;
+                    if (!hooks::renderer_is_d3d12()) {
+                        out.push_back({Note::Kind::Warning, "FSR needs D3D12 (Renderer): TAA runs instead."});
+                    } else if (const hooks::FsrFiles files = hooks::fsr_files(); files == hooks::FsrFiles::Downloading) {
+                        out.push_back({Note::Kind::Info, "Downloading AMD's files: " + hooks::fsr_progress()});
+                    } else if (files == hooks::FsrFiles::Missing) {
+                        out.push_back({Note::Kind::Warning, "AMD's files are missing: TAA runs. Pick FSR 3.1 again to "
+                                                            "download them."});
+                    }
+                    return out;
+                }}),
+#else
             preview(choice("Anti-aliasing", "RSX_AA", {{"0", "Off", true}, {"1", "FXAA"}, {"2", "SMAA"}, {"3", "TAA"}},
                 "Smooths jagged edges and keeps the HUD sharp. FXAA softens textures a little; SMAA keeps them sharper "
                 "and costs a little more. TAA blends several frames, so thin railings, branches and distant edges "
                 "also stop shimmering; fast movement can leave a faint trail.")),
+#endif
         }},
         {"Textures", {
             preview(choice("Texture filtering", "RSX_TEXFILTER",

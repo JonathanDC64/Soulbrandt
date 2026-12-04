@@ -47,6 +47,7 @@
 #include "report.hpp"
 #include "save_offer.hpp"
 #include "settings.hpp"
+#include "settings_hooks.hpp"
 #include "setup_engine.hpp"
 #include "path_utf8.hpp"
 #include "setup_folder.hpp"
@@ -1183,6 +1184,7 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
     ui::net_notices::poll();          // what the online sign-in has to tell the player
     ui::button_icons::poll();         // the device used last, Button icons (button_icons.hpp)
     ui::discord::poll();              // the Discord status's row (discord_presence.hpp)
+    ui::catalog::hooks::aa_poll();    // the end of FSR 3.1's file download, if one ran (settings_hooks.cpp)
 
     // A menu of the game with the pointer over it (game_menu.cpp) keeps the UI running too.
     const bool gameMenu = ui::game_menu::poll();
@@ -1201,7 +1203,7 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
     if (!sActive && !sStartScreen && !gameMenu && !chordEdge && !shot && !sQueued.load(std::memory_order_acquire) &&
         !sOpenPending && !sReportCountdown && !(prework && !sPreworkShown) && !privacy && !sCloseRequested.load() &&
         !sOskPending.load(std::memory_order_acquire) && !ui::trophies::pending() && !ui::net_notices::pending() &&
-        !ui::coop_notices::pending() && !ui::mods_limits::pending() &&
+        !ui::coop_notices::pending() && !ui::mods_limits::pending() && !ui::catalog::hooks::aa_notice_pending() &&
         !sHangNotice.load(std::memory_order_relaxed) &&
         !sCustomServerNotice.load(std::memory_order_relaxed) && !sModsNotice.load(std::memory_order_relaxed) &&
         !sAreaMoved.load(std::memory_order_relaxed) &&
@@ -1282,6 +1284,7 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
     ui::net_notices::drain();
     ui::coop_notices::drain();   // seamless co-op's joins, leaves, deaths
     ui::mods_limits::drain();    // a mod past one of the game's limits
+    ui::catalog::hooks::aa_notice_drain();  // FSR 3.1's download: on, or not downloaded
     ui::update();
     sStartUp.store(ui::is_prelaunch_open());
 

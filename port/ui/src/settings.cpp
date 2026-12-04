@@ -82,7 +82,7 @@ constexpr Def kDefs[] = {
     {"RSX_AO", "0", Apply::Live},              // Ambient occlusion: 1 = on (sparing), 2 = full strength; the core reads it per batch
     {"RSX_AO_QUALITY", "2", Apply::Live},      // AO quality 1-4 (Low, Medium, High, Ultra); the core remakes its targets at the next batch
     {"RSX_CS", "0", Apply::Live},              // Contact shadows: 1 = on; the core reads it per batch
-    {"RSX_AA", "0", Apply::Live},              // 0 = none, as on the PS3; 1 = FXAA, 2 = SMAA, 3 = TAA, before the HUD; per batch
+    {"RSX_AA", "0", Apply::Live},              // 0 = none, as on the PS3; 1 = FXAA, 2 = SMAA, 3 = TAA, before the HUD; 4 = FSR 3.1 (ffx_files.hpp); per batch
     {"RSX_SCALE", "100", Apply::Live},         // the D3D12 backend remakes its render targets at the next batch
     {"RSX_OUTFILTER", "0", Apply::Live},       // 0 = bilinear, as before; 1 = area down, bicubic up; next present
     {"RSX_HDR", "0", Apply::Live},             // 1 = HDR output while the display has HDR on; next frame
@@ -873,6 +873,17 @@ void apply_window() {
     ps3_setenv("RSX_MAXIMIZED", !v.empty() && v != "0" ? "1" : "0");  // (as bool_row reads it)
 }
 
+#ifdef _WIN32
+// FSR 3.1 (RSX_AA=4) loads AMD's two files from RSX_FFX_DIR (ffx_files.hpp). Only the folder is told here: no file is
+// looked at, nothing is fetched. An RSX_FFX_DIR from the environment wins.
+void apply_ffx_dir() {
+    if (env_set("RSX_FFX_DIR")) return;
+    const auto& dir = report::data_dir();
+    if (dir.empty()) return;
+    ps3_setenv("RSX_FFX_DIR", report::narrow((dir / L"ffx").wstring()).c_str());
+}
+#endif
+
 #if DES_RSX_VULKAN
 // Renderer -> the runtime reads RSX_BACKEND (load_file set it) once, at its first call. RSX_STATE_DIR, the data
 // folder, is where it notes a Vulkan start until the first frame is shown: a start that finds the note there (the last
@@ -1033,6 +1044,9 @@ void load_and_apply_env() {
     apply_window();
 #if DES_RSX_VULKAN
     apply_renderer();
+#endif
+#ifdef _WIN32
+    apply_ffx_dir();
 #endif
     write_in_use();
     for (const Def& d : kDefs)

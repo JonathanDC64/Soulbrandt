@@ -15,6 +15,18 @@ void toast(const std::string& text, int seconds);
 
 int region();  // des_region.h: 0 the US disc, 1 the European, 2 the Japanese, 3 the Asian
 
+// Picture: Anti-aliasing's FSR 3.1, which needs AMD's files (ffx_files.hpp), downloaded when the player says so
+bool renderer_is_d3d12();  // the renderer running, or the Renderer setting before one has started
+enum class FsrFiles { Ready, Missing, Downloading };
+FsrFiles fsr_files();
+std::string fsr_progress();                // "23 of 58 MB", while they download
+void aa_seen(const std::string& value);    // the row shows this value now: Cancel goes back to the last one but FSR 3.1
+void aa_changed();                         // a choice was set, or FSR 3.1 pressed again: asks about the download
+// The frame hook (des_ui.cpp): the download's end is acted on there, and told in a toast once the UI is awake.
+void aa_poll();
+bool aa_notice_pending();
+void aa_notice_drain();
+
 // Controls
 std::string menu_chord_label();  // the gamepad buttons that open the menu ("L3 + R3")
 struct PadSupport {
