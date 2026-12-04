@@ -28,6 +28,9 @@ extern "C" {
 uint64_t des_frame_count(void);        // des_options.cpp: the game's frames so far (its flip requests)
 uint64_t des_frame_at_us(uint64_t n);  // when frame n came (µs, steady clock); 0 if it is not kept
 int des_frame_target_mhz(void);        // the frame rate its pacing aims at (mHz); 0: none (unlocked)
+#ifdef _WIN32
+uint64_t rsxc_fg_shown_count(void);     // the renderer's: the frames DXGI presented since frame generation started; 0 without it
+#endif
 }
 
 namespace ui::perf {
@@ -40,6 +43,8 @@ constexpr int kColumns = 120;                 // the graph: the last 120 frames 
 constexpr uint64_t kRateUs = 1'000'000;       // the frame rate: its frames over the last second
 constexpr uint64_t kLowUs = 10'000'000;       // the 1% low: the frames of the last 10 s
 constexpr uint64_t kStaleUs = 1'000'000;      // no frame for this long: the game is not drawing (0 fps)
+constexpr uint64_t kShownMinUs = 250'000;     // the frames shown are counted over at least this long
+constexpr uint64_t kShownEveryUs = 20'000;    // a sample of the counts at most this often
 constexpr auto kTextEvery = std::chrono::milliseconds(500);  // the numbers change at most this often
 constexpr auto kModeEvery = std::chrono::milliseconds(250);  // the setting is read again at most this often
 // The graph is made again at most this often (each time the renderer takes a new mesh): at a high frame rate it moves
@@ -53,6 +58,16 @@ constexpr float kLate = 1.1f;
 
 uint64_t now_us() {
     return uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count());
+}
+
+// The frames really shown: the display's own count of them (the renderer's), which with frame generation on is more
+// than the game draws. 0 without it.
+uint64_t shown_frames() {
+#ifdef _WIN32
+    return rsxc_fg_shown_count();
+#else
+    return 0;
+#endif
 }
 
 }  // namespace
@@ -181,7 +196,7 @@ void Counter::build(Rml::Element* parent) {
     Rml::Element* numbers = append(mBox, "perf-numbers");
     Rml::Element* rate = append(numbers, "perf-rate");
     mFps = append_text_element(rate, "perf-fps", "0");
-    append_text_element(rate, "perf-unit", "fps");
+    mUnit = append_text_element(rate, "perf-unit", "fps");
     mLow = append_text_element(numbers, "perf-low", "1% low 0");
     mGraph = dynamic_cast<FrameGraph*>(append(mBox, "frame-graph"));
     mScale = append_text_element(mBox, "perf-scale", "");
@@ -205,12 +220,14 @@ void Counter::update(Rml::Element* parent, bool hidden) {
         mShownHidden = hidden;
         mBox->SetClass("off", m == Mode::Off || hidden);
         mBox->SetClass("times", m == Mode::Times);
-        mShownFps = mShownLow = mShownTarget = -1;
+        mShownFps = mShownLow = mShownTarget = mShownDrawn = -1;
         mTextAt = {};
         mGraphed = 0;
+        mSampled = 0;
     }
     if (m == Mode::Off || hidden) return;
     take_frames();
+    take_counts(now_us());
     const Clock::time_point now = Clock::now();
     if (now >= mTextAt) {
         mTextAt = now + kTextEvery;
@@ -256,6 +273,12 @@ void Counter::take_frames() {
     if (mSeen - mFirst > kKept) mFirst = mSeen - kKept;
 }
 
+// The game's frames and the frames shown so far, a sample now and then, for the rate they are shown at (update_text).
+void Counter::take_counts(uint64_t nowUs) {
+    if (mSampled > 0 && nowUs - mCounts[(mSampled - 1) % mCounts.size()].us < kShownEveryUs) return;
+    mCounts[mSampled++ % mCounts.size()] = {nowUs, des_frame_count(), shown_frames()};
+}
+
 void Counter::update_text(Mode m, uint64_t nowUs) {
     char text[48];
     const bool any = mSeen >= mFirst + 2;  // (a frame's time needs the one before it)
@@ -268,10 +291,39 @@ void Counter::update_text(Mode m, uint64_t nowUs) {
         const uint64_t frames = mSeen - 1 - k;
         if (frames > 0 && last > at(k)) fps = int(std::lround(double(frames) * 1e6 / double(last - at(k))));
     }
-    if (fps != mShownFps) {
+    // With frame generation the frames shown are more than the game's: their count over the last second, when it is
+    // at least one and a half times the game's frames (frame generation off, or a window not in front, shows no more).
+    // The rate is then the frames shown, and the game's frames beside it.
+    int drawn = -1;
+    if (fps > 0 && mSampled > 0) {
+        const uint64_t drawnNow = des_frame_count(), shownNow = shown_frames();
+        const Count* from = nullptr;
+        for (size_t i = 1; i <= std::min(mSampled, mCounts.size()); ++i) {
+            const Count& c = mCounts[(mSampled - i) % mCounts.size()];
+            if (nowUs < c.us || nowUs - c.us > kRateUs) break;
+            from = &c;
+        }
+        if (from != nullptr && nowUs - from->us >= kShownMinUs && drawnNow > from->drawn) {
+            const uint64_t d = drawnNow - from->drawn, s = shownNow - from->shown;
+            if (s * 2 >= d * 3) {
+                drawn = fps;
+                fps = int(std::lround(double(s) * 1e6 / double(nowUs - from->us)));
+            }
+        }
+    }
+    if (fps != mShownFps || drawn != mShownDrawn) {
+        const bool unit = drawn != mShownDrawn;
         mShownFps = fps;
+        mShownDrawn = drawn;
         std::snprintf(text, sizeof text, "%d", fps);
         set_text_content(mFps, text);
+        if (unit) {
+            if (drawn >= 0)
+                std::snprintf(text, sizeof text, "fps (%d drawn)", drawn);
+            else
+                std::snprintf(text, sizeof text, "fps");
+            set_text_content(mUnit, text);
+        }
     }
     if (m != Mode::Times) return;
 
