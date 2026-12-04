@@ -1,4 +1,4 @@
-// Written for Demon's Souls. What DLAA (Settings > Picture > Anti-aliasing, RSX_AA=5) needs on this PC: the runtime loads
+// Written for Demon's Souls. What DLSS (Settings > Picture > Upscaler, RSX_AA=5) needs on this PC: the runtime loads
 // des_dlss_bridge.dll and NVIDIA's nvngx_dlss.dll from RSX_DLSS_DIR. Neither is in the zip. They come from setup's
 // `dlss` job (tools/setup/des_setup/dlss.py), which fetches NVIDIA's DLSS files from GitHub at a pinned commit (each
 // checked by size and SHA-256) and builds the bridge from our source, but only after the player has accepted NVIDIA's

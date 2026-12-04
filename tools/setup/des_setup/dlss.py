@@ -205,10 +205,10 @@ def run(data, accept=None, licence_only=False, bridge=None, cc=None, ld=None, sr
         return Result("licence", got[pins["licence"]])
     check_accept(pins, accept)
     if os.name != "nt":
-        raise journal.StepFailed("dlss", "DLAA is for Windows only")
+        raise journal.StepFailed("dlss", "DLSS is for Windows only")
     bridge = Path(bridge) if bridge else Path(src) / BRIDGE
     if not (bridge / "bridge.c").is_file():
-        raise journal.StepFailed("dlss", f"the install has no DLAA bridge source ({bridge})")
+        raise journal.StepFailed("dlss", f"the install has no DLSS bridge source ({bridge})")
     want = wanted(pins, bridge, cc, ld)
     if current(data, pins, want):
         return Result("skip", out_dir(data))

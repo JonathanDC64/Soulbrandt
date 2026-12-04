@@ -1,4 +1,4 @@
-// Written for Demon's Souls. NVIDIA's licence page: before DLAA's files are fetched (dlss_files.hpp), the licence text
+// Written for Demon's Souls. NVIDIA's licence page: before DLSS's files are fetched (dlss_files.hpp), the licence text
 // they come under is shown on the setup pages' shell, scrolling under the heading, its buttons in view. Accept (the
 // answer is the text's SHA-256, which the job checks against its pin) or Decline, which is the safe one: it comes first
 // and has the focus, and Circle declines. With no text to show there is no Accept.

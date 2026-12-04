@@ -212,6 +212,22 @@ class CheckTest(unittest.TestCase):
         doc["settings"][-1]["id"] = "dof2"
         self.assertProblem(doc, "DES_DOF is also 'dof''s")
 
+    def test_two_rows_share_a_key_by_its_default(self):
+        # (as Anti-aliasing and Upscaler on RSX_AA: each its own values, and the same Off)
+        doc = manifest()
+        fps = self.setting(doc, "fps")
+        fps["choices"].pop()
+        doc["settings"].append({"id": "fps2", "label": "Unlocked", "defaults": {"DES_FPS": ""},
+                                "choices": [{"label": "Off", "set": {"DES_FPS": ""}},
+                                            {"label": "Unlocked", "set": {"DES_FPS": "unlocked"}}]})
+        self.assertEqual(self.problems(doc), [])
+        doc["settings"][-1]["choices"].pop()
+        doc["settings"][-1]["choices"].append({"label": "Also 60", "set": {"DES_FPS": "60"}})
+        self.assertProblem(doc, "DES_FPS is also 'fps''s")
+        doc["settings"][-1]["choices"].pop()
+        doc["settings"][-1]["choices"].append({"label": "Other", "set": {"DES_FPS": "x"}})
+        self.assertProblem(doc, "DES_FPS='unlocked', which the menu can write, has no choice")
+
     def test_choices_set_the_same_keys(self):
         doc = manifest()
         self.setting(doc, "dof")["choices"][1]["set"] = {"DES_DOF": "0", "DES_FPS": "60"}

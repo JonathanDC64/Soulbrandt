@@ -344,7 +344,7 @@ def check(doc, defs, rows, product, folders=None):
     settings = doc.get("settings", [])
     if not isinstance(settings, list):
         return problems + ["settings: not a list"]
-    ids, owner = set(), {}
+    ids, owner, written = set(), {}, {}
     for n, s in enumerate(settings):
         where = f"settings[{n}]"
         if not isinstance(s, dict):
@@ -378,15 +378,23 @@ def check(doc, defs, rows, product, folders=None):
             problems.append(f"{where}: its defaults are not for exactly the keys its choices set")
             defaults = defaults if isinstance(defaults, dict) else {}
         for key in sorted(keysets[0]):
-            if key in owner:
-                problems.append(f"{where}: {key} is also {owner[key]!r}'s")
-            owner[key] = s.get("id")
+            mine = {c["set"][key] for c in choices}
+            # Two rows may share a key when each sets only that key and they have only its default in common
+            # (Anti-aliasing and Upscaler, both on RSX_AA, each with its own Off): the file then matches a choice past
+            # the default in at most one of them.
+            for other_id, other_keys, other in owner.get(key, []):
+                if len(keysets[0]) != 1 or len(other_keys) != 1 or mine & other != {defaults.get(key)}:
+                    problems.append(f"{where}: {key} is also {other_id!r}'s")
+            owner.setdefault(key, []).append((s.get("id"), keysets[0], mine))
+            written.setdefault(key, (where, set()))[1].update(mine)
             problems += check_key(where, key, [c["set"][key] for c in choices], defaults.get(key), defs, rows)
         values = [tuple(c["set"][k] for k in sorted(keysets[0])) for c in choices]
         if len(set(values)) != len(values):
             problems.append(f"{where}: two choices write the same values")
         if tuple(defaults.get(k) for k in sorted(keysets[0])) not in values:
             problems.append(f"{where}: its default is none of its choices")
+    for key, (where, values) in sorted(written.items()):
+        problems += check_covered(where, key, values, rows)
     return problems
 
 
@@ -409,15 +417,26 @@ def check_key(where, key, values, default, defs, rows):
     menu = [r for r in rows.get(key, []) if r[0] in ("choice", "toggle") and not r[3]]
     if not menu:
         return problems + [f"{where}: {key} has no choice or toggle row in {CATALOG}"]
-    offered = set()
-    for _kind, row_values, _system, _dev in menu:
-        offered.update(row_values)
+    offered = menu_values(rows, key)
     for v in values:
         if v not in offered:
             problems.append(f"{where}: {key}={v!r} is not one of its row's values {sorted(offered)}")
-    for v in sorted(offered - set(values)):
-        problems.append(f"{where}: {key}={v!r}, which the menu can write, has no choice")
     return problems
+
+
+def menu_values(rows, key):
+    """The values the menu's choice and toggle rows can write for `key` (a developer build's rows left out)."""
+    offered = set()
+    for kind, row_values, _system, dev in rows.get(key, []):
+        if kind in ("choice", "toggle") and not dev:
+            offered.update(row_values)
+    return offered
+
+
+def check_covered(where, key, values, rows):
+    """Every value the menu can write for `key` has a choice, in one of the settings that set it."""
+    return [f"{where}: {key}={v!r}, which the menu can write, has no choice"
+            for v in sorted(menu_values(rows, key) - values)]
 
 
 def read(rel):

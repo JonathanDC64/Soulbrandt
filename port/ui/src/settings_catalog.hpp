@@ -67,6 +67,9 @@ struct ChoiceRow {
     // Read each time the row is drawn, in place of choices, given the value in use (the gamepads connected now).
     std::function<std::vector<Choice>(const std::string& current)> live;
     std::string blank;  // the choice an empty value counts as ("" none)
+    // The choice a stored value counts as, when it is none of this row's: Anti-aliasing and Upscaler share RSX_AA, and
+    // each shows Off for the other's values. none: the value itself.
+    std::function<std::string(const std::string& value)> counts_as;
     // A last choice for any value not in the list (Frame rate's Custom): shown chosen while the value is none of the
     // others, and pressed, it sets value().
     struct Custom {
