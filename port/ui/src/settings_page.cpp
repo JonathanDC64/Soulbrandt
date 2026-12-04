@@ -296,6 +296,7 @@ void SettingsPage::build_tab() {
             v.row->SetClass(kind_class(r), true);
             Rml::Element* label = append(v.row, "menu-label");
             append(label, "menu-mark");
+            if (r.flags & catalog::kSub) append(label, "menu-sub");
             append_text_element(label, "menu-name", r.label);
             v.value = append(v.row, "menu-value");
             if (std::holds_alternative<catalog::NumberRow>(r.kind)) v.fill = append(append(v.value, "menu-gauge"), "menu-fill");

@@ -389,6 +389,20 @@ menu-row.waits menu-mark {
     decorator: text("&#xe863;" center center);
 }
 
+/* The arrow before the label of a row that sits under the one above and depends on it (RowFlag kSub). It follows the
+   mark's slot, so a modified or waiting dot still shows, and the names of such rows stand in one step. */
+menu-sub {
+    display: block;
+    flex: 0 0 20dp;
+    height: 22dp;
+    font-family: var(--font-family-icons);
+    font-weight: normal;
+    font-size: 18dp;
+    letter-spacing: 0;
+    color: rgba(var(--color-text-rgb), 64%);
+    decorator: text("&#xe5da;" center center);
+}
+
 menu-value {
     display: flex;
     position: relative;
