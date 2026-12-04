@@ -436,3 +436,21 @@ if(UNIX AND NOT APPLE)
   find_package(Threads REQUIRED)
   target_link_libraries(setup_fetch_linux_check PRIVATE Threads::Threads)
 endif()
+
+# dlss_files.cpp and dlssg_files.cpp on their own (tests/dlss_jobs_check.cpp): the two setup jobs of DLSS and of its
+# frame generation take turns on setup's engine, so the second never fails with "Setup is already running." The jobs
+# are tests/dlss_jobs_fake_setup.py, which takes the engine's own run lock. Windows only (the jobs are); needs Python.
+# Built on demand:
+#   cmake --build <build> --target dlss_jobs_check, then dlss_jobs_check <tools/setup folder> <python>
+if(WIN32)
+  add_executable(dlss_jobs_check EXCLUDE_FROM_ALL tests/dlss_jobs_check.cpp tests/dlss_jobs_check_stubs.cpp
+    src/dlss_files.cpp src/dlssg_files.cpp src/setup_engine.cpp src/child_process.cpp src/setup_protocol.cpp
+    src/setup_folder.cpp src/save_copy.cpp src/sha256.cpp src/setup_http.cpp)
+  target_include_directories(dlss_jobs_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${DES_VERSION_DIR})
+  target_compile_definitions(dlss_jobs_check PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
+  if(MSVC)
+    target_compile_options(dlss_jobs_check PRIVATE /EHsc /W3 /wd4100)
+  endif()
+  target_link_libraries(dlss_jobs_check PRIVATE dxgi shell32 ole32 uuid advapi32 winhttp)
+  add_dependencies(dlss_jobs_check des_version)
+endif()

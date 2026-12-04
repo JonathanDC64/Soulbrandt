@@ -5,6 +5,7 @@
 #include "setup_engine.hpp"
 #include "settings.hpp"
 #include "setup_protocol.hpp"
+#include "setup_slot.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -43,6 +44,8 @@ struct Job {
     setup::Engine engine;  // (destroyed after nothing it reads: its end stops the process)
     setup::Status status;
     Step step = Step::Idle;
+    bool waiting = false;                // step is asked for, and the engine is another job's: poll() starts it
+    std::vector<std::string> waitingArgs;
     fs::path licence;
     std::string why;
 };
@@ -50,6 +53,20 @@ struct Job {
 Job& job() {
     static Job j;  // (its end at exit stops the process and everything it started)
     return j;
+}
+
+// Starts the engine on `args` for `step`, which holds the slot (setup_slot.hpp). False, with why, when it cannot start;
+// the slot is given back then.
+bool launch(Job& j, Step step, const std::vector<std::string>& args) {
+    if (!j.engine.start_command(args)) {
+        setup::slot_release();
+        j.why = j.engine.why().empty() ? "setup could not start" : j.engine.why();
+        std::fprintf(stderr, "[ui] DLSS frame generation: the job could not start (%s)\n", j.why.c_str());
+        return false;
+    }
+    j.step = step;
+    std::fprintf(stderr, "[ui] DLSS frame generation: the %s job started\n", step == Step::Licence ? "licence" : "build");
+    return true;
 }
 
 bool start(Step step, const std::vector<std::string>& what) {
@@ -67,14 +84,16 @@ bool start(Step step, const std::vector<std::string>& what) {
         args.push_back("--bridge");
         args.push_back(src);
     }
-    if (!j.engine.start_command(args)) {
-        j.why = j.engine.why().empty() ? "setup could not start" : j.engine.why();
-        std::fprintf(stderr, "[ui] DLSS frame generation: the job could not start (%s)\n", j.why.c_str());
-        return false;
+    // The other job holds the engine: wait for it, never fail with "Setup is already running." (poll() starts this one).
+    if (!setup::slot_take()) {
+        j.step = step;
+        j.waiting = true;
+        j.waitingArgs = std::move(args);
+        std::fprintf(stderr, "[ui] DLSS frame generation: the %s job waits for the other setup job\n",
+                     step == Step::Licence ? "licence" : "build");
+        return true;
     }
-    j.step = step;
-    std::fprintf(stderr, "[ui] DLSS frame generation: the %s job started\n", step == Step::Licence ? "licence" : "build");
-    return true;
+    return launch(j, step, args);
 #else
     (void)step;
     (void)what;
@@ -150,8 +169,17 @@ bool build(const std::string& licence) {
 Result poll() {
     Job& j = job();
     if (j.step == Step::Idle) return Result::None;
+    if (j.waiting) {
+        if (!setup::slot_take()) return Result::None;
+        j.waiting = false;
+        const std::vector<std::string> args = std::move(j.waitingArgs);
+        if (launch(j, j.step, args)) return Result::None;
+        j.step = Step::Idle;
+        return Result::Failed;  // (why() says why)
+    }
     j.engine.poll(j.status);
     if (!j.status.finished()) return Result::None;
+    setup::slot_release();
     const Step was = j.step;
     j.step = Step::Idle;
     const setup::Status& s = j.status;
@@ -193,6 +221,12 @@ std::string why() {
 
 void stop() {
     Job& j = job();
+    if (j.waiting) {  // (never started: nothing to end)
+        j.waiting = false;
+        j.waitingArgs.clear();
+        j.step = Step::Idle;
+        return;
+    }
     j.engine.stop();
 }
 
