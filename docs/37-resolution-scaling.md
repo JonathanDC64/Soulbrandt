@@ -450,7 +450,7 @@ while the 3D picture stays at the render scale.
 
 - **Knob.** `RSX_UI_RES=0` (off, the default) changes nothing.
   `RSX_UI_RES=1` uses the window's picture, capped at 3840x2160's pixel
-  count. `RSX_UI_RES=<W>x<H>` uses a fixed size. The knob is live. A new
+  count. `RSX_UI_RES=<W>x<H>` uses a fixed size, under the same cap. The knob is live. A new
   window size is taken once it has held for 10 frames.
 - **Row.** Settings > Picture > Sharpness > HUD and menus: Render
   resolution (the default, `RSX_UI_RES=0`, the game's own) or Window
@@ -479,3 +479,8 @@ while the 3D picture stays at the render scale.
   - 0.10 ms less at 200%, where the HUD and the display copy draw at 720p.
 - **Not yet.** The sprite-edge clamp and the mip bias still use the frame's
   scale. Not run yet: the game with HDR's FP16 scene target, and a live drag-resize.
+  A title that draws its scene straight into the display buffer draws it at
+  the UI size with the knob on (not Demon's Souls). Draws with no depth
+  surface of their own clear the shared depth buffer, now at the UI size.
+  On a resize or toggle, a batch that only presents again can show one frame
+  without the HUD.
