@@ -311,8 +311,8 @@ void licence_answered(bool accepted) {
 
 // ---- Frame generation ----
 // FSR 3.1's file (AMD's third, which every FSR download brings) is fetched by ffx_files; DLSS's files by setup's `dlssg` job,
-// after the licence page. Either way the choice takes effect at the next start (RSX_FG is read when the renderer starts), so
-// the end of a job is told in a toast and the row's own restart note does the rest.
+// after the licence page. Either way the choice takes effect at once (RSX_FG is live: the core makes the swap chain again
+// between two frames, and tries again after the setenv that ends a job), so the end of a job is told in a toast.
 std::string sFgBefore = "0";       // the last RSX_FG whose files are in place: Cancel, Decline and a failed job go back to it
 std::string sFgNotice;             // a toast waiting for the UI to be awake
 bool sFgNoticeWarns = false;
@@ -414,7 +414,7 @@ void fg_dlss_poll() {
         std::fprintf(stderr, "[ui] DLSS frame generation: NVIDIA's files and the bridge are %s\n",
                      dlssg::skipped() ? "current" : "in place");
         if (!fg_dlss_chosen()) return;
-        if (sFgPick) fg_tell("DLSS frame generation's files are in place. It starts when the game starts again.", false);
+        if (sFgPick) fg_tell("DLSS frame generation's files are in place. It is switched on now.", false);
         else if (!dlssg::skipped()) fg_tell("DLSS frame generation's files were brought up to date.", false);
         return;
     case dlssg::Result::Failed:
@@ -450,7 +450,7 @@ void fg_fsr_begin() {
         .body = std::string("FSR 3.1 frame generation needs ") +
                 (all ? "three files from AMD (87 MB; the Upscaler's two come with it)" : "one file from AMD (30 MB)") +
                 ". They come from AMD's FidelityFX page on GitHub and are checked before use. They are AMD's, under "
-                "AMD's licence (Settings > About > Made with). Frame generation starts when the game starts again.",
+                "AMD's licence (Settings > About > Made with). Frame generation switches on when the download is done.",
         .answers = {{"Download",
                         [] {
                             sFgFsrWatching = true;
@@ -471,7 +471,7 @@ void fg_poll() {
     if (state == ffx::State::Done) {
         ps3_setenv("RSX_FFX_DIR", report::narrow(ffx::dir().wstring()).c_str());
         std::fprintf(stderr, "[ui] FSR 3.1 frame generation: AMD's files are in place\n");
-        if (fg_fsr_chosen()) fg_tell("FSR 3.1 frame generation's file is in place. It starts when the game starts again.", false);
+        if (fg_fsr_chosen()) fg_tell("FSR 3.1 frame generation's file is in place. It is switched on now.", false);
     } else if (state == ffx::State::Failed) {
         std::fprintf(stderr, "[ui] FSR 3.1 frame generation: AMD's files could not be downloaded (%s)\n",
                      ffx::why().c_str());
@@ -575,8 +575,7 @@ FgAuto fg_auto() {
     FgAuto a;
 #ifdef _WIN32
     const std::string v = settings::in_use("RSX_FG");
-    const std::vector<std::string> pending = settings::restart_pending();
-    a.engine = (v == "1" || v == "2") && std::find(pending.begin(), pending.end(), "RSX_FG") == pending.end();
+    a.engine = v == "1" || v == "2";
     if (a.engine) {
         a.pick = rsxc_fg_auto_pick();
         a.whyCode = rsxc_fg_why();

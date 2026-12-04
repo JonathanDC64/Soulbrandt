@@ -85,7 +85,7 @@ constexpr Def kDefs[] = {
     {"RSX_CS", "0", Apply::Live},              // Contact shadows: 1 = on; the core reads it per batch
     {"RSX_AA", "0", Apply::Live},              // 0 = none, as on the PS3; 1 = FXAA, 2 = SMAA (the Anti-aliasing row); 3 = TAA, before the HUD; 4 = FSR 3.1 (ffx_files.hpp), 5 = DLSS (dlss_files.hpp) (the Upscaler row); per batch
     {"RSX_UPSCALE", "0", Apply::Live},         // Quality, with the Upscaler on: the % of the window the 3D picture is drawn at (67, 58, 50, 33); 0 = Native; per batch
-    {"RSX_FG", "0", Apply::Restart},           // Frame generation: 0 = off, 1 = FSR 3.1 (ffx_files.hpp), 2 = DLSS (dlssg_files.hpp); the core picks the swap chain at start
+    {"RSX_FG", "0", Apply::Live},              // Frame generation: 0 = off, 1 = FSR 3.1 (ffx_files.hpp), 2 = DLSS (dlssg_files.hpp); the core makes the swap chain again for it between two frames
     {"RSX_FG_MULT", "0", Apply::Live},         // Frame generation's Amount: 0 = Auto (the highest the frame rate and the display fit), 2, 3, 4 = fixed; per present
     {"RSX_FG_REFLEX", "1", Apply::Live},       // NVIDIA Reflex with DLSS frame generation: 1 = on, 2 = on + boost; per frame
     {"RSX_SCALE", "100", Apply::Live},         // the D3D12 backend remakes its render targets at the next batch

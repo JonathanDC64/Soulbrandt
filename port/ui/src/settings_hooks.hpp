@@ -32,7 +32,7 @@ void aa_changed();                         // an Upscaler choice was set: asks a
 void aa_again();                           // the choice in use pressed again: asks again while its files are missing
 void aa_row_again();                       // Anti-aliasing's Off pressed while an Upscaler is on (it shows Off): turns it off
 // Frame generation (RSX_FG): FSR 3.1's file comes with AMD's download (ffx_files.hpp), DLSS's files from setup's `dlssg`
-// job after NVIDIA's licences (dlssg_files.hpp). Both take effect at the next start (the swap chain is made then).
+// job after NVIDIA's licences (dlssg_files.hpp). Both take effect at once (the core makes the swap chain again).
 enum class FgFiles { Ready, Missing, Working };
 FgFiles fg_files(bool dlss);                // FSR 3.1's file (false) or DLSS's files (true)
 std::string fg_progress(bool dlss);         // "23 of 87 MB", then for DLSS "building a small part on this PC"

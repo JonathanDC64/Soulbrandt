@@ -123,8 +123,8 @@ RowDesc with_notes(RowDesc row, std::function<std::vector<Note>()> notes) {
 #ifdef _WIN32
 // ---- Picture: Frame generation, Amount and NVIDIA Reflex (Windows) ----
 
-// RSX_FG: 0 off, 1 FSR 3.1, 2 DLSS. The engine is chosen when the game starts (the swap chain is made then): the rows say
-// "after a restart" through RSX_FG's Apply::Restart, and the notes below say what keeps frames from being made.
+// RSX_FG: 0 off, 1 FSR 3.1, 2 DLSS. Live: the core makes the swap chain again for the engine picked, between two frames
+// (a plain one for Off); the notes below say what keeps frames from being made.
 bool fg_on() {
     const std::string v = s::in_use("RSX_FG");
     return v == "1" || v == "2";
@@ -546,7 +546,8 @@ std::vector<TabDesc> make_tabs() {
                 }},
                 .help = "How many frames are shown for each frame the game draws. Auto picks the most that fit your "
                         "display at the game's frame rate: 2x at 60 fps on a 120 Hz display, and none when 2x would pass "
-                        "the display's refresh rate. FSR 3.1 makes 2x; DLSS up to what the card makes (2x on an RTX 40 "
+                        "the display's refresh rate. It makes 3x or 4x only when the game draws 45 fps or more; below "
+                        "that it stays at 2x. FSR 3.1 makes 2x; DLSS up to what the card makes (2x on an RTX 40 "
                         "series).",
                 .notes = fg_amount_notes})),
             only(fg_dlss, sub(choice("NVIDIA Reflex", "RSX_FG_REFLEX", {{"1", "On"}, {"2", "On + Boost"}},
