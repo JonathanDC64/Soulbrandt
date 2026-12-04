@@ -140,7 +140,7 @@
     },
     {
       "id": "frame_generation", "label": "Frame generation", "group": "Picture",
-      "help": "Makes extra frames between the game's own, so motion looks smoother. It needs FSR 3.1 or DLSS as the Upscaler, and starts after the game is started again. FSR 3.1 is AMD's: pick it once in the game's own Settings to download AMD's file; until then no frames are made. DLSS is NVIDIA's (an RTX 40 series or newer): pick it once in the game's own Settings, which gets NVIDIA's files and builds a small part; until then, or on another card, no frames are made.",
+      "help": "Makes extra frames between the game's own, so motion looks smoother. It needs FSR 3.1 or DLSS as the Upscaler. FSR 3.1 is AMD's: pick it once in the game's own Settings to download AMD's file; until then no frames are made. DLSS is NVIDIA's (an RTX 40 series or newer): pick it once in the game's own Settings, which gets NVIDIA's files and builds a small part; until then, or on another card, no frames are made.",
       "choices": [
         { "label": "Off (original)", "set": { "RSX_FG": "0" } },
         { "label": "FSR 3.1 (Windows, D3D12)", "set": { "RSX_FG": "1" } },

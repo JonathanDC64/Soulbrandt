@@ -211,7 +211,7 @@ std::vector<Note> fg_amount_notes() {
         else
             line += " (the frame rate is unlocked)";
         out.push_back({Note::Kind::Info, line});
-    } else if (a.whyCode == 1 || a.whyCode == 2 || a.whyCode == 5) {  // (past the display, HDR, the engine not running)
+    } else if (a.whyCode == 1 || a.whyCode == 2 || a.whyCode == 5 || a.whyCode == 6) {  // (past the display, HDR, the engine not running, the game reaches the display's rate)
         out.push_back({Note::Kind::Info, "Auto: none, " + a.why + "."});
     }
     return out;

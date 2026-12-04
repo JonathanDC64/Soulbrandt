@@ -332,6 +332,23 @@ bool fg_dlss_chosen() {
     return settings::in_use("RSX_FG") == "2";
 }
 
+// DLSS picked: settings::set has put RSX_FG=2 into the environment, and the core switches as soon as it finds the files, which
+// can be those of an earlier licence, before the new licence page is answered. So the live value stays at the last choice
+// (sFgBefore) until the job reports Built (or fails with files in place); declining or a failure sets the last choice again.
+bool sFgHeld = false;              // the live RSX_FG is held at sFgBefore while DLSS's licence and job are open
+
+void fg_hold() {
+    if (settings::pinned("RSX_FG")) return;
+    sFgHeld = true;
+    ps3_setenv("RSX_FG", sFgBefore.c_str());
+}
+
+void fg_release() {
+    if (!sFgHeld) return;
+    sFgHeld = false;
+    if (fg_dlss_chosen() && !settings::pinned("RSX_FG")) ps3_setenv("RSX_FG", "2");
+}
+
 void fg_tell(const std::string& text, bool warns) {
     sFgNotice = text;
     sFgNoticeWarns = warns;
@@ -342,6 +359,7 @@ std::string fg_name(const std::string& value) {
 }
 
 void fg_revert(const std::string& text, bool warns) {
+    sFgHeld = false;
     settings::set("RSX_FG", sFgBefore);
     fg_tell(text + " Frame generation is back to " + fg_name(sFgBefore) + ".", warns);
 }
@@ -353,6 +371,7 @@ void fg_dlss_fail(std::string why) {
     std::fprintf(stderr, "[ui] DLSS frame generation: not ready (%s)\n", why.c_str());
     if (!fg_dlss_chosen()) return;
     if (dlssg::present()) {
+        fg_release();  // (the files that are here are used: the core switches now)
         if (sFgPick)
             fg_tell("DLSS frame generation's files could not be brought up to date (" + why + "). The ones here are used.",
                     true);
@@ -369,8 +388,10 @@ void fg_dlss_build(const std::string& sum) {
 // DLSS picked (again: the choice in use pressed again, which only gets what is missing): the licence text comes first, then
 // the job, which does nothing when the files are current. Not for a folder the player named (RSX_SL_DIR).
 void fg_dlss_begin(bool again) {
-    if (settings::sl_dir_given() || dlssg::busy() || sFgLicenceUp) return;
+    if (settings::sl_dir_given()) return;
     if (again && dlssg::present()) return;
+    fg_hold();
+    if (dlssg::busy() || sFgLicenceUp) return;
     sFgPick = true;
     if (!dlssg::fetch_licence()) fg_dlss_fail(dlssg::why());
 }
@@ -399,7 +420,7 @@ void fg_dlss_poll() {
     case dlssg::Result::Licence: {
         const std::string sum = sha256_file(dlssg::licence());
         if (sum.empty()) return fg_dlss_fail("NVIDIA's licence text could not be read");
-        if (!fg_dlss_chosen()) return;  // (the player went on to another choice meanwhile)
+        if (!fg_dlss_chosen()) return fg_release();  // (the player went on to another choice meanwhile)
         if (settings::get("dlssg_licence") == sum) {
             std::fprintf(stderr, "[ui] DLSS frame generation: NVIDIA's licences were accepted before\n");
             return fg_dlss_build(sum);
@@ -413,6 +434,7 @@ void fg_dlss_poll() {
         ps3_setenv("RSX_SL_DIR", report::narrow(dlssg::built_dir().wstring()).c_str());
         std::fprintf(stderr, "[ui] DLSS frame generation: NVIDIA's files and the bridge are %s\n",
                      dlssg::skipped() ? "current" : "in place");
+        fg_release();  // (the files and the licence are in place: the core switches now)
         if (!fg_dlss_chosen()) return;
         if (sFgPick) fg_tell("DLSS frame generation's files are in place. It is switched on now.", false);
         else if (!dlssg::skipped()) fg_tell("DLSS frame generation's files were brought up to date.", false);
@@ -430,6 +452,7 @@ void fg_licence_answered(bool accepted) {
         if (fg_dlss_chosen()) fg_dlss_build(sFgLicenceSum);
     } else {
         std::fprintf(stderr, "[ui] DLSS frame generation: NVIDIA's licences declined\n");
+        sFgHeld = false;
         if (fg_dlss_chosen()) {
             settings::set("RSX_FG", sFgBefore);
             fg_tell("DLSS frame generation was not turned on.", false);
@@ -547,11 +570,13 @@ bool fg_dir_given() {
 }
 
 void fg_seen(const std::string& value) {
+    if (sFgHeld) return;  // (DLSS is picked but not answered: the last choice stays the one to go back to)
     if (value == "0" || (value == "1" && ffx::frame_generation_present()) || (value == "2" && dlssg::present()))
         sFgBefore = value;
 }
 
 void fg_changed() {
+    if (!fg_dlss_chosen() && sFgHeld) sFgHeld = false;  // (another choice while DLSS's licence was open: the core takes this one)
     if (!renderer_is_d3d12()) return;
     if (fg_dlss_chosen()) return fg_dlss_begin(false);
     if (fg_fsr_chosen()) fg_fsr_begin();
