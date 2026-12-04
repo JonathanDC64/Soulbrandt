@@ -7,6 +7,10 @@
 // game's frame step is measured by, so a menu of this UI drawn between them does not count. The counter is part of
 // the overlay document (overlay.hpp). It shows while no menu of this UI is up, and keeps the UI awake each frame then
 // (des_ui.cpp's frame); with the setting off it costs one check a frame.
+//
+// While frame generation makes frames, the rate is the frames shown: the display's own count of them (the renderer's
+// rsx_fg_shown_count), at least one and a half times the game's, with the game's own rate after the unit: "330 fps (165
+// drawn)". Without it the text is the game's rate alone. The frame times and the 1% low stay the game's.
 #pragma once
 
 #include <RmlUi/Core/Types.h>
@@ -41,6 +45,7 @@ private:
     void build(Rml::Element* parent);
     void place_area(Rml::Element* parent);
     void take_frames();
+    void take_counts(uint64_t nowUs);
     void update_text(Mode mode, uint64_t nowUs);
     void update_graph();
     uint64_t at(uint64_t n) const { return mAt[n & (kKept - 1)]; }
@@ -48,6 +53,7 @@ private:
     Rml::Element* mArea = nullptr;  // the picture's part of the window, which holds mBox
     Rml::Element* mBox = nullptr;
     Rml::Element* mFps = nullptr;
+    Rml::Element* mUnit = nullptr;  // "fps", and with frame generation the game's own rate after it
     Rml::Element* mLow = nullptr;
     Rml::Element* mScale = nullptr;  // the line's frame time, beside it
     FrameGraph* mGraph = nullptr;
@@ -59,10 +65,17 @@ private:
     uint64_t mGraphed = 0;              // mSeen when the graph was last made
     std::array<float, kKept> mScratch{};  // frame times, for the 1% low and the median
 
+    struct Count {
+        uint64_t us = 0, drawn = 0, shown = 0;  // the game's frames and the frames shown, at a time (steady clock)
+    };
+    std::array<Count, 64> mCounts{};  // the last samples (1.3 s: one every 20 ms), the newest at mSampled - 1
+    size_t mSampled = 0;              // samples taken since the counter last started
+
     Mode mShownMode = Mode::Off;
     Place mShownPlace = Place::Right;
     bool mShownHidden = false;
     int mShownFps = -1;
+    int mShownDrawn = -1;  // the game's rate shown beside it while frames are generated, else -1
     int mShownLow = -1;
     int mShownTarget = -1;  // mHz
     float mTopMs = 0.f;     // the graph's height in ms, while no target sets it
