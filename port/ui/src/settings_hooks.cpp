@@ -38,10 +38,10 @@ extern "C" void ps3_setenv(const char* name, const char* value);  // boot_main.c
 extern "C" int des_frame_target_mhz(void);                        // des_options.cpp: the frame rate its pacing aims at (mHz); 0: none
 #ifdef _WIN32
 // The renderer's frame generation getters (rsxc_fg.inc, the D3D12 renderer): 0 and "" while it is not running.
-extern "C" int rsx_fg_dlss_most(void);
-extern "C" int rsx_fg_auto_pick(void);
-extern "C" int rsx_fg_why(void);
-extern "C" const char* rsx_fg_why_text(int why);
+extern "C" int rsxc_fg_dlss_most(void);
+extern "C" int rsxc_fg_auto_pick(void);
+extern "C" int rsxc_fg_why(void);
+extern "C" const char* rsxc_fg_why_text(int why);
 #endif
 
 namespace ui::catalog::hooks {
@@ -565,7 +565,7 @@ void fg_again() {
 
 int fg_dlss_most() {
 #ifdef _WIN32
-    return rsx_fg_dlss_most();
+    return rsxc_fg_dlss_most();
 #else
     return 0;
 #endif
@@ -578,9 +578,9 @@ FgAuto fg_auto() {
     const std::vector<std::string> pending = settings::restart_pending();
     a.engine = (v == "1" || v == "2") && std::find(pending.begin(), pending.end(), "RSX_FG") == pending.end();
     if (a.engine) {
-        a.pick = rsx_fg_auto_pick();
-        a.whyCode = rsx_fg_why();
-        if (a.whyCode) a.why = rsx_fg_why_text(a.whyCode);
+        a.pick = rsxc_fg_auto_pick();
+        a.whyCode = rsxc_fg_why();
+        if (a.whyCode) a.why = rsxc_fg_why_text(a.whyCode);
     }
 #endif
     a.capMhz = des_frame_target_mhz();
