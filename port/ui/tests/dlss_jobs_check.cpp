@@ -120,7 +120,10 @@ int main(int argc, char** argv) {
     fs::create_directories(data, ec);
     const fs::path script = fs::path(__FILE__).parent_path() / "dlss_jobs_fake_setup.py";
     _putenv_s("DES_SETUP_DATA", data.string().c_str());
-    _putenv_s("DES_SETUP_PYTHON", argv[2]);
+    // (a shell's `command -v python` gives the name without .exe, which CreateProcess does not add)
+    fs::path python = argv[2];
+    if (!fs::exists(python, ec) && fs::exists(fs::path(python).concat(".exe"), ec)) python.concat(".exe");
+    _putenv_s("DES_SETUP_PYTHON", python.string().c_str());
     _putenv_s("DES_SETUP_SCRIPT", script.string().c_str());
     _putenv_s("DES_JOBS_CHECK_TOOLS", argv[1]);
     _putenv_s("DES_JOBS_CHECK_SECONDS", "1.0");
