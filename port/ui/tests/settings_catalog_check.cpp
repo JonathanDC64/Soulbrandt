@@ -138,6 +138,7 @@ std::string dlaa_progress() { return "23 of 63 MB"; }
 void aa_seen(const std::string&) {}
 void aa_changed() {}
 void aa_again() {}
+void aa_row_again() {}
 bool nvidia_gpu() { return true; }
 bool dlaa_dir_given() { return false; }
 void aa_poll() {}
@@ -287,6 +288,41 @@ void check_restart_names() {
 // "When you join" and "On your screen", each with the rows of the Network tab's section of that heading, in its
 // order. The host's rows are the ones whose setting counts in the host's game for everyone (the players, the enemies'
 // health); Co-op notices is each player's own, hosting or joining.
+// Anti-aliasing and Upscaler share RSX_AA: each shows Off for the other's values, and Quality shows only with an
+// Upscaler on.
+void check_aa_rows() {
+    g_where = "Picture > Anti-aliasing, Upscaler, Quality";
+    const catalog::RowDesc* aa = nullptr;
+    const catalog::RowDesc* up = nullptr;
+    const catalog::RowDesc* quality = nullptr;
+    for (const catalog::TabDesc& tab : catalog::tabs())
+        for (const catalog::SectionDesc& s : tab.sections)
+            for (const catalog::RowDesc& r : s.rows) {
+                if (tab.title != "Picture") continue;
+                if (r.label == "Anti-aliasing") aa = &r;
+                if (r.label == "Upscaler") up = &r;
+                if (r.label == "Quality") quality = &r;
+            }
+    const auto* aaKind = aa ? std::get_if<catalog::ChoiceRow>(&aa->kind) : nullptr;
+    const auto* upKind = up ? std::get_if<catalog::ChoiceRow>(&up->kind) : nullptr;
+    check(aaKind && upKind && quality && aa->key == "RSX_AA" && up->key == "RSX_AA" && quality->key == "RSX_UPSCALE",
+          "the three rows, the first two on RSX_AA");
+    if (!aaKind || !upKind || !quality || !aaKind->counts_as || !upKind->counts_as || !quality->when) {
+        check(false, "no counts_as or no when");
+        return;
+    }
+    const char* const aaShows[6] = {"0", "1", "2", "0", "0", "0"};
+    const char* const upShows[6] = {"0", "0", "0", "3", "4", "5"};
+    for (int v = 0; v < 6; v++) {
+        const std::string value = std::to_string(v);
+        check(aaKind->counts_as(value) == aaShows[v], "Anti-aliasing shows " + aaKind->counts_as(value) + " for " + value);
+        check(upKind->counts_as(value) == upShows[v], "Upscaler shows " + upKind->counts_as(value) + " for " + value);
+        settings::set("RSX_AA", value);
+        check(quality->when() == (v >= 3), "Quality's shown state for RSX_AA=" + value);
+    }
+    settings::set("RSX_AA", "0");
+}
+
 void check_coop_tab() {
     g_where = "coop_tabs";
     const std::vector<catalog::TabDesc>& coop = catalog::coop_tabs();
@@ -370,6 +406,7 @@ int main() {
     }
     check_restart_names();
     check_coop_tab();
+    check_aa_rows();
     check_region(0, 1, true);
     check_region(1, 1, true);
     check_region(2, 0, false);

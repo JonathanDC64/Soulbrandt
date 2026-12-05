@@ -172,12 +172,14 @@ bool data_dir_known() {
 }
 
 namespace {
-// The last Anti-aliasing value but FSR 3.1 and DLAA: Cancel, a failed download or job and Decline go back to it.
+// The last RSX_AA value but FSR 3.1 and DLSS: Cancel, a failed download or job and Decline go back to it.
 std::string sAaBefore = "0";
+// The last of Anti-aliasing's own (0 to 2): turning the Upscaler off goes back to it. Kept for this run only.
+std::string sAaLast = "0";
 std::string sAaNotice;        // a toast waiting for the UI to be awake (the UI thread's only)
 bool sAaWatching = false;     // a download this run started is running: its end is acted on once
 bool sAaNoticeWarns = false;  // the toast is a warning
-// DLAA: NVIDIA's licence text is fetched, then shown (the frame hook opens the page once the UI is awake), then the
+// DLSS: NVIDIA's licence text is fetched, then shown (the frame hook opens the page once the UI is awake), then the
 // build job runs. sLicenceSum is the text's SHA-256, what Accept keeps and passes on.
 bool sLicenceShow = false;    // the licence page is to be opened
 bool sLicenceUp = false;      // from the licence's arrival until the page is answered
@@ -193,6 +195,11 @@ bool dlaa_chosen() {
     return settings::in_use("RSX_AA") == "5";
 }
 
+// What the Upscaler row calls an RSX_AA value (Anti-aliasing's own values are its Off).
+std::string upscaler_name(const std::string& value) {
+    return value == "3" ? "TAA" : value == "4" ? "FSR 3.1" : value == "5" ? "DLSS" : "Off";
+}
+
 void aa_tell(const std::string& text, bool warns) {
     sAaNotice = text;
     sAaNoticeWarns = warns;
@@ -206,17 +213,15 @@ void dlaa_fail(std::string why) {
     const std::size_t eol = why.find('\n');
     if (eol != std::string::npos) why.resize(eol);
     if (why.size() > 200) why = why.substr(0, 200) + "...";
-    std::fprintf(stderr, "[ui] DLAA: not ready (%s)\n", why.c_str());
+    std::fprintf(stderr, "[ui] DLSS: not ready (%s)\n", why.c_str());
     if (!dlaa_chosen()) return;
     if (dlss::present()) {
-        if (sPick) aa_tell("DLAA's files could not be brought up to date (" + why + "). The ones here are used.", true);
+        if (sPick) aa_tell("DLSS's files could not be brought up to date (" + why + "). The ones here are used.", true);
         return;
     }
     if (!sPick) return;
     settings::set("RSX_AA", sAaBefore);
-    const std::optional<Shown> now = shown("RSX_AA");
-    aa_tell("DLAA could not be made ready (" + why + "). Anti-aliasing is back to " + (now ? now->value : sAaBefore) +
-                ".",
+    aa_tell("DLSS could not be made ready (" + why + "). The Upscaler is back to " + upscaler_name(sAaBefore) + ".",
             true);
 }
 
@@ -224,7 +229,7 @@ void dlaa_build(const std::string& sum) {
     if (!dlss::build(sum)) dlaa_fail(dlss::why());
 }
 
-// DLAA picked (again: the choice in use pressed again, which only gets what is missing): the licence text comes first,
+// DLSS picked (again: the choice in use pressed again, which only gets what is missing): the licence text comes first,
 // then the job, which does nothing when the files are current. Not for a folder the player named (RSX_DLSS_DIR).
 void dlaa_begin(bool again) {
     if (settings::dlss_dir_given() || dlss::busy() || sLicenceUp) return;
@@ -233,7 +238,7 @@ void dlaa_begin(bool again) {
     if (!dlss::fetch_licence()) dlaa_fail(dlss::why());
 }
 
-// At start with DLAA on and its licence accepted: the same job once, quietly. It skips in a moment when its stamp is
+// At start with DLSS on and its licence accepted: the same job once, quietly. It skips in a moment when its stamp is
 // current, and rebuilds for a new pin, bridge source or recipe. The files stay usable meanwhile.
 void dlaa_check_at_start() {
     const std::string sum = settings::get("dlss_licence");
@@ -241,7 +246,7 @@ void dlaa_check_at_start() {
         dlss::busy())
         return;
     sPick = false;
-    std::fprintf(stderr, "[ui] DLAA: checking that its files are current\n");
+    std::fprintf(stderr, "[ui] DLSS: checking that its files are current\n");
     dlaa_build(sum);
 }
 
@@ -259,7 +264,7 @@ void dlaa_poll() {
         if (sum.empty()) return dlaa_fail("NVIDIA's licence text could not be read");
         if (!dlaa_chosen()) return;  // (the player went on to another choice meanwhile)
         if (settings::get("dlss_licence") == sum) {
-            std::fprintf(stderr, "[ui] DLAA: NVIDIA's licence was accepted before\n");
+            std::fprintf(stderr, "[ui] DLSS: NVIDIA's licence was accepted before\n");
             return dlaa_build(sum);
         }
         sLicenceSum = sum;
@@ -267,13 +272,13 @@ void dlaa_poll() {
         return;
     }
     case dlss::Result::Built:
-        // (the core tries again for its files after any ps3_setenv; the value is the same, so DLAA starts now)
+        // (the core tries again for its files after any ps3_setenv; the value is the same, so DLSS starts now)
         ps3_setenv("RSX_DLSS_DIR", report::narrow(dlss::built_dir().wstring()).c_str());
-        std::fprintf(stderr, "[ui] DLAA: NVIDIA's files and the bridge are %s\n",
+        std::fprintf(stderr, "[ui] DLSS: NVIDIA's files and the bridge are %s\n",
                      dlss::skipped() ? "current" : "in place");
         if (!dlaa_chosen()) return;
-        if (sPick) aa_tell("DLAA is on.", false);
-        else if (!dlss::skipped()) aa_tell("DLAA's files were brought up to date.", false);
+        if (sPick) aa_tell("DLSS is on.", false);
+        else if (!dlss::skipped()) aa_tell("DLSS's files were brought up to date.", false);
         return;
     case dlss::Result::Failed:
         return dlaa_fail(dlss::why());
@@ -284,13 +289,13 @@ void licence_answered(bool accepted) {
     sLicenceUp = false;
     if (accepted) {
         settings::set("dlss_licence", sLicenceSum);
-        std::fprintf(stderr, "[ui] DLAA: NVIDIA's licence accepted\n");
+        std::fprintf(stderr, "[ui] DLSS: NVIDIA's licence accepted\n");
         if (dlaa_chosen()) dlaa_build(sLicenceSum);
     } else {
-        std::fprintf(stderr, "[ui] DLAA: NVIDIA's licence declined\n");
+        std::fprintf(stderr, "[ui] DLSS: NVIDIA's licence declined\n");
         if (dlaa_chosen()) {
             settings::set("RSX_AA", sAaBefore);
-            aa_tell("DLAA was not turned on.", false);
+            aa_tell("DLSS was not turned on.", false);
         }
     }
 }
@@ -336,9 +341,12 @@ std::string dlaa_progress() {
 
 void aa_seen(const std::string& value) {
     if (value != "4" && value != "5") sAaBefore = value;
+    if (value == "0" || value == "1" || value == "2") sAaLast = value;
 }
 
 void aa_changed() {
+    // (the Upscaler row's Off: only an upscaler's value gets here as "0"; Anti-aliasing's last choice comes back)
+    if (settings::in_use("RSX_AA") == "0" && sAaLast != "0") return settings::set("RSX_AA", sAaLast);
     if (!renderer_is_d3d12()) return;
     if (dlaa_chosen()) return dlaa_begin(false);
     if (!fsr_chosen() || ffx::present() || ffx::state() == ffx::State::Running) return;
@@ -363,6 +371,11 @@ void aa_again() {
     aa_changed();
 }
 
+void aa_row_again() {
+    const std::string v = settings::in_use("RSX_AA");
+    if (v == "3" || v == "4" || v == "5") settings::set("RSX_AA", "0");
+}
+
 void aa_poll() {
     dlaa_poll();
     if (!sAaWatching) return;
@@ -381,9 +394,8 @@ void aa_poll() {
         std::fprintf(stderr, "[ui] FSR 3.1: AMD's files could not be downloaded (%s)\n", ffx::why().c_str());
         if (!fsr_chosen()) return;
         settings::set("RSX_AA", sAaBefore);
-        const std::optional<Shown> now = shown("RSX_AA");
-        sAaNotice = "AMD's files could not be downloaded (" + ffx::why() + "). Anti-aliasing is back to " +
-                    (now ? now->value : sAaBefore) + ".";
+        sAaNotice = "AMD's files could not be downloaded (" + ffx::why() + "). The Upscaler is back to " +
+                    upscaler_name(sAaBefore) + ".";
         sAaNoticeWarns = true;
     }
 }
@@ -394,7 +406,7 @@ bool aa_notice_pending() {
 
 void aa_notice_drain() {
     if (sLicenceShow) {
-        std::fprintf(stderr, "[ui] DLAA: the licence page is up\n");
+        std::fprintf(stderr, "[ui] DLSS: the licence page is up\n");
         sLicenceShow = false;
         push_document(std::make_unique<DlssLicenceWindow>(DlssLicenceWindow::Props{
             .text = dlss::licence(),
@@ -404,7 +416,7 @@ void aa_notice_drain() {
         }));
     }
     if (sAaNotice.empty()) return;
-    push_toast({.type = sAaNoticeWarns ? "warning" : "", .title = "Anti-aliasing",
+    push_toast({.type = sAaNoticeWarns ? "warning" : "", .title = "Upscaler",
         .content = "<toast-message-text>" + escape(sAaNotice) + "</toast-message-text>",
         .duration = std::chrono::seconds(8)});
     sAaNotice.clear();

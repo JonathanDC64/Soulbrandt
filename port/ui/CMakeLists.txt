@@ -202,7 +202,7 @@ add_dependencies(settings_check des_version)
 # every platform; CI runs it on both (host.yml). Built on demand:
 #   cmake --build <build> --target settings_catalog_check, then settings_catalog_check
 add_executable(settings_catalog_check EXCLUDE_FROM_ALL tests/settings_catalog_check.cpp src/settings_catalog.cpp
-  src/settings_values.cpp src/settings.cpp src/mods.cpp src/sha256.cpp src/mods_merge.cpp src/stb_impl.cpp
+  src/settings_rows.cpp src/settings_values.cpp src/settings.cpp src/mods.cpp src/sha256.cpp src/mods_merge.cpp src/stb_impl.cpp
   src/program_mods.cpp)
 target_include_directories(settings_catalog_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${DES_VERSION_DIR}
   ${stb_SOURCE_DIR})

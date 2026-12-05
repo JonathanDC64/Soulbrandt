@@ -19,9 +19,11 @@ holds NVIDIA's NGX library, which is under NVIDIA's licence, so it is built here
 
 None of NVIDIA's files is in the repository or in the player's download: dlss.json holds only their sizes and sums.
 """
+import glob
 import hashlib
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import NamedTuple
@@ -155,16 +157,59 @@ def build_commands(cc, ld, bridge, sdk, obj) -> list:
     return steps
 
 
-def _put(src, dest):
-    """Copy src to dest as dest.part, then rename it over dest."""
+def _old_names(dest) -> list:
+    """The files a replaced dest was moved to (`<name>.old`, `<name>.old-2`, ...)."""
+    dest = Path(dest)
+    mine = re.compile(re.escape(dest.name) + r"\.old(-\d+)?")
+    return [p for p in dest.parent.glob(glob.escape(dest.name) + ".old*") if mine.fullmatch(p.name)]
+
+
+def _put(src, dest, note=None, step="dlss"):
+    """Copy src to dest as dest.part, then rename it over dest. A dest that a running game has loaded cannot be
+    replaced on Windows, but it can be renamed: it is moved to `<name>.old` (`.old-2`, ...), and the next job
+    deletes it. note(line) is told when that happened. Raises journal.StepFailed, in plain words."""
+    dest = Path(dest)
     part = dest.with_name(dest.name + ".part")
-    shutil.copyfile(src, part)
-    os.replace(part, dest)
+    for p in _old_names(dest):                                  # (what an earlier job left; one still loaded stays)
+        try:
+            p.unlink()
+        except OSError:
+            pass
+    try:
+        shutil.copyfile(src, part)
+        try:
+            os.replace(part, dest)
+        except PermissionError:
+            if not dest.exists():
+                raise
+            n, aside = 1, dest.with_name(dest.name + ".old")
+            while aside.exists():
+                n += 1
+                aside = dest.with_name(f"{dest.name}.old-{n}")
+            os.rename(dest, aside)
+            try:
+                os.replace(part, dest)
+            except OSError:
+                try:
+                    os.rename(aside, dest)                      # (leave the old file in place)
+                except OSError:
+                    pass
+                raise
+            if note:
+                note(f"{dest.name} is in use (the game is running): the new one is in place and is used from the "
+                     f"next start.")
+    except OSError as e:
+        try:
+            part.unlink()
+        except OSError:
+            pass
+        why = "it is in use. Close the game and try again" if isinstance(e, PermissionError) else e.strerror or e
+        raise journal.StepFailed(step, f"could not put {dest.name} in {dest.parent.name}: {why}.") from e
 
 
-def build(data, pins, sdk, bridge, cc, ld, progress=None):
+def build(data, pins, sdk, bridge, cc, ld, progress=None, note=None):
     """Compile and link the bridge in <data>/setup/dlss_obj, then put it and the model in <data>/dlss. cc, ld: the
-    commands (compile.toolchain). progress(fraction of the build)."""
+    commands (compile.toolchain). progress(fraction of the build), note(line)."""
     data, obj = Path(data), Path(data) / "setup" / "dlss_obj"
     shutil.rmtree(obj, ignore_errors=True)
     obj.mkdir(parents=True)
@@ -186,8 +231,8 @@ def build(data, pins, sdk, bridge, cc, ld, progress=None):
     out = out_dir(data)
     out.mkdir(parents=True, exist_ok=True)
     (out / STAMP).unlink(missing_ok=True)                      # (a run that stops from here on leaves no stamp)
-    _put(dll, out / BRIDGE_DLL)
-    _put(Path(sdk) / pins["model"], out / MODEL_DLL)
+    _put(dll, out / BRIDGE_DLL, note)
+    _put(Path(sdk) / pins["model"], out / MODEL_DLL, note)
     shutil.rmtree(obj, ignore_errors=True)
     return out
 
@@ -205,10 +250,10 @@ def run(data, accept=None, licence_only=False, bridge=None, cc=None, ld=None, sr
         return Result("licence", got[pins["licence"]])
     check_accept(pins, accept)
     if os.name != "nt":
-        raise journal.StepFailed("dlss", "DLAA is for Windows only")
+        raise journal.StepFailed("dlss", "DLSS is for Windows only")
     bridge = Path(bridge) if bridge else Path(src) / BRIDGE
     if not (bridge / "bridge.c").is_file():
-        raise journal.StepFailed("dlss", f"the install has no DLAA bridge source ({bridge})")
+        raise journal.StepFailed("dlss", f"the install has no DLSS bridge source ({bridge})")
     want = wanted(pins, bridge, cc, ld)
     if current(data, pins, want):
         return Result("skip", out_dir(data))
@@ -229,7 +274,7 @@ def run(data, accept=None, licence_only=False, bridge=None, cc=None, ld=None, sr
     tell(SDK_PART)
     cc_cmd, ld_cmd = compile_step.toolchain(data, cc, ld)
     sdk = cache_dir(data, pins)
-    out = build(data, pins, sdk, bridge, cc_cmd, ld_cmd, lambda f: tell(SDK_PART + (1 - SDK_PART) * f))
+    out = build(data, pins, sdk, bridge, cc_cmd, ld_cmd, lambda f: tell(SDK_PART + (1 - SDK_PART) * f), note)
     (out / STAMP).write_text(json.dumps(want, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     tell(1.0)
     return Result("ok", out)
