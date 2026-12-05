@@ -109,16 +109,16 @@ std::vector<Note> set_by_quality() {
     return out;
 }
 
-RowDesc with_notes(RowDesc row, std::function<std::vector<Note>()> notes) {
-    row.notes = std::move(notes);
-    return row;
-}
-
 // The HDR row's note: why the picture stays SDR while it is On (hooks::hdr_why).
 std::vector<Note> hdr_notes() {
     std::vector<Note> out;
     if (std::string why = hooks::hdr_why(); !why.empty()) out.push_back({Note::Kind::Warning, std::move(why)});
     return out;
+}
+
+RowDesc with_notes(RowDesc row, std::function<std::vector<Note>()> notes) {
+    row.notes = std::move(notes);
+    return row;
 }
 
 // ---- Network ----
