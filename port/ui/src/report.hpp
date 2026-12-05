@@ -28,9 +28,13 @@ struct File {
 // reports. The game's saves are not here: they are in saves_pick's gamedata (the PS3 file system's dev_hdd0).
 const std::filesystem::path& data_dir();
 void set_data_dir(const std::filesystem::path& dir);  // (the crash dialog process: the crashed game's)
-// A portable install: portable.txt next to the exe. The player's data (data_dir), setup's folder (setup::data_dir),
-// the saves and the shader cache are then all in the exe's folder, so the whole install moves as one folder.
+// A portable install: portable.txt next to the exe, or a start by RecompLauncher (RECOMPLAUNCHER_DATA). The player's
+// data (data_dir), setup's folder (setup::data_dir), the saves and the shader cache are then all in portable_dir, so
+// the whole install moves as one folder.
 bool portable();
+// That folder: RECOMPLAUNCHER_DATA when it is set, the folder the launcher keeps with the game (it wins over
+// portable.txt); else the exe's folder when portable.txt is there; else empty.
+std::filesystem::path portable_dir();
 // The system's folders the player's files go under: %APPDATA% and %LOCALAPPDATA%; on Linux both $XDG_DATA_HOME, else
 // ~/.local/share; on a Mac both ~/Library/Application Support. DES_USER_FOLDERS=<folder> (tests) puts them in a
 // folder of the test's: <folder>\Roaming and <folder>\Local on Windows, <folder> itself elsewhere.

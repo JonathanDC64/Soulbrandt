@@ -1128,11 +1128,15 @@ bool replace_file(const std::filesystem::path& from, const std::filesystem::path
 }
 #endif
 
-bool portable() {
+std::filesystem::path portable_dir() {
+    if (const char* launcher = std::getenv("RECOMPLAUNCHER_DATA"); launcher && *launcher)
+        return std::filesystem::path(widen(launcher));
     std::error_code ec;
     const auto dir = exe_dir();
-    return !dir.empty() && std::filesystem::exists(dir / L"portable.txt", ec);
+    return !dir.empty() && std::filesystem::exists(dir / L"portable.txt", ec) ? dir : std::filesystem::path{};
 }
+
+bool portable() { return !portable_dir().empty(); }
 
 const std::filesystem::path& data_dir() {
     if (g_data_dir_resolved) return g_data_dir;
@@ -1159,17 +1163,19 @@ setup::UserFolders user_folders() {
 // (each found once, at its first call: the answer is what was on disk then, and later writes do not change it)
 setup::Pick settings_pick() {
     static const setup::Pick pick =
-        setup::settings_folder(user_folders(), portable() ? exe_dir() : std::filesystem::path{});
+        setup::settings_folder(user_folders(), portable_dir());
     return pick;
 }
 
 setup::Pick saves_pick() {
-    static const setup::Pick pick = setup::saves_folder(user_folders(), exe_dir(), portable());
+    static const setup::Pick pick =
+        setup::saves_folder(user_folders(), portable() ? portable_dir() : exe_dir(), portable());
     return pick;
 }
 
 setup::Pick shader_cache_pick() {
-    static const setup::Pick pick = setup::shader_cache_folder(user_folders(), exe_dir(), portable());
+    static const setup::Pick pick =
+        setup::shader_cache_folder(user_folders(), portable() ? portable_dir() : exe_dir(), portable());
     return pick;
 }
 

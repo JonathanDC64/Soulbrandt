@@ -10,16 +10,12 @@
       "id": "main",
       "format": "ini",
       "file": [
-        { "path": "{install}/data/settings.ini", "if": "{install}/portable.txt" },
-        { "path": "{config}/DemonsSoulsRecomp/DemonsSouls/settings.ini", "if": "{config}/DemonsSoulsRecomp/DemonsSouls" },
-        { "path": "{local}/DemonsSoulsRecomp/DemonsSouls/settings.ini", "if": "{local}/DemonsSoulsRecomp/DemonsSouls" },
-        { "path": "{local}/Soulbrandt/settings.ini" }
+        { "path": "{data}/data/settings.ini" }
       ]
     }
   ],
   "saves": [
-    "{install}/gamedata/dev_hdd0/home/00000001/savedata",
-    "{local}/Soulbrandt/gamedata/dev_hdd0/home/00000001/savedata"
+    "{data}/gamedata/dev_hdd0/home/00000001/savedata"
   ],
   "looks": {
     "allowed": false,

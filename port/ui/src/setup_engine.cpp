@@ -120,9 +120,12 @@ Folders& folders() {
         // The usual folder: the earlier versions' shared one when it holds a build or a choice, else the one data
         // folder's setup-data (setup_folder.hpp, docs/164). In %LOCALAPPDATA%, not the roaming folder, since the build
         // is large and belongs to this PC.
-        const auto shared = setup_shared_folder(report::user_folders());
-        // A portable install (issue #364, docs/45 section 4.4): beside the player's data, in data\ beside the program.
-        const auto program = report::portable() ? report::program_dir() : std::filesystem::path{};
+        // A start by RecompLauncher keeps it in the launcher's folder only, not in an earlier build's elsewhere.
+        const auto shared = env("RECOMPLAUNCHER_DATA").empty() ? setup_shared_folder(report::user_folders())
+                                                               : std::filesystem::path{};
+        // A portable install (issue #364, docs/45 section 4.4): beside the player's data, in data\ beside the program
+        // (in RecompLauncher's folder, report::portable_dir).
+        const auto program = report::portable_dir();
         // DES_SETUP_DATA as an absolute path, against the folder the program started in (issue #667: a relative one
         // reached setup as it was, and the lift, which runs its tools in the source tree, looked for the game there)
         std::filesystem::path given = from_utf8(env("DES_SETUP_DATA"));
@@ -243,7 +246,7 @@ bool folders_usable(const std::vector<std::filesystem::path>& folders, bool quie
 
 bool portable_writable(bool quiet) {
     if (!report::portable()) return true;
-    const auto dir = report::program_dir();
+    const auto dir = report::portable_dir();
     if (dir.empty()) return true;
     // A file made and removed beside the program, as the settings, the build and the saves will be.
     const auto probe = dir / ".write-check";
