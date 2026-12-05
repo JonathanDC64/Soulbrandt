@@ -625,10 +625,10 @@ std::vector<TabDesc> make_tabs() {
                     return list;
                 }},
                 .help = "Crisps up edges and fine detail after the Upscaler. The sky and the far distance are left "
-                        "alone, and outlines against the distance get no halo. Default keeps each engine's own: TAA "
-                        "and FSR 3.1 sharpen a little, DLSS and DLAA not at all, so they look soft. A percent here "
-                        "replaces that (0% is none). About 20% is what TAA and FSR 3.1 do by themselves; with DLSS "
-                        "or DLAA start at 50%. 100% is strong, and the top steps bring out grain."}))),
+                        "alone, and edges get no halo. Default keeps each engine's own: TAA and FSR 3.1 sharpen a "
+                        "little, DLSS and DLAA not at all, so they look soft. A percent here replaces that (0% is "
+                        "none). About 50% is what TAA does by itself, and 40% FSR 3.1; with DLSS or DLAA start at "
+                        "50%. 100% is strong, and the top steps bring out grain."}))),
 #ifdef _WIN32
             // Frame generation: Off / FSR 3.1 / DLSS. The engines that cannot run here are not listed; a saved one keeps its
             // name, and the note says why it makes no frames.
