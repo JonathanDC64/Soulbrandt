@@ -588,6 +588,45 @@ class WholeJob(unittest.TestCase):
                 self.job(Fetched())
         self.assertFalse((dlssg.out_dir(self.data) / dlssg.STAMP).exists())
 
+    def in_use(self, times):
+        """os.replace refuses the bridge DLL `times` times (a running game has it loaded), then works."""
+        real, left, bridge = os.replace, [1] * times, dlssg.out_dir(self.data) / dlssg.BRIDGE_DLL
+
+        def replace(src, dest):
+            if left and Path(dest) == bridge:
+                left.pop()
+                raise PermissionError(5, "Access is denied")
+            real(src, dest)
+        return mock.patch.object(dlssg.os, "replace", replace)
+
+    def test_a_bridge_the_game_has_loaded_is_renamed_aside_and_the_job_says_so(self):
+        out, notes = dlssg.out_dir(self.data), []
+        out.mkdir(parents=True)
+        (out / dlssg.BRIDGE_DLL).write_bytes(b"old")
+        with mock.patch.object(dlssg.compile_step, "Compile", FakeCompile), self.in_use(1):
+            r = dlssg.run(self.data, dlssg.licence_sha(self.pins), bridge=self.bridge, cc=str(self.root / "cc.exe"),
+                          ld=str(self.root / "ld.exe"), pins=self.pins, fetch_fn=Fetched(), dll_fn=fake_dlls,
+                          note=notes.append)
+        self.assertEqual(r.state, "ok")
+        self.assertEqual((out / (dlssg.BRIDGE_DLL + ".old")).read_bytes(), b"old")
+        self.assertNotEqual((out / dlssg.BRIDGE_DLL).read_bytes(), b"old")
+        self.assertTrue((out / dlssg.STAMP).is_file())
+        said = [n for n in notes if "in use" in n]
+        self.assertEqual(len(said), 1)
+        self.assertIn(dlssg.BRIDGE_DLL, said[0])
+
+    def test_a_bridge_that_cannot_be_replaced_is_a_dlssg_step_failure_and_leaves_no_stamp(self):
+        out = dlssg.out_dir(self.data)
+        out.mkdir(parents=True)
+        (out / dlssg.BRIDGE_DLL).write_bytes(b"old")
+        with mock.patch.object(dlssg.compile_step, "Compile", FakeCompile), self.in_use(2):
+            with self.assertRaises(journal.StepFailed) as ctx:
+                self.job(Fetched())
+        self.assertEqual(ctx.exception.step, "dlssg")
+        self.assertIn("Close the game", ctx.exception.message)
+        self.assertEqual((out / dlssg.BRIDGE_DLL).read_bytes(), b"old")
+        self.assertFalse((out / dlssg.STAMP).exists())
+
 
 class CommandLine(unittest.TestCase):
     def test_the_subcommand_is_parsed(self):
