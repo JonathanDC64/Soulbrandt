@@ -313,8 +313,8 @@ void dlaa_poll() {
         std::fprintf(stderr, "[ui] DLSS: NVIDIA's files and the bridge are %s\n",
                      dlss::skipped() ? "current" : "in place");
         if (!dlaa_chosen()) return;
-        if (sPick) aa_tell("DLSS is on.", false);
-        else if (!dlss::skipped()) aa_tell("DLSS's files were brought up to date.", false);
+        // (a job that found the files current did nothing the player waited for: no toast)
+        if (!dlss::skipped()) aa_tell(sPick ? "DLSS is on." : "DLSS's files were brought up to date.", false);
         return;
     case dlss::Result::Failed:
         return dlaa_fail(dlss::why());
@@ -436,8 +436,11 @@ void fg_dlss_poll() {
                      dlssg::skipped() ? "current" : "in place");
         fg_release();  // (the files and the licences are in place: the core switches now)
         if (!fg_dlss_chosen()) return;
-        if (sFgPick) fg_tell("DLSS frame generation's files are in place. It is switched on now.", false);
-        else if (!dlssg::skipped()) fg_tell("DLSS frame generation's files were brought up to date.", false);
+        // (a job that found the files current did nothing the player waited for: no toast)
+        if (!dlssg::skipped())
+            fg_tell(sFgPick ? "DLSS frame generation's files are in place. It is switched on now."
+                            : "DLSS frame generation's files were brought up to date.",
+                    false);
         return;
     case dlssg::Result::Failed:
         return fg_dlss_fail(dlssg::why());
