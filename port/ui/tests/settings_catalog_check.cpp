@@ -482,7 +482,22 @@ void check_fg_rows() {
     settings::set("RSX_AA", "4");
     check(!has(notes(fg), "Upscaler") && has(notes(fg), "frame generation file is missing"), "FSR notes: " + notes(fg));
     settings::set("RSX_HDR", "1");
-    check(has(notes(fg), "Off while HDR is on"), "HDR note: " + notes(fg));
+    check(!has(notes(fg), "HDR"), "HDR alone is no note for FSR 3.1 frame generation: " + notes(fg));
+    ps3_setenv("RSX_FG_HDR", "0");  // (pinned from outside: the renderer keeps frames off with HDR)
+    check(has(notes(fg), "RSX_FG_HDR=0 is set: no frames are made while HDR is on"), "HDR knob note: " + notes(fg));
+    ps3_setenv("RSX_FG_HDR", "");
+    check(!has(notes(fg), "HDR"), "the knob unset: no HDR note: " + notes(fg));
+    settings::set("RSX_FG", "2");  // (DLSS: HDR10 on the swap chain; only the display refusing it keeps frames off)
+    settings::set("RSX_AA", "5");
+    g_fgFiles = ui::catalog::hooks::FgFiles::Ready;
+    g_fgAuto = {true, 0, 2, "off (HDR)", 0};
+    check(has(notes(fg), "refused the HDR10 picture"), "DLSS HDR10 refused note: " + notes(fg));
+    g_fgAuto = {true, 0, 0, "", 0};
+    check(!has(notes(fg), "HDR"), "DLSS with HDR and frames made: no HDR note: " + notes(fg));
+    g_fgAuto = {};
+    g_fgFiles = ui::catalog::hooks::FgFiles::Missing;
+    settings::set("RSX_FG", "1");
+    settings::set("RSX_AA", "4");
     settings::set("RSX_HDR", "0");
     g_d3d12 = false;
     check(has(notes(fg), "needs D3D12"), "D3D12 note: " + notes(fg));
