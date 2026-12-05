@@ -147,8 +147,11 @@ std::string fps_text(long long mhz) {
     return out;
 }
 
-// The renderer's FG_WHY_ENGINE (rsxc_fg_auto.h): the engine did not start, or cannot run here.
+// The renderer's FG_WHY_* (rsxc_fg_auto.h): HDR output is on; the engine did not start, or cannot run here; the AA gives
+// the engine no inputs.
+constexpr int kFgWhyHdr = 2;
 constexpr int kFgWhyEngine = 5;
+constexpr int kFgWhyNoAa = 7;
 
 std::vector<Note> fg_notes() {
     std::vector<Note> out;
@@ -185,11 +188,12 @@ std::vector<Note> fg_notes() {
         warn(dlss ? name + " could not start here: no frames are made. An old NVIDIA graphics driver can cause it: "
                     "update it, then start the game again."
                   : name + " could not start here: no frames are made.");
+    // The Upscaler and HDR: the renderer's own rules (hooks::fg_rule), so the note says what the counter and the log say.
     const std::string aa = s::in_use("RSX_AA");
-    if (aa != "4" && aa != "5" && !(!dlss && aa == "3"))
+    if (hooks::fg_rule(dlss, aa, false) == kFgWhyNoAa)
         warn(dlss ? "It needs FSR 3.1 or DLSS as the Upscaler: no frames are made until one is on."
                   : "It needs an Upscaler (TAA, FSR 3.1 or DLSS): no frames are made until one is on.");
-    if (s::in_use("RSX_HDR") == "1") warn("Off while HDR is on: no frames are made.");
+    if (hooks::fg_rule(dlss, aa, s::in_use("RSX_HDR") == "1") == kFgWhyHdr) warn("Off while HDR is on: no frames are made.");
     return out;
 }
 

@@ -156,6 +156,11 @@ bool fg_dir_given() { return false; }
 void fg_seen(const std::string&) {}
 void fg_changed() {}
 void fg_again() {}
+// (the renderer's rules, rsxc_up_rules.h, as ps3recomp's test_rsx_up_rules checks them: HDR first, then the AA)
+int fg_rule(bool dlss, const std::string& aa, bool hdr) {
+    if (hdr) return 2;
+    return aa == "4" || aa == "5" || (!dlss && aa == "3") ? 0 : 7;
+}
 int fg_dlss_most() { return g_fgMost; }
 FgAuto fg_auto() { return g_fgAuto; }
 void aa_poll() {}

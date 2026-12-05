@@ -28,6 +28,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -45,6 +46,7 @@ extern "C" int rsxc_fg_dlss_most(void);
 extern "C" int rsxc_fg_auto_pick(void);
 extern "C" int rsxc_fg_why(void);
 extern "C" const char* rsxc_fg_why_text(int why);
+extern "C" int rsxc_up_rule_fg_why(int maker, int aa, int hdr);
 #endif
 
 namespace ui::catalog::hooks {
@@ -662,6 +664,15 @@ void fg_again() {
     if (!renderer_is_d3d12()) return;
     if (fg_dlss_chosen()) return fg_dlss_begin(true);
     if (fg_fsr_chosen()) fg_fsr_begin();
+}
+
+int fg_rule(bool dlss, const std::string& aa, bool hdr) {
+#ifdef _WIN32
+    return rsxc_up_rule_fg_why(dlss ? 2 : 1, std::atoi(aa.c_str()), hdr ? 1 : 0);
+#else
+    (void)dlss, (void)aa, (void)hdr;
+    return 0;
+#endif
 }
 
 int fg_dlss_most() {
