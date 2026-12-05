@@ -161,12 +161,13 @@
     },
     {
       "id": "nvidia_reflex", "label": "NVIDIA Reflex", "group": "Picture",
-      "help": "With DLSS frame generation: cuts the delay it adds between your button and the picture. On + Boost also keeps the graphics card's clocks up, which uses more power.",
+      "help": "NVIDIA graphics cards: each frame starts as late as it can, so there is less delay between your button and the picture. On + Boost also keeps the card's clocks up, which uses more power. For now Reflex runs with DLSS frame generation (RTX 40 series and newer), which needs it and keeps it on.",
       "choices": [
+        { "label": "Off", "set": { "RSX_FG_REFLEX": "0" } },
         { "label": "On", "set": { "RSX_FG_REFLEX": "1" } },
         { "label": "On + Boost", "set": { "RSX_FG_REFLEX": "2" } }
       ],
-      "defaults": { "RSX_FG_REFLEX": "1" }
+      "defaults": { "RSX_FG_REFLEX": "0" }
     },
     {
       "id": "scaling_filter", "label": "Scaling filter", "group": "Picture",

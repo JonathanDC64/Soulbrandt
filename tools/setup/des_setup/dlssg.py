@@ -427,9 +427,9 @@ def build_commands(cc, ld, bridge, sdk, obj) -> list:
     ]
 
 
-def build(data, pins, sdk, bridge, cc, ld, progress=None):
+def build(data, pins, sdk, bridge, cc, ld, progress=None, note=None):
     """Compile and link the bridge in <data>/setup/dlssg_obj, then put it and NVIDIA's files in <data>/streamline.
-    cc, ld: the commands (compile.toolchain). progress(fraction of the build)."""
+    cc, ld: the commands (compile.toolchain). progress(fraction of the build), note(line)."""
     data, obj, sdk = Path(data), Path(data) / "setup" / "dlssg_obj", Path(sdk)
     shutil.rmtree(obj, ignore_errors=True)
     obj.mkdir(parents=True)
@@ -451,12 +451,12 @@ def build(data, pins, sdk, bridge, cc, ld, progress=None):
     out = out_dir(data)
     out.mkdir(parents=True, exist_ok=True)
     (out / STAMP).unlink(missing_ok=True)                      # (a run that stops from here on leaves no stamp)
-    dlss._put(dll, out / BRIDGE_DLL)
-    dlss._put(sdk / pins["model"]["path"], out / MODEL_DLL)
+    dlss._put(dll, out / BRIDGE_DLL, note, step="dlssg")         # (a running game has these loaded: renamed aside)
+    dlss._put(sdk / pins["model"]["path"], out / MODEL_DLL, note, step="dlssg")
     for f in pins["dlls"]:
-        dlss._put(sdk / f["path"], out / Path(f["path"]).name)
+        dlss._put(sdk / f["path"], out / Path(f["path"]).name, note, step="dlssg")
     for f in pins["licences"]:
-        dlss._put(sdk / "licences" / f["save_as"], out / f["save_as"])
+        dlss._put(sdk / "licences" / f["save_as"], out / f["save_as"], note, step="dlssg")
     shutil.rmtree(obj, ignore_errors=True)
     return out
 
@@ -505,7 +505,8 @@ def run(data, accept=None, licence_only=False, bridge=None, cc=None, ld=None, sr
         fetch.ensure(llvm, data / "downloads", data / "tools", down(base), note=note)
     tell(SDK_PART)
     cc_cmd, ld_cmd = compile_step.toolchain(data, cc, ld)
-    out = build(data, pins, cache_dir(data, pins), bridge, cc_cmd, ld_cmd, lambda f: tell(SDK_PART + (1 - SDK_PART) * f))
+    out = build(data, pins, cache_dir(data, pins), bridge, cc_cmd, ld_cmd, lambda f: tell(SDK_PART + (1 - SDK_PART) * f),
+                note)
     (out / STAMP).write_text(json.dumps(want, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     tell(1.0)
     return Result("ok", out)

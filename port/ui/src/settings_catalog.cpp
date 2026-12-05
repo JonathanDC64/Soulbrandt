@@ -228,6 +228,80 @@ std::vector<Note> fg_amount_notes() {
     }
     return out;
 }
+
+// NVIDIA Reflex is its own row: it shows on a D3D12 renderer with an NVIDIA card, or where a saved choice is not Off. For
+// now Reflex runs with DLSS frame generation (Streamline), which keeps it on: Off acts as On there.
+bool reflex_shown() {
+    return (hooks::renderer_is_d3d12() && hooks::nvidia_gpu()) || s::get("RSX_FG_REFLEX") != "0";
+}
+
+std::vector<Note> reflex_notes() {
+    std::vector<Note> out;
+    if (fg_dlss()) {
+        const std::string v = s::in_use("RSX_FG_REFLEX");
+        if (v.empty() || v == "0")
+            out.push_back({Note::Kind::Info, "DLSS frame generation keeps Reflex on: Off is On here."});
+    } else if (hooks::fg_gpu()) {
+        out.push_back({Note::Kind::Info, "Acts while Frame generation is DLSS; until then the game runs as without it."});
+    }
+    return out;
+}
+
+RowDesc reflex_row() {
+    RowDesc row = choice("NVIDIA Reflex", "RSX_FG_REFLEX", {{"0", "Off"}, {"1", "On"}, {"2", "On + Boost"}},
+        "NVIDIA graphics cards: each frame starts as late as it can, so there is less delay between your button and the "
+        "picture. On + Boost also keeps the card's clocks up, which uses more power. For now Reflex runs with DLSS "
+        "frame generation (RTX 40 series and newer), which needs it and keeps it on.");
+    row.notes = reflex_notes;
+    row.locked = [] { return !hooks::fg_gpu(); };
+    row.lockedValue = "Off: needs DLSS frame generation";
+    return only(reflex_shown, std::move(row));
+}
+
+// ---- About: trademarks (Windows) ----
+
+// NVIDIA's and AMD's marks are shown while that engine is the one in use (the SDKs' licences ask for it): the engines the
+// game uses, then the legend.
+bool nvidia_upscaler() { return s::in_use("RSX_AA") == "5"; }
+bool nvidia_fg() { return s::in_use("RSX_FG") == "2"; }
+bool nvidia_marks() { return nvidia_upscaler() || nvidia_fg(); }
+
+std::string nvidia_mark_line() {
+    const bool up = nvidia_upscaler(), fg = nvidia_fg();
+    if (!up && !fg)  // (not shown then; the legend alone)
+        return "NVIDIA, DLSS and Reflex are trademarks and/or registered trademarks of NVIDIA Corporation in the U.S. and "
+               "other countries.";
+    if (!fg)
+        return "This game uses NVIDIA DLSS. NVIDIA and DLSS are trademarks and/or registered trademarks of NVIDIA "
+               "Corporation in the U.S. and other countries.";
+    return std::string("This game uses ") + (up ? "NVIDIA DLSS, " : "") +
+           "NVIDIA DLSS Frame Generation and NVIDIA Reflex, through NVIDIA Streamline. NVIDIA, DLSS and Reflex are "
+           "trademarks and/or registered trademarks of NVIDIA Corporation in the U.S. and other countries.";
+}
+
+// The row's value: what is in use, in a few words (the sentence with the marks is its help).
+std::string nvidia_mark_short() {
+    const bool up = nvidia_upscaler(), fg = nvidia_fg();
+    return fg ? (up ? "DLSS, DLSS Frame Generation and Reflex" : "DLSS Frame Generation and Reflex") : "DLSS";
+}
+
+bool amd_upscaler() { return s::in_use("RSX_AA") == "4"; }
+bool amd_fg() { return s::in_use("RSX_FG") == "1"; }
+bool amd_marks() { return amd_upscaler() || amd_fg(); }
+
+std::string amd_mark_short() {
+    const bool up = amd_upscaler(), fg = amd_fg();
+    return fg ? (up ? "FSR 3.1 and its frame generation" : "FSR 3.1 frame generation") : "FSR 3.1";
+}
+
+std::string amd_mark_line() {
+    const bool up = amd_upscaler(), fg = amd_fg();
+    if (!up && !fg)  // (not shown then; the legend alone)
+        return "AMD, FidelityFX, FSR and combinations thereof are trademarks of Advanced Micro Devices, Inc.";
+    return std::string("This game uses AMD FidelityFX Super Resolution 3.1 (FSR 3.1)") +
+           (fg ? (up ? " and its frame generation" : " frame generation") : "") +
+           ". AMD, FidelityFX, FSR and combinations thereof are trademarks of Advanced Micro Devices, Inc.";
+}
 #endif
 
 // ---- Network ----
@@ -569,9 +643,9 @@ std::vector<TabDesc> make_tabs() {
                     },
                     .changed = hooks::fg_changed,
                     .again = hooks::fg_again},
-                .help = "Makes extra frames between the game's own, so motion looks smoother. FSR 3.1 works with any "
-                        "Upscaler (TAA, FSR 3.1 or DLSS), DLSS with FSR 3.1 or DLSS. FSR 3.1 (AMD) runs on any graphics card; it downloads one file from AMD (30 MB) the "
-                        "first time. DLSS (NVIDIA RTX 40 series and newer) downloads NVIDIA's files (9 MB) the first time "
+                .help = "Makes extra frames between the game's own, so motion looks smoother. FSR 3.1 needs TAA, FSR 3.1 "
+                        "or DLSS as the Upscaler; DLSS needs FSR 3.1 or DLSS. FSR 3.1 (AMD) runs on any graphics card; "
+                        "it downloads one file from AMD (30 MB) the first time. DLSS (NVIDIA RTX 40 series and newer) downloads NVIDIA's files (9 MB) the first time "
                         "and builds a small part on this PC. Off while HDR is on.",
                 .notes = fg_notes},
             only(fg_on, sub({.label = "Amount", .key = "RSX_FG_MULT",
@@ -592,9 +666,7 @@ std::vector<TabDesc> make_tabs() {
                         "frames shown are held just under its refresh rate. FSR 3.1 makes 2x; DLSS up to what "
                         "the card makes (2x on an RTX 40 series). Frame generation pauses while this menu is open.",
                 .notes = fg_amount_notes})),
-            only(fg_dlss, sub(choice("NVIDIA Reflex", "RSX_FG_REFLEX", {{"1", "On"}, {"2", "On + Boost"}},
-                "Cuts the delay frame generation adds between your button and the picture. On + Boost also keeps the "
-                "graphics card's clocks up, which uses more power."))),
+            reflex_row(),
 #endif
         }},
         {"Textures", {
@@ -1183,6 +1255,12 @@ std::vector<TabDesc> make_tabs() {
                 }),
         }},
         {"Made with", std::move(made)},
+#ifdef _WIN32
+        {"Trademarks", {
+            only(nvidia_marks, {.label = "NVIDIA", .kind = InfoRow{nvidia_mark_short, true}, .help = nvidia_mark_line}),
+            only(amd_marks, {.label = "AMD", .kind = InfoRow{amd_mark_short, true}, .help = amd_mark_line}),
+        }, [] { return nvidia_marks() || amd_marks(); }},
+#endif
     }});
     return tabs;
 }

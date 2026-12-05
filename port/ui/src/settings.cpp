@@ -88,7 +88,7 @@ constexpr Def kDefs[] = {
     {"RSX_UPSCALE", "0", Apply::Live},         // Quality, with the Upscaler on: the % of the window the 3D picture is drawn at (67, 58, 50, 33); 0 = Native; per batch
     {"RSX_FG", "0", Apply::Live},              // Frame generation: 0 = off, 1 = FSR 3.1 (ffx_files.hpp), 2 = DLSS (dlssg_files.hpp); the core makes the swap chain again for it between two frames
     {"RSX_FG_MULT", "0", Apply::Live},         // Frame generation's Amount: 0 = Auto (the highest the frame rate and the display fit), 2, 3, 4 = fixed; per present
-    {"RSX_FG_REFLEX", "1", Apply::Live},       // NVIDIA Reflex with DLSS frame generation: 1 = on, 2 = on + boost; per frame
+    {"RSX_FG_REFLEX", "0", Apply::Live},       // NVIDIA Reflex: 0 off, 1 on, 2 on + boost; per frame. DLSS frame generation keeps it on (0 acts as 1 there)
     {"RSX_SCALE", "100", Apply::Live},         // the D3D12 backend remakes its render targets at the next batch
     {"RSX_OUTFILTER", "0", Apply::Live},       // 0 = bilinear, as before; 1 = area down, bicubic up; next present
     {"RSX_UI_RES", "0", Apply::Live},          // HUD and menus: 0 = at the render resolution, as before; 1 = at the window's size; per batch
