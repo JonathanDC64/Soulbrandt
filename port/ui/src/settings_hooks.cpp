@@ -4,7 +4,8 @@
 #include "app.hpp"
 #include "dlss_files.hpp"
 #include "dlssg_files.hpp"
-#include "dlss_licence_window.hpp"
+#include "files_flow.hpp"
+#include "get_files_window.hpp"
 #include "ffx_files.hpp"
 #include "input.hpp"
 #include "looks.hpp"
@@ -14,7 +15,8 @@
 #include "settings.hpp"
 #include "settings_catalog.hpp"
 #include "settings_values.hpp"
-#include "sha256.hpp"
+#include "nvidia_licence.hpp"
+#include "nvidia_licence_window.hpp"
 #include "souls_model.hpp"
 #include "stick_preview.hpp"
 #include "ui.hpp"
@@ -26,6 +28,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -181,20 +184,20 @@ bool data_dir_known() {
 }
 
 namespace {
-// The last RSX_AA value but FSR 3.1 and DLSS: Cancel, a failed download or job and Decline go back to it.
+using files::Kind;
+
+// The last RSX_AA value but FSR 3.1 and DLSS: Cancel, a failed download or job and Not now go back to it.
 std::string sAaBefore = "0";
 // The last of Anti-aliasing's own (0 to 2): turning the Upscaler off goes back to it. Kept for this run only.
 std::string sAaLast = "0";
 std::string sAaNotice;        // a toast waiting for the UI to be awake (the UI thread's only)
 bool sAaWatching = false;     // a download this run started is running: its end is acted on once
 bool sAaNoticeWarns = false;  // the toast is a warning
-// DLSS: NVIDIA's licence text is fetched, then shown (the frame hook opens the page once the UI is awake), then the
-// build job runs. sLicenceSum is the text's SHA-256, what Accept keeps and passes on.
+// NVIDIA's licences: one screen for DLSS and for DLSS frame generation (nvidia_licence_window.hpp). The frame hook opens it
+// once the UI is awake; the answer goes on with the pick that asked (sLicenceFor). One Accept writes both receipts.
 bool sLicenceShow = false;    // the licence page is to be opened
-bool sLicenceUp = false;      // from the licence's arrival until the page is answered
-std::string sLicenceSum;
-constexpr int kDlaaMb = 63;        // NVIDIA's files, as the help says (dlss.json's sizes)
-constexpr int kDlaaFetched = 900;  // of the job's 1000: the downloads (dlss.py SDK_PART); the build is the rest
+bool sLicenceUp = false;      // from the asking until the page is answered
+Kind sLicenceFor = Kind::Dlss;
 
 bool fsr_chosen() {
     return settings::in_use("RSX_AA") == "4";
@@ -216,47 +219,75 @@ void aa_tell(const std::string& text, bool warns) {
 
 bool sPick = false;  // the job running is for a pick (its end is told in a toast), not the quiet check at start
 
-// The job could not be had. Files already there keep working (a failed update changes nothing; a pick says so, the check
-// at start only logs). With none there, back to the choice before, and why in a toast.
-void dlaa_fail(std::string why) {
+// A job's own words, one line of them, for the log.
+std::string log_line(std::string why) {
     const std::size_t eol = why.find('\n');
     if (eol != std::string::npos) why.resize(eol);
     if (why.size() > 200) why = why.substr(0, 200) + "...";
-    std::fprintf(stderr, "[ui] DLSS: not ready (%s)\n", why.c_str());
+    return why;
+}
+
+void licence_ask(Kind kind) {
+    sLicenceFor = kind;
+    sLicenceShow = sLicenceUp = true;
+}
+
+// The pinned licence tables (nvidia_licence.hpp): null, with the reason logged, when setup's files cannot be read.
+const nvidia::Pins* licence_pins() {
+    std::string why;
+    const nvidia::Pins* pins = nvidia::pins(why);
+    if (!pins) std::fprintf(stderr, "[ui] NVIDIA's licences: not readable (%s)\n", log_line(why).c_str());
+    return pins;
+}
+
+// ---- Upscaler: DLSS ----
+
+// The job could not be had. Files already there keep working (a failed update changes nothing; a pick says so, the check
+// at start only logs). With none there, back to the choice before, and why in a toast and in the window if it is up.
+void dlaa_fail(const std::string& raw) {
+    std::fprintf(stderr, "[ui] DLSS: not ready (%s)\n", log_line(raw).c_str());
+    const std::string plain = files::plain_failure(raw);
+    files::pick(Kind::Dlss).failed(plain);
     if (!dlaa_chosen()) return;
     if (dlss::present()) {
-        if (sPick) aa_tell("DLSS's files could not be brought up to date (" + why + "). The ones here are used.", true);
+        if (sPick) aa_tell("DLSS's files could not be brought up to date. " + plain + " The ones here are used.", true);
         return;
     }
     if (!sPick) return;
     settings::set("RSX_AA", sAaBefore);
-    aa_tell("DLSS could not be made ready (" + why + "). The Upscaler is back to " + upscaler_name(sAaBefore) + ".",
-            true);
+    aa_tell("DLSS could not be made ready. " + plain + " The Upscaler is back to " + upscaler_name(sAaBefore) + ".", true);
 }
 
-void dlaa_build(const std::string& sum) {
-    if (!dlss::build(sum)) dlaa_fail(dlss::why());
+// Starts the job (the licences are accepted). A pick that has files to get shows the window; files already here are brought
+// up to date quietly.
+void dlaa_build() {
+    std::string why;
+    if (!files::start(Kind::Dlss, why)) return dlaa_fail(why);
+    if (sPick && !dlss::present()) files::pick(Kind::Dlss).begin("RSX_AA", sAaBefore);
 }
 
-// DLSS picked (again: the choice in use pressed again, which only gets what is missing): the licence text comes first,
-// then the job, which does nothing when the files are current. Not for a folder the player named (RSX_DLSS_DIR).
+// DLSS picked (again: the choice in use pressed again, which only gets what is missing): NVIDIA's licences first, unless they
+// were accepted, then the job, which does nothing when the files are current. Not for a folder the player named
+// (RSX_DLSS_DIR).
 void dlaa_begin(bool again) {
     if (settings::dlss_dir_given() || dlss::busy() || sLicenceUp) return;
     if (again && dlss::present()) return;
     sPick = true;
-    if (!dlss::fetch_licence()) dlaa_fail(dlss::why());
+    const nvidia::Pins* pins = licence_pins();
+    if (!pins) return dlaa_fail("setup's files could not be read");
+    if (!nvidia::accepted(*pins, false)) return licence_ask(Kind::Dlss);
+    dlaa_build();
 }
 
-// At start with DLSS on and its licence accepted: the same job once, quietly. It skips in a moment when its stamp is
+// At start with DLSS on and its licences accepted: the same job once, quietly. It skips in a moment when its stamp is
 // current, and rebuilds for a new pin, bridge source or recipe. The files stay usable meanwhile.
 void dlaa_check_at_start() {
-    const std::string sum = settings::get("dlss_licence");
-    if (!dlaa_chosen() || sum.empty() || settings::dlss_dir_given() || !renderer_is_d3d12() || !dlss::present() ||
-        dlss::busy())
-        return;
+    if (!dlaa_chosen() || settings::dlss_dir_given() || !renderer_is_d3d12() || !dlss::present() || dlss::busy()) return;
+    const nvidia::Pins* pins = licence_pins();
+    if (!pins || !nvidia::accepted(*pins, false)) return;
     sPick = false;
     std::fprintf(stderr, "[ui] DLSS: checking that its files are current\n");
-    dlaa_build(sum);
+    dlaa_build();
 }
 
 void dlaa_poll() {
@@ -268,19 +299,8 @@ void dlaa_poll() {
     switch (dlss::poll()) {
     case dlss::Result::None:
         return;
-    case dlss::Result::Licence: {
-        const std::string sum = sha256_file(dlss::licence());
-        if (sum.empty()) return dlaa_fail("NVIDIA's licence text could not be read");
-        if (!dlaa_chosen()) return;  // (the player went on to another choice meanwhile)
-        if (settings::get("dlss_licence") == sum) {
-            std::fprintf(stderr, "[ui] DLSS: NVIDIA's licence was accepted before\n");
-            return dlaa_build(sum);
-        }
-        sLicenceSum = sum;
-        sLicenceShow = sLicenceUp = true;
-        return;
-    }
     case dlss::Result::Built:
+        files::pick(Kind::Dlss).done();
         // (the core tries again for its files after any ps3_setenv; the value is the same, so DLSS starts now)
         ps3_setenv("RSX_DLSS_DIR", report::narrow(dlss::built_dir().wstring()).c_str());
         std::fprintf(stderr, "[ui] DLSS: NVIDIA's files and the bridge are %s\n",
@@ -294,35 +314,15 @@ void dlaa_poll() {
     }
 }
 
-void licence_answered(bool accepted) {
-    sLicenceUp = false;
-    if (accepted) {
-        settings::set("dlss_licence", sLicenceSum);
-        std::fprintf(stderr, "[ui] DLSS: NVIDIA's licence accepted\n");
-        if (dlaa_chosen()) dlaa_build(sLicenceSum);
-    } else {
-        std::fprintf(stderr, "[ui] DLSS: NVIDIA's licence declined\n");
-        if (dlaa_chosen()) {
-            settings::set("RSX_AA", sAaBefore);
-            aa_tell("DLSS was not turned on.", false);
-        }
-    }
-}
-
 // ---- Frame generation ----
 // FSR 3.1's file (AMD's third, which every FSR download brings) is fetched by ffx_files; DLSS's files by setup's `dlssg` job,
-// after the licence page. Either way the choice takes effect at once (RSX_FG is live: the core makes the swap chain again
+// after NVIDIA's licences. Either way the choice takes effect at once (RSX_FG is live: the core makes the swap chain again
 // between two frames, and tries again after the setenv that ends a job), so the end of a job is told in a toast.
-std::string sFgBefore = "0";       // the last RSX_FG whose files are in place: Cancel, Decline and a failed job go back to it
+std::string sFgBefore = "0";       // the last RSX_FG whose files are in place: Cancel, Not now and a failed job go back to it
 std::string sFgNotice;             // a toast waiting for the UI to be awake
 bool sFgNoticeWarns = false;
 bool sFgFsrWatching = false;       // a download this run started for frame generation is running: its end is acted on once
-bool sFgLicenceShow = false;       // the licence page is to be opened
-bool sFgLicenceUp = false;         // from the licence's arrival until the page is answered
-std::string sFgLicenceSum;
 bool sFgPick = false;              // the job running is for a pick (its end is told in a toast), not the quiet check at start
-constexpr int kFgMb = 9;           // NVIDIA's files, as the help says (dlssg.json's sizes)
-constexpr int kFgFetched = 900;    // of the job's 1000: the downloads (dlssg.py); the build is the rest
 
 bool fg_fsr_chosen() {
     return settings::in_use("RSX_FG") == "1";
@@ -333,9 +333,9 @@ bool fg_dlss_chosen() {
 }
 
 // DLSS picked: settings::set has put RSX_FG=2 into the environment, and the core switches as soon as it finds the files, which
-// can be those of an earlier licence, before the new licence page is answered. So the live value stays at the last choice
-// (sFgBefore) until the job reports Built (or fails with files in place); declining or a failure sets the last choice again.
-bool sFgHeld = false;              // the live RSX_FG is held at sFgBefore while DLSS's licence and job are open
+// can be those of an earlier licence, before the licences are answered. So the live value stays at the last choice
+// (sFgBefore) until the job reports Built (or fails with files in place); Not now or a failure sets the last choice again.
+bool sFgHeld = false;              // the live RSX_FG is held at sFgBefore while DLSS's licences and job are open
 
 void fg_hold() {
     if (settings::pinned("RSX_FG")) return;
@@ -364,48 +364,52 @@ void fg_revert(const std::string& text, bool warns) {
     fg_tell(text + " Frame generation is back to " + fg_name(sFgBefore) + ".", warns);
 }
 
-void fg_dlss_fail(std::string why) {
-    const std::size_t eol = why.find('\n');
-    if (eol != std::string::npos) why.resize(eol);
-    if (why.size() > 200) why = why.substr(0, 200) + "...";
-    std::fprintf(stderr, "[ui] DLSS frame generation: not ready (%s)\n", why.c_str());
+void fg_dlss_fail(const std::string& raw) {
+    std::fprintf(stderr, "[ui] DLSS frame generation: not ready (%s)\n", log_line(raw).c_str());
+    const std::string plain = files::plain_failure(raw);
+    files::pick(Kind::DlssFg).failed(plain);
     if (!fg_dlss_chosen()) return;
     if (dlssg::present()) {
         fg_release();  // (the files that are here are used: the core switches now)
         if (sFgPick)
-            fg_tell("DLSS frame generation's files could not be brought up to date (" + why + "). The ones here are used.",
+            fg_tell("DLSS frame generation's files could not be brought up to date. " + plain + " The ones here are used.",
                     true);
         return;
     }
     if (!sFgPick) return;
-    fg_revert("DLSS frame generation could not be made ready (" + why + ").", true);
+    fg_revert("DLSS frame generation could not be made ready. " + plain, true);
 }
 
-void fg_dlss_build(const std::string& sum) {
-    if (!dlssg::build(sum)) fg_dlss_fail(dlssg::why());
+void fg_dlss_build() {
+    std::string why;
+    if (!files::start(Kind::DlssFg, why)) return fg_dlss_fail(why);
+    if (sFgPick && !dlssg::present()) files::pick(Kind::DlssFg).begin("RSX_FG", sFgBefore);
 }
 
-// DLSS picked (again: the choice in use pressed again, which only gets what is missing): the licence text comes first, then
-// the job, which does nothing when the files are current. Not for a folder the player named (RSX_SL_DIR).
+// DLSS picked (again: the choice in use pressed again, which only gets what is missing): NVIDIA's licences first, unless they
+// were accepted (with DLSS's: one screen for both), then the job, which does nothing when the files are current. Not for a
+// folder the player named (RSX_SL_DIR).
 void fg_dlss_begin(bool again) {
     if (settings::sl_dir_given()) return;
     if (again && dlssg::present()) return;
     fg_hold();
-    if (dlssg::busy() || sFgLicenceUp) return;
+    if (dlssg::busy() || sLicenceUp) return;
     sFgPick = true;
-    if (!dlssg::fetch_licence()) fg_dlss_fail(dlssg::why());
+    const nvidia::Pins* pins = licence_pins();
+    if (!pins) return fg_dlss_fail("setup's files could not be read");
+    if (!nvidia::accepted(*pins, true)) return licence_ask(Kind::DlssFg);
+    fg_dlss_build();
 }
 
 // At start with DLSS frame generation on and its licences accepted: the same job once, quietly (it skips in a moment when
 // its stamp is current).
 void fg_dlss_check_at_start() {
-    const std::string sum = settings::get("dlssg_licence");
-    if (!fg_dlss_chosen() || sum.empty() || settings::sl_dir_given() || !renderer_is_d3d12() || !dlssg::present() ||
-        dlssg::busy())
-        return;
+    if (!fg_dlss_chosen() || settings::sl_dir_given() || !renderer_is_d3d12() || !dlssg::present() || dlssg::busy()) return;
+    const nvidia::Pins* pins = licence_pins();
+    if (!pins || !nvidia::accepted(*pins, true)) return;
     sFgPick = false;
     std::fprintf(stderr, "[ui] DLSS frame generation: checking that its files are current\n");
-    fg_dlss_build(sum);
+    fg_dlss_build();
 }
 
 void fg_dlss_poll() {
@@ -417,24 +421,13 @@ void fg_dlss_poll() {
     switch (dlssg::poll()) {
     case dlssg::Result::None:
         return;
-    case dlssg::Result::Licence: {
-        const std::string sum = sha256_file(dlssg::licence());
-        if (sum.empty()) return fg_dlss_fail("NVIDIA's licence text could not be read");
-        if (!fg_dlss_chosen()) return fg_release();  // (the player went on to another choice meanwhile)
-        if (settings::get("dlssg_licence") == sum) {
-            std::fprintf(stderr, "[ui] DLSS frame generation: NVIDIA's licences were accepted before\n");
-            return fg_dlss_build(sum);
-        }
-        sFgLicenceSum = sum;
-        sFgLicenceShow = sFgLicenceUp = true;
-        return;
-    }
     case dlssg::Result::Built:
+        files::pick(Kind::DlssFg).done();
         // (the core reads RSX_SL_DIR at start; the folder is the same, but a started game may not have had the value)
         ps3_setenv("RSX_SL_DIR", report::narrow(dlssg::built_dir().wstring()).c_str());
         std::fprintf(stderr, "[ui] DLSS frame generation: NVIDIA's files and the bridge are %s\n",
                      dlssg::skipped() ? "current" : "in place");
-        fg_release();  // (the files and the licence are in place: the core switches now)
+        fg_release();  // (the files and the licences are in place: the core switches now)
         if (!fg_dlss_chosen()) return;
         if (sFgPick) fg_tell("DLSS frame generation's files are in place. It is switched on now.", false);
         else if (!dlssg::skipped()) fg_tell("DLSS frame generation's files were brought up to date.", false);
@@ -444,20 +437,75 @@ void fg_dlss_poll() {
     }
 }
 
-void fg_licence_answered(bool accepted) {
-    sFgLicenceUp = false;
+// The licence screen was answered: Accept writes both receipts and goes on with the pick that asked; Not now puts that
+// pick's setting back.
+void licence_answered(bool accepted) {
+    sLicenceUp = false;
+    const Kind kind = sLicenceFor;
     if (accepted) {
-        settings::set("dlssg_licence", sFgLicenceSum);
-        std::fprintf(stderr, "[ui] DLSS frame generation: NVIDIA's licences accepted\n");
-        if (fg_dlss_chosen()) fg_dlss_build(sFgLicenceSum);
-    } else {
-        std::fprintf(stderr, "[ui] DLSS frame generation: NVIDIA's licences declined\n");
-        sFgHeld = false;
-        if (fg_dlss_chosen()) {
-            settings::set("RSX_FG", sFgBefore);
-            fg_tell("DLSS frame generation was not turned on.", false);
+        std::fprintf(stderr, "[ui] NVIDIA's licences accepted (for %s)\n", files::engine_name(kind));
+        if (const nvidia::Pins* pins = licence_pins()) nvidia::accept(*pins);
+        if (kind == Kind::Dlss) {
+            if (dlaa_chosen()) dlaa_build();
+        } else if (fg_dlss_chosen()) {
+            fg_dlss_build();
         }
+        return;
     }
+    std::fprintf(stderr, "[ui] NVIDIA's licences: not now (for %s)\n", files::engine_name(kind));
+    if (kind == Kind::Dlss) {
+        if (!dlaa_chosen()) return;
+        settings::set("RSX_AA", sAaBefore);
+        aa_tell("DLSS was not turned on.", false);
+    } else {
+        sFgHeld = false;
+        if (!fg_dlss_chosen()) return;
+        settings::set("RSX_FG", sFgBefore);
+        fg_tell("DLSS frame generation was not turned on.", false);
+    }
+}
+
+// ---- FSR 3.1 ----
+
+// AMD's licence: a receipt keyed to the pinned commit, so a pin that moves asks again. Pressing Download is the agreement.
+bool fsr_receipt() {
+    return settings::get("ffx_licence") == ffx::pinned_commit();
+}
+
+// The download's question, with the licence by name and a link: Read the licence opens the page and asks again.
+void fsr_ask(const std::string& title, const std::string& what, const std::string& after, std::function<void()> download,
+             std::function<void()> cancel) {
+    const bool asked = ask(Question{
+        .title = title,
+        .body = what + " They come from AMD's FidelityFX page on GitHub and are checked before use. They are AMD's, under the " +
+                ffx::licence_name() + ": Download means you agree to it, and Read the licence opens it in your browser. " +
+                after,
+        .answers = {{"Download",
+                        [download] {
+                            settings::set("ffx_licence", ffx::pinned_commit());
+                            download();
+                        }},
+                    {"Read the licence",
+                        [=] {
+                            open_url(ffx::licence_url().c_str());
+                            fsr_ask(title, what, after, download, cancel);
+                        }},
+                    {"Cancel", cancel}},
+        .safe = 2,
+    });
+    if (!asked) cancel();  // (another question is up: nothing was agreed)
+}
+
+// Starts AMD's download for a pick of `key` (it held `before`). The window shows it.
+void fsr_download(const char* key, const std::string& before, bool& watching) {
+    std::string why;
+    if (!files::start(Kind::Fsr, why)) {
+        std::fprintf(stderr, "[ui] FSR 3.1: the download could not start (%s)\n", log_line(why).c_str());
+        settings::set(key, before);
+        return;
+    }
+    watching = true;
+    files::pick(Kind::Fsr).begin(key, before);
 }
 
 // FSR 3.1 picked: AMD's third file is asked for when it is missing (with the upscaler's two, when those are missing too).
@@ -465,42 +513,65 @@ void fg_fsr_begin() {
     if (ffx::frame_generation_present()) return;
     if (ffx::state() == ffx::State::Running) {  // (a download is on already: it brings every file)
         sFgFsrWatching = true;
+        files::pick(Kind::Fsr).begin("RSX_FG", sFgBefore);
         return;
     }
+    const auto go = [] { fsr_download("RSX_FG", sFgBefore, sFgFsrWatching); };
+    if (fsr_receipt()) return go();
     const bool all = !ffx::present();
-    const bool asked = ask(Question{
-        .title = "Download AMD's frame generation file?",
-        .body = std::string("FSR 3.1 frame generation needs ") +
-                (all ? "three files from AMD (87 MB; the Upscaler's two come with it)" : "one file from AMD (30 MB)") +
-                ". They come from AMD's FidelityFX page on GitHub and are checked before use. They are AMD's, under "
-                "AMD's licence (Settings > About > Made with). Frame generation switches on when the download is done.",
-        .answers = {{"Download",
-                        [] {
-                            sFgFsrWatching = true;
-                            ffx::start();
-                        }},
-                    {"Cancel", [] { settings::set("RSX_FG", sFgBefore); }}},
-        .safe = 1,
-    });
-    if (!asked) settings::set("RSX_FG", sFgBefore);  // (another question is up: nothing was agreed)
+    fsr_ask("Download AMD's frame generation file?",
+            std::string("FSR 3.1 frame generation needs ") +
+                (all ? "three files from AMD (87 MB; the Upscaler's two come with it)." : "one file from AMD (30 MB)."),
+            "Frame generation switches on when the download is done.", go, [] { settings::set("RSX_FG", sFgBefore); });
 }
 
-void fg_poll() {
-    fg_dlss_poll();
+void fg_fsr_poll() {
     if (!sFgFsrWatching) return;
     const ffx::State state = ffx::state();
     if (state == ffx::State::Running) return;
     sFgFsrWatching = false;
     if (state == ffx::State::Done) {
+        files::pick(Kind::Fsr).done();
         ps3_setenv("RSX_FFX_DIR", report::narrow(ffx::dir().wstring()).c_str());
         std::fprintf(stderr, "[ui] FSR 3.1 frame generation: AMD's files are in place\n");
         if (fg_fsr_chosen()) fg_tell("FSR 3.1 frame generation's file is in place. It is switched on now.", false);
     } else if (state == ffx::State::Failed) {
         std::fprintf(stderr, "[ui] FSR 3.1 frame generation: AMD's files could not be downloaded (%s)\n",
-                     ffx::why().c_str());
-        if (fg_fsr_chosen()) fg_revert("AMD's file could not be downloaded (" + ffx::why() + ").", true);
+                     log_line(ffx::why()).c_str());
+        const std::string plain = files::plain_failure(ffx::why());
+        files::pick(Kind::Fsr).failed(plain);
+        if (fg_fsr_chosen()) fg_revert("AMD's file could not be downloaded. " + plain, true);
     }
 }
+
+void fg_poll() {
+    fg_dlss_poll();
+    fg_fsr_poll();
+}
+
+// The download window's Cancel: the job stops, the settings it changed go back (Pick::cancel), and a toast says so.
+void window_cancelled(Kind kind) {
+    if (!files::pick(kind).cancel()) return;
+    if (kind == Kind::DlssFg) {
+        sFgHeld = false;
+        fg_tell("DLSS frame generation was not turned on.", false);
+        return;
+    }
+    sAaWatching = sFgFsrWatching = false;
+    aa_tell(kind == Kind::Dlss ? "DLSS was not turned on." : "The download was cancelled. FSR 3.1 was not turned on.", false);
+}
+
+void show_window(Kind kind) {
+    files::pick(kind).window_opened();
+    push_document(std::make_unique<GetFilesWindow>(GetFilesWindow::Props{
+        .kind = kind,
+        .hide = [kind] { files::pick(kind).hide(); },
+        .cancel = [kind] { window_cancelled(kind); },
+        .closed = [kind] { files::pick(kind).window_closed(); },
+    }));
+}
+
+constexpr Kind kKinds[] = {Kind::Dlss, Kind::DlssFg, Kind::Fsr};
 }  // namespace
 
 bool renderer_is_d3d12() {
@@ -514,8 +585,7 @@ FsrFiles fsr_files() {
 }
 
 std::string fsr_progress() {
-    const auto mb = [](unsigned long long bytes) { return std::to_string((bytes + 500000) / 1000000); };
-    return mb(ffx::progress()) + " of " + mb(ffx::total()) + " MB";
+    return files::row_progress(Kind::Fsr);
 }
 
 bool nvidia_gpu() {
@@ -528,37 +598,32 @@ bool dlaa_dir_given() {
 
 DlaaFiles dlaa_files() {
     if (dlss::present()) return DlaaFiles::Ready;
-    return dlss::busy() || sLicenceUp ? DlaaFiles::Working : DlaaFiles::Missing;
+    return dlss::busy() || (sLicenceUp && sLicenceFor == Kind::Dlss) ? DlaaFiles::Working : DlaaFiles::Missing;
 }
 
 std::string dlaa_progress() {
-    if (dlss::step() == dlss::Step::Build) {
-        const int p = dlss::permille();
-        if (p >= kDlaaFetched) return "building a small part on this PC";
-        return std::to_string(std::min(kDlaaMb, p * kDlaaMb / kDlaaFetched)) + " of " + std::to_string(kDlaaMb) + " MB";
-    }
-    return dlss::step() == dlss::Step::Licence ? "fetching NVIDIA's licence"
-                                               : "waiting for you to accept NVIDIA's licence";
+    if (!dlss::busy()) return "waiting for you to accept NVIDIA's licences";
+    return files::row_progress(Kind::Dlss);
 }
 
 FgFiles fg_files(bool dlss) {
     if (dlss) {
         if (dlssg::present()) return FgFiles::Ready;
-        return dlssg::busy() || sFgLicenceUp ? FgFiles::Working : FgFiles::Missing;
+        return dlssg::busy() || (sLicenceUp && sLicenceFor == Kind::DlssFg) ? FgFiles::Working : FgFiles::Missing;
     }
     if (ffx::frame_generation_present()) return FgFiles::Ready;
     return ffx::state() == ffx::State::Running ? FgFiles::Working : FgFiles::Missing;
 }
 
 std::string fg_progress(bool dlss) {
-    if (!dlss) return fsr_progress();
-    if (dlssg::step() == dlssg::Step::Build) {
-        const int p = dlssg::permille();
-        if (p >= kFgFetched) return "building a small part on this PC";
-        return std::to_string(std::min(kFgMb, p * kFgMb / kFgFetched)) + " of " + std::to_string(kFgMb) + " MB";
-    }
-    return dlssg::step() == dlssg::Step::Licence ? "fetching NVIDIA's licences"
-                                                 : "waiting for you to accept NVIDIA's licences";
+    if (!dlss) return files::row_progress(Kind::Fsr);
+    if (!dlssg::busy()) return "waiting for you to accept NVIDIA's licences";
+    return files::row_progress(Kind::DlssFg);
+}
+
+std::string fg_failure(bool dlss) {
+    const files::Pick& p = files::pick(dlss ? Kind::DlssFg : Kind::Fsr);
+    return p.failure_shown() ? p.failure() : std::string();
 }
 
 bool fg_gpu() {
@@ -576,7 +641,7 @@ void fg_seen(const std::string& value) {
 }
 
 void fg_changed() {
-    if (!fg_dlss_chosen() && sFgHeld) sFgHeld = false;  // (another choice while DLSS's licence was open: the core takes this one)
+    if (!fg_dlss_chosen() && sFgHeld) sFgHeld = false;  // (another choice while DLSS's licences were open: the core takes this one)
     if (!renderer_is_d3d12()) return;
     if (fg_dlss_chosen()) return fg_dlss_begin(false);
     if (fg_fsr_chosen()) fg_fsr_begin();
@@ -621,21 +686,17 @@ void aa_changed() {
     if (settings::in_use("RSX_AA") == "0" && sAaLast != "0") return settings::set("RSX_AA", sAaLast);
     if (!renderer_is_d3d12()) return;
     if (dlaa_chosen()) return dlaa_begin(false);
-    if (!fsr_chosen() || ffx::present() || ffx::state() == ffx::State::Running) return;
-    const bool asked = ask(Question{
-        .title = "Download AMD's FSR files?",
-        .body = "FSR 3.1 needs three files from AMD (87 MB: two for the Upscaler, one for frame generation). They "
-                "come from AMD's FidelityFX page on GitHub and are checked before use. They are AMD's, under AMD's licence (Settings > About > Made with). TAA runs "
-                "until they are in place.",
-        .answers = {{"Download",
-                        [] {
-                            sAaWatching = true;
-                            ffx::start();
-                        }},
-                    {"Cancel", [] { settings::set("RSX_AA", sAaBefore); }}},
-        .safe = 1,
-    });
-    if (!asked) settings::set("RSX_AA", sAaBefore);  // (another question is up: nothing was agreed)
+    if (!fsr_chosen() || ffx::present()) return;
+    if (ffx::state() == ffx::State::Running) {  // (a download is on already, for frame generation: this one rides on it)
+        sAaWatching = true;
+        files::pick(Kind::Fsr).begin("RSX_AA", sAaBefore);
+        return;
+    }
+    const auto go = [] { fsr_download("RSX_AA", sAaBefore, sAaWatching); };
+    if (fsr_receipt()) return go();
+    fsr_ask("Download AMD's FSR files?",
+            "FSR 3.1 needs three files from AMD (87 MB: two for the Upscaler, one for frame generation).",
+            "TAA runs until they are in place.", go, [] { settings::set("RSX_AA", sAaBefore); });
 }
 
 void aa_again() {
@@ -649,6 +710,7 @@ void aa_row_again() {
 }
 
 void aa_poll() {
+    if (files::setup_page_up()) return;  // (setup's page has the jobs' ends: files_flow.hpp)
     fg_poll();
     dlaa_poll();
     if (!sAaWatching) return;
@@ -656,6 +718,7 @@ void aa_poll() {
     if (state == ffx::State::Running) return;
     sAaWatching = false;
     if (state == ffx::State::Done) {
+        files::pick(Kind::Fsr).done();
         // (the core tries again for its files after any ps3_setenv; the value is the same, so FSR starts now)
         ps3_setenv("RSX_FFX_DIR", report::narrow(ffx::dir().wstring()).c_str());
         std::fprintf(stderr, "[ui] FSR 3.1: AMD's files are in place\n");
@@ -664,49 +727,49 @@ void aa_poll() {
             sAaNoticeWarns = false;
         }
     } else if (state == ffx::State::Failed) {
-        std::fprintf(stderr, "[ui] FSR 3.1: AMD's files could not be downloaded (%s)\n", ffx::why().c_str());
+        std::fprintf(stderr, "[ui] FSR 3.1: AMD's files could not be downloaded (%s)\n", log_line(ffx::why()).c_str());
+        const std::string plain = files::plain_failure(ffx::why());
+        files::pick(Kind::Fsr).failed(plain);
         if (!fsr_chosen()) return;
         settings::set("RSX_AA", sAaBefore);
-        sAaNotice = "AMD's files could not be downloaded (" + ffx::why() + "). The Upscaler is back to " +
+        sAaNotice = "AMD's files could not be downloaded. " + plain + " The Upscaler is back to " +
                     upscaler_name(sAaBefore) + ".";
         sAaNoticeWarns = true;
     }
 }
 
 bool aa_notice_pending() {
-    return !sAaNotice.empty() || sLicenceShow || !sFgNotice.empty() || sFgLicenceShow;
+    if (!sAaNotice.empty() || sLicenceShow || !sFgNotice.empty()) return true;
+    for (const Kind kind : kKinds)
+        if (files::pick(kind).window_wanted()) return true;
+    return false;
 }
 
 void aa_notice_drain() {
-    if (sFgLicenceShow) {
-        std::fprintf(stderr, "[ui] DLSS frame generation: the licence page is up\n");
-        sFgLicenceShow = false;
-        push_document(std::make_unique<DlssLicenceWindow>(DlssLicenceWindow::Props{
-            .text = dlssg::licence(),
-            .rail = "NVIDIA's licences",
-            .title = "NVIDIA's licences for DLSS frame generation",
-            .lead = "To use DLSS frame generation, NVIDIA's files are downloaded to this PC. They come under NVIDIA's "
-                    "licences below (DLSS, Reflex and Streamline); accepting them is between you and NVIDIA.",
-            .accepted = [] { fg_licence_answered(true); },
-            .declined = [] { fg_licence_answered(false); },
-            .closed = [] { sFgLicenceUp = false; },
-        }));
+    if (sLicenceShow) {
+        std::fprintf(stderr, "[ui] NVIDIA's licences: the page is up\n");
+        sLicenceShow = false;
+        const nvidia::Pins* pins = licence_pins();
+        if (!pins) {  // (setup's tables went missing after they were read: nothing can be accepted)
+            sLicenceUp = false;
+            if (sLicenceFor == Kind::Dlss) dlaa_fail("setup's files could not be read");
+            else fg_dlss_fail("setup's files could not be read");
+        } else {
+            push_document(std::make_unique<NvidiaLicenceWindow>(NvidiaLicenceWindow::Props{
+                .licences = pins->licences,
+                .accepted = [] { licence_answered(true); },
+                .declined = [] { licence_answered(false); },
+                .closed = [] { sLicenceUp = false; },
+            }));
+        }
     }
+    for (const Kind kind : kKinds)
+        if (files::pick(kind).window_wanted()) show_window(kind);
     if (!sFgNotice.empty()) {
         push_toast({.type = sFgNoticeWarns ? "warning" : "", .title = "Frame generation",
             .content = "<toast-message-text>" + escape(sFgNotice) + "</toast-message-text>",
             .duration = std::chrono::seconds(8)});
         sFgNotice.clear();
-    }
-    if (sLicenceShow) {
-        std::fprintf(stderr, "[ui] DLSS: the licence page is up\n");
-        sLicenceShow = false;
-        push_document(std::make_unique<DlssLicenceWindow>(DlssLicenceWindow::Props{
-            .text = dlss::licence(),
-            .accepted = [] { licence_answered(true); },
-            .declined = [] { licence_answered(false); },
-            .closed = [] { sLicenceUp = false; },
-        }));
     }
     if (sAaNotice.empty()) return;
     push_toast({.type = sAaNoticeWarns ? "warning" : "", .title = "Upscaler",

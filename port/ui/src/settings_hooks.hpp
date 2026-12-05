@@ -20,8 +20,9 @@ bool renderer_is_d3d12();  // the renderer running, or the Renderer setting befo
 enum class FsrFiles { Ready, Missing, Downloading };
 FsrFiles fsr_files();
 std::string fsr_progress();                // "23 of 58 MB", while they download
-// DLSS (RSX_AA=5) needs NVIDIA's files and a bridge built on this PC (dlss_files.hpp): the licence page, then setup's
-// `dlss` job, started when the player picks it.
+// DLSS (RSX_AA=5) needs NVIDIA's files and a bridge built on this PC (dlss_files.hpp): NVIDIA's licence screen (one for
+// DLSS and its frame generation: nvidia_licence.hpp), then setup's `dlss` job, started when the player picks it. While it
+// runs a window shows the progress with Hide and Cancel (get_files_window.hpp).
 enum class DlaaFiles { Ready, Missing, Working };
 DlaaFiles dlaa_files();
 bool nvidia_gpu();                         // an NVIDIA graphics adapter is in this PC (DLSS is not listed without one)
@@ -36,6 +37,7 @@ void aa_row_again();                       // Anti-aliasing's Off pressed while 
 enum class FgFiles { Ready, Missing, Working };
 FgFiles fg_files(bool dlss);                // FSR 3.1's file (false) or DLSS's files (true)
 std::string fg_progress(bool dlss);         // "23 of 87 MB", then for DLSS "building a small part on this PC"
+std::string fg_failure(bool dlss);          // the plain sentence for why the last try to get its files failed; "" none
 bool fg_gpu();                              // an NVIDIA RTX 40 or newer is in this PC (DLSS frame generation is not listed without)
 bool fg_dir_given();                        // the player named the folder of DLSS frame generation's files (RSX_SL_DIR)
 void fg_seen(const std::string& value);     // RSX_FG is this now: Cancel and Decline go back to the last one whose files are in place

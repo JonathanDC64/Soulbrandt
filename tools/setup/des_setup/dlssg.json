@@ -5,6 +5,7 @@
  "streamline_tag": "v2.14.16",
  "streamline_base": "https://raw.githubusercontent.com/NVIDIA-RTX/Streamline/v2.14.16/",
  "licence_sha256": "c7f0b6b9aa30aa20a5e19ba6d8f08c1a570be7782984a4f282f69e924098a920",
+ "page_base": "https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/",
  "model": {"path": "lib/Windows_x86_64/rel/nvngx_dlssg.dll", "size": 7506544, "sha256": "8d59d49b36410dd6b62fef2503a5871d347415bd85d943fa0848563a95dd50c7"},
  "zip": {"url": "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip", "size": 276016170, "sha256": "32041e51db0cab709a271b72a352281b690c2abbd669a827809401a5dd23956b"},
  "licences": [

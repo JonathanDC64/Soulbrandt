@@ -162,8 +162,9 @@ constexpr Def kDefs[] = {
     {"update_check", "1", Apply::UiOnly},      // updates.hpp: look for a newer release at each start (docs/105)
     {"update_skip", "", Apply::UiOnly},        // the release the player chose to skip ("Skip this version")
     {"privacy_accepted", "", Apply::UiOnly},   // privacy.hpp: the version of the privacy note accepted; "" = none
-    {"dlss_licence", "", Apply::UiOnly},       // dlss_files.hpp: the SHA-256 of NVIDIA's DLSS licence text the player accepted; "" = none
-    {"dlssg_licence", "", Apply::UiOnly},      // dlssg_files.hpp: the SHA-256 of NVIDIA's licence texts for DLSS frame generation the player accepted; "" = none
+    {"dlss_licence", "", Apply::UiOnly},       // nvidia_licence.hpp: the SHA-256 of NVIDIA's DLSS licence text the player accepted; "" = none
+    {"dlssg_licence", "", Apply::UiOnly},      // nvidia_licence.hpp: the SHA-256 of NVIDIA's licence texts for DLSS frame generation the player accepted; "" = none
+    {"ffx_licence", "", Apply::UiOnly},        // ffx_files.hpp: the pinned commit of AMD's FidelityFX SDK whose licence the player agreed to; "" = none
     {"setup_preset", "", Apply::UiOnly},       // the setup screens' preset (setup_options.hpp); "" = not picked yet
     {"rpcs3_dir", "", Apply::UiOnly},          // the RPCS3 setup last imported from (setup_rpcs3.hpp, docs/90 3.2)
     {"menu_hint", "1", Apply::UiOnly},

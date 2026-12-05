@@ -3,9 +3,20 @@
 #include "settings.hpp"
 #include "setup_python.hpp"
 
+#include "dlss_jobs_check_stubs.hpp"
+
 #include <filesystem>
+#include <map>
 
 namespace ui::report {
+
+const std::filesystem::path& data_dir() {
+    static const std::filesystem::path none;
+    return none;
+}
+bool replace_file(const std::filesystem::path&, const std::filesystem::path&) {
+    return false;
+}
 
 setup::UserFolders user_folders() {
     return {};
@@ -29,6 +40,22 @@ std::wstring widen(const std::string& s) {
 }  // namespace ui::report
 
 namespace ui::settings {
+
+// The settings the check reads and writes: a map, nothing on disk.
+std::map<std::string, std::string>& stub_settings() {
+    static std::map<std::string, std::string> values;
+    return values;
+}
+std::string get(std::string_view key) {
+    const auto it = stub_settings().find(std::string(key));
+    return it == stub_settings().end() ? std::string() : it->second;
+}
+void set(std::string_view key, const std::string& value) {
+    stub_settings()[std::string(key)] = value;
+}
+void store(std::string_view key, const std::string& value) {
+    stub_settings()[std::string(key)] = value;
+}
 
 bool harness_run() {
     return false;

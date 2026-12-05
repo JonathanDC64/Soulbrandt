@@ -94,6 +94,8 @@ namespace {
 int g_region = 0;
 bool g_d3d12 = true;
 bool g_fgGpu = true;
+std::string g_fgFailure;                       // the last try's plain failure sentence
+ui::catalog::hooks::FgFiles g_fgFiles = ui::catalog::hooks::FgFiles::Missing;
 int g_fgMost = 2;
 ui::catalog::hooks::FgAuto g_fgAuto;
 }  // namespace
@@ -145,8 +147,9 @@ void aa_again() {}
 void aa_row_again() {}
 bool nvidia_gpu() { return true; }
 bool dlaa_dir_given() { return false; }
-FgFiles fg_files(bool) { return FgFiles::Missing; }
+FgFiles fg_files(bool) { return g_fgFiles; }
 std::string fg_progress(bool) { return "23 of 87 MB"; }
+std::string fg_failure(bool) { return g_fgFailure; }
 bool fg_gpu() { return g_fgGpu; }
 bool fg_dir_given() { return false; }
 void fg_seen(const std::string&) {}
@@ -422,6 +425,31 @@ void check_fg_rows() {
     g_d3d12 = true;
     settings::set("RSX_FG", "0");
     check(notes(fg).empty() && notes(amount).empty(), "no notes with frame generation off");
+
+    // The "why not" notes: the card, the files (and why the last try failed), the engine that did not start.
+    settings::set("RSX_FG", "2");
+    settings::set("RSX_AA", "5");
+    g_fgGpu = false;
+    check(has(notes(fg), "RTX 40 series or newer"), "card note: " + notes(fg));
+    g_fgGpu = true;
+    g_fgFiles = ui::catalog::hooks::FgFiles::Missing;
+    check(has(notes(fg), "NVIDIA's files are missing") && !has(notes(fg), "The last try failed"),
+          "files note without a failure: " + notes(fg));
+    g_fgFailure = "The server could not be reached. Check your internet connection, then try again.";
+    check(has(notes(fg), "The last try failed: The server could not be reached."), "files note with the failure: " + notes(fg));
+    g_fgFailure.clear();
+    g_fgFiles = ui::catalog::hooks::FgFiles::Ready;
+    g_fgAuto = {true, 0, 5, "", 0};
+    check(has(notes(fg), "DLSS frame generation could not start here") && has(notes(fg), "update it"),
+          "DLSS engine-did-not-start note: " + notes(fg));
+    settings::set("RSX_FG", "1");
+    settings::set("RSX_AA", "4");
+    check(has(notes(fg), "could not start here") && !has(notes(fg), "update it"), "FSR engine-did-not-start note: " + notes(fg));
+    g_fgAuto = {true, 0, 1, "", 0};
+    check(!has(notes(fg), "could not start here"), "a different reason: no engine note: " + notes(fg));
+    g_fgAuto = {};
+    g_fgFiles = ui::catalog::hooks::FgFiles::Missing;
+    settings::set("RSX_FG", "0");
 
     settings::set("RSX_FG", "2");
     settings::set("RSX_FG_MULT", "0");

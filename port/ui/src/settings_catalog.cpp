@@ -147,6 +147,9 @@ std::string fps_text(long long mhz) {
     return out;
 }
 
+// The renderer's FG_WHY_ENGINE (rsxc_fg_auto.h): the engine did not start, or cannot run here.
+constexpr int kFgWhyEngine = 5;
+
 std::vector<Note> fg_notes() {
     std::vector<Note> out;
     if (!fg_on()) return out;
@@ -161,7 +164,9 @@ std::vector<Note> fg_notes() {
         warn("DLSS frame generation needs an NVIDIA RTX 40 series or newer: no frames are made here.");
         return out;
     }
+    // Why frames are not made, in the order a player can fix them: the card (above), the files, the engine itself.
     const hooks::FgFiles files = hooks::fg_files(dlss);
+    const std::string failure = hooks::fg_failure(dlss);
     if (files == hooks::FgFiles::Working)
         out.push_back({Note::Kind::Info, std::string("Getting ") + (dlss ? "DLSS" : "FSR 3.1") +
                                              " frame generation ready: " + hooks::fg_progress(dlss)});
@@ -171,8 +176,15 @@ std::vector<Note> fg_notes() {
                           : Note{Note::Kind::Warning, "NVIDIA's files are missing from the folder RSX_SL_DIR names: no frames "
                                                       "are made."});
     else if (files == hooks::FgFiles::Missing)
-        warn(dlss ? "NVIDIA's files are missing: no frames are made. Pick DLSS again to get them."
-                  : "AMD's frame generation file is missing: no frames are made. Pick FSR 3.1 again to download it.");
+        warn((dlss ? "NVIDIA's files are missing: no frames are made. Pick DLSS again to get them."
+                   : "AMD's frame generation file is missing: no frames are made. Pick FSR 3.1 again to download it.") +
+             (failure.empty() ? std::string() : " The last try failed: " + failure));
+    // With the files in place the engine can still fail to start (the renderer says so, once the game runs with it on). An
+    // old NVIDIA driver is one cause of it for DLSS; there is no separate code for that.
+    if (files == hooks::FgFiles::Ready && hooks::fg_auto().whyCode == kFgWhyEngine)
+        warn(dlss ? name + " could not start here: no frames are made. An old NVIDIA graphics driver can cause it: "
+                    "update it, then start the game again."
+                  : name + " could not start here: no frames are made.");
     const std::string aa = s::in_use("RSX_AA");
     if (aa != "4" && !(dlss && aa == "5"))
         warn(dlss ? "It needs FSR 3.1 or DLSS as the Upscaler: no frames are made until one is on."

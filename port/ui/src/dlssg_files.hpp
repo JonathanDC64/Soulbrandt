@@ -2,9 +2,10 @@
 // needs on this PC: the runtime loads des_sl_bridge.dll, NVIDIA's Streamline (sl.interposer.dll and its plugins) and
 // nvngx_dlssg.dll from RSX_SL_DIR. None of them is in the zip. They come from setup's `dlssg` job
 // (tools/setup/des_setup/dlssg.py), which fetches about 9 MB of NVIDIA's files from GitHub (each checked by size and
-// SHA-256) and builds the bridge from our source, but only after the player has accepted NVIDIA's licences: first the
-// job fetches the licence text alone (fetch_licence), the page shows it, and accepting passes the text's SHA-256 back
-// (build). Nothing here runs, reads or writes until one of those is called (present() only looks for the files).
+// SHA-256) and builds the bridge from our source, but only after the player has accepted NVIDIA's licences
+// (nvidia_licence.hpp: one screen for DLSS and for its frame generation): accepting passes the pinned texts' SHA-256 to
+// build(), which the job checks. Nothing here runs, reads or writes until build() is called (present() only looks for
+// the files).
 //
 // One job at a time, on setup's engine (setup_engine.hpp) as a child process; the UI reads it once a frame (poll).
 #pragma once
@@ -27,21 +28,18 @@ bool present();
 // runtime asks Streamline too and falls back with a log line. Windows only (false elsewhere); asked once.
 bool capable_gpu();
 
-enum class Step { Idle, Licence, Build };
+enum class Step { Idle, Build };
 
-// Starts the job that fetches NVIDIA's licence text. False, with why(), when the job cannot start (not Windows, setup's
-// files or Python missing, a job running already).
-bool fetch_licence();
-// Starts the job that fetches the files and builds the bridge, once `licence` (the SHA-256 of the text shown) is
-// accepted. The job refuses a sum that is not the pinned text's. False, with why(), as above.
+// Starts the job that fetches the files and builds the bridge, once `licence` (the pinned texts' SHA-256) is accepted.
+// The job refuses a sum that is not the pinned one. False, with why(), when it cannot start (not Windows, setup's files
+// or Python missing, a job running already). A job that finds setup's engine taken by the other job waits for it.
 bool build(const std::string& licence);
 
 // The job's end, once, as the frame hook reads it (the UI thread).
 enum class Result {
-    None,     // nothing ended
-    Licence,  // fetch_licence is done: licence() is the text's file
+    None,     // nothing ended (or the job was stopped)
     Built,    // build is done: the files are in place
-    Failed,   // either failed: why()
+    Failed,   // it failed: why()
 };
 Result poll();
 
@@ -49,7 +47,6 @@ bool skipped();                       // after Built: the job found everything c
 Step step();                          // what runs now
 bool busy();                          // a job runs
 int permille();                       // the build's progress, 0 to 1000 (the downloads are the first 900)
-std::filesystem::path licence();      // after Result::Licence: NVIDIA's licence text
 std::string why();                    // after Failed: a short reason, or why a start failed
 std::filesystem::path built_dir();    // where the job puts the files (setup's data folder's streamline)
 // Ends a job and waits for it. What it fetched stays, to carry on from.

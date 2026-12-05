@@ -20,6 +20,13 @@ bool present();
 // And frame generation's file too.
 bool frame_generation_present();
 
+// The commit the files are taken from, and AMD's licence for them (its name, and the page it is read at, at that commit),
+// for the question that asks before the download. The player's receipt (settings ffx_licence) is the commit: a pin that
+// moves asks again.
+std::string pinned_commit();
+std::string licence_name();
+std::string licence_url();
+
 enum class State { Idle, Running, Done, Failed };
 
 // Downloads what is missing, on a thread of its own, into dir(). Does nothing while it runs. Fails at once with

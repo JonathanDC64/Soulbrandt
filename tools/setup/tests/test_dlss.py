@@ -50,6 +50,11 @@ class PinTable(unittest.TestCase):
         e = dlss._entry(PINS, dlss.pin(PINS, PINS["licence"]))
         self.assertEqual(e["url"], PINS["base"] + "LICENSE.txt")
 
+    def test_the_licence_has_a_name_and_a_page_at_the_pinned_commit(self):
+        # (the game's licence screen reads these two, and the licence's sum above, to show a link and key its receipt)
+        self.assertTrue(PINS["licence_title"].strip())
+        self.assertEqual(PINS["page_base"], f"https://github.com/NVIDIA/DLSS/blob/{PINS['commit']}/")
+
     def test_nothing_of_nvidias_is_in_the_tree(self):
         here = Path(dlss.__file__).parent
         names = {p.name.lower() for p in here.iterdir()}

@@ -100,6 +100,13 @@ class PinTable(unittest.TestCase):
         e, rel = dlssg.items(PINS, "licence")[2]
         self.assertEqual((e["url"], rel), (PINS["streamline_base"] + "license.txt", "licences/license.txt"))
 
+    def test_every_licence_has_a_name_and_a_page_at_the_pinned_tag(self):
+        # (the game's licence screen shows each by its title with a link, and keys its receipt to licence_sha256)
+        self.assertEqual(PINS["page_base"],
+                         f"https://github.com/NVIDIA-RTX/Streamline/blob/{PINS['streamline_tag']}/")
+        for f in PINS["licences"]:
+            self.assertTrue(f["title"].strip(), f["path"])
+
     def test_nothing_of_nvidias_is_in_the_tree(self):
         here = Path(dlssg.__file__).parent
         names = {p.name.lower() for p in here.iterdir()}

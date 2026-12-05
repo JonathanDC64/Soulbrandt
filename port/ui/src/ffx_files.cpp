@@ -19,9 +19,8 @@ namespace fs = std::filesystem;
 
 // AMD's FidelityFX SDK on GitHub, at the commit these were taken from: its signed binaries for the D3D12 upscaler and for
 // frame generation (the last file; every download takes it too, so the player downloads once).
-constexpr char kBase[] =
-    "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/7539ae8b6568ad29ed78a753404351daf3b5cca7/"
-    "Kits/FidelityFX/signedbin/";
+constexpr char kCommit[] = "7539ae8b6568ad29ed78a753404351daf3b5cca7";
+constexpr char kRepo[] = "GPUOpen-LibrariesAndSDKs/FidelityFX-SDK";
 struct File {
     const char* name;
     unsigned long long size;
@@ -121,7 +120,8 @@ private:
                 }
                 fs::remove(part, ec);
             }
-            const std::string url = std::string(kBase) + f.name;
+            const std::string url = std::string("https://raw.githubusercontent.com/") + kRepo + "/" + kCommit +
+                                    "/Kits/FidelityFX/signedbin/" + f.name;
             const setup::HttpDownload::Result got = mHttp.get(
                 url.c_str(), part, [&] { mBytes = done + size_of(part); }, [this] { return mStopping.load(); });
             if (mStopping || got == setup::HttpDownload::Result::Stopped) {
@@ -155,6 +155,18 @@ Job& job() {
 }
 
 }  // namespace
+
+std::string pinned_commit() {
+    return kCommit;
+}
+
+std::string licence_name() {
+    return "AMD FidelityFX SDK licence";
+}
+
+std::string licence_url() {
+    return std::string("https://github.com/") + kRepo + "/blob/" + kCommit + "/docs/license.md";
+}
 
 fs::path dir() {
     if (const char* given = std::getenv("RSX_FFX_DIR"); given && *given) return from_utf8(given);

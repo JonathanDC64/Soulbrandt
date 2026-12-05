@@ -439,12 +439,15 @@ endif()
 
 # dlss_files.cpp and dlssg_files.cpp on their own (tests/dlss_jobs_check.cpp): the two setup jobs of DLSS and of its
 # frame generation take turns on setup's engine, so the second never fails with "Setup is already running." The jobs
-# are tests/dlss_jobs_fake_setup.py, which takes the engine's own run lock. Windows only (the jobs are); needs Python.
+# are tests/dlss_jobs_fake_setup.py, which takes the engine's own run lock. Also checked there: NVIDIA's licence receipts
+# (nvidia_licence.cpp), the download window's pick (files_flow.cpp) and the plain failure sentences. Windows only (the
+# jobs are); needs Python.
 # Built on demand:
 #   cmake --build <build> --target dlss_jobs_check, then dlss_jobs_check <tools/setup folder> <python>
 if(WIN32)
   add_executable(dlss_jobs_check EXCLUDE_FROM_ALL tests/dlss_jobs_check.cpp tests/dlss_jobs_check_stubs.cpp
-    src/dlss_files.cpp src/dlssg_files.cpp src/setup_engine.cpp src/child_process.cpp src/setup_protocol.cpp
+    src/dlss_files.cpp src/dlssg_files.cpp src/ffx_files.cpp src/files_flow.cpp src/nvidia_licence.cpp
+    src/setup_engine.cpp src/child_process.cpp src/setup_protocol.cpp
     src/setup_folder.cpp src/save_copy.cpp src/sha256.cpp src/setup_http.cpp)
   target_include_directories(dlss_jobs_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${DES_VERSION_DIR})
   target_compile_definitions(dlss_jobs_check PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)

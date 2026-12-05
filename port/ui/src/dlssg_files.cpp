@@ -46,7 +46,6 @@ struct Job {
     Step step = Step::Idle;
     bool waiting = false;                // step is asked for, and the engine is another job's: poll() starts it
     std::vector<std::string> waitingArgs;
-    fs::path licence;
     std::string why;
 };
 
@@ -65,7 +64,7 @@ bool launch(Job& j, Step step, const std::vector<std::string>& args) {
         return false;
     }
     j.step = step;
-    std::fprintf(stderr, "[ui] DLSS frame generation: the %s job started\n", step == Step::Licence ? "licence" : "build");
+    std::fprintf(stderr, "[ui] DLSS frame generation: the build job started\n");
     return true;
 }
 
@@ -74,7 +73,6 @@ bool start(Step step, const std::vector<std::string>& what) {
 #ifdef _WIN32
     if (j.step != Step::Idle) return false;
     j.why.clear();
-    j.licence.clear();
     j.status = {};
     std::vector<std::string> args = {"dlssg", "--data", path_utf8(setup::data_dir())};
     args.insert(args.end(), what.begin(), what.end());
@@ -89,8 +87,7 @@ bool start(Step step, const std::vector<std::string>& what) {
         j.step = step;
         j.waiting = true;
         j.waitingArgs = std::move(args);
-        std::fprintf(stderr, "[ui] DLSS frame generation: the %s job waits for the other setup job\n",
-                     step == Step::Licence ? "licence" : "build");
+        std::fprintf(stderr, "[ui] DLSS frame generation: the build job waits for the other setup job\n");
         return true;
     }
     return launch(j, step, args);
@@ -158,10 +155,6 @@ bool present() {
 #endif
 }
 
-bool fetch_licence() {
-    return start(Step::Licence, {"--licence"});
-}
-
 bool build(const std::string& licence) {
     return start(Step::Build, {"--accept", licence});
 }
@@ -180,20 +173,11 @@ Result poll() {
     j.engine.poll(j.status);
     if (!j.status.finished()) return Result::None;
     setup::slot_release();
-    const Step was = j.step;
     j.step = Step::Idle;
     const setup::Status& s = j.status;
     if (s.result == "stopped") return Result::None;
-    if (s.result == "ok") {
-        if (was == Step::Build) return Result::Built;
-        if (!s.file.empty()) {
-            j.licence = from_utf8(s.file);
-            return Result::Licence;
-        }
-        j.why = "setup gave no licence text";
-    } else {
-        j.why = s.errorText.empty() ? std::string("setup stopped") : s.errorText;
-    }
+    if (s.result == "ok") return Result::Built;
+    j.why = s.errorText.empty() ? std::string("setup stopped") : s.errorText;
     std::fprintf(stderr, "[ui] DLSS frame generation: the job failed (%s)\n", j.why.c_str());
     return Result::Failed;
 }
@@ -209,10 +193,6 @@ bool busy() {
 int permille() {
     const Job& j = job();
     return j.status.progress == "dlssg" ? static_cast<int>(j.status.progressN) : 0;
-}
-
-fs::path licence() {
-    return job().licence;
 }
 
 std::string why() {
