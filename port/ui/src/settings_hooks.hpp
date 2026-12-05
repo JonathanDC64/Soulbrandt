@@ -27,6 +27,8 @@ DlaaFiles dlaa_files();
 bool nvidia_gpu();                         // an NVIDIA graphics adapter is in this PC (DLSS is not listed without one)
 bool dlaa_dir_given();                     // the player named the folder of the files (RSX_DLSS_DIR): none is fetched
 std::string dlaa_progress();               // "23 of 63 MB", then "building a small part on this PC"
+// Why the picture is SDR while the HDR row is On, for its note; empty when it is HDR, or before the game's first frame.
+std::string hdr_why();
 void aa_seen(const std::string& value);    // RSX_AA is this now: Cancel goes back to the last one but FSR 3.1 or DLSS; the Upscaler's Off, to the last of Anti-aliasing's own
 void aa_changed();                         // an Upscaler choice was set: asks about FSR 3.1's download, or starts DLSS's job
 void aa_again();                           // the choice in use pressed again: asks again while its files are missing

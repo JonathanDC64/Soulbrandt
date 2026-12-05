@@ -135,6 +135,7 @@ FsrFiles fsr_files() { return FsrFiles::Missing; }
 std::string fsr_progress() { return "23 of 58 MB"; }
 DlaaFiles dlaa_files() { return DlaaFiles::Missing; }
 std::string dlaa_progress() { return "23 of 63 MB"; }
+std::string hdr_why() { return {}; }
 void aa_seen(const std::string&) {}
 void aa_changed() {}
 void aa_again() {}
