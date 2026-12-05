@@ -350,6 +350,15 @@ void check_upscaler_locks() {
     g_where = "Picture > Upscaler (locked choices)";
     const catalog::RowDesc* up = find_row("Picture", "Upscaler");
     if (!up) return check(false, "no Upscaler row");
+    if (!std::get<catalog::ChoiceRow>(up->kind).live) {
+        // (off Windows the row is a fixed list: FSR 3.1 and DLSS are listed and locked, and never taken)
+        int locked = 0;
+        for (const catalog::Choice& c : std::get<catalog::ChoiceRow>(up->kind).choices) locked += !c.locked.empty();
+        check(locked == 2, "FSR 3.1 and DLSS are not both locked off Windows");
+        check(!ui::rows::pick(*up, 2) && !ui::rows::pick(*up, 3), "a locked choice was picked");
+        check(settings::get("RSX_AA") == "0", "picking a locked choice changed RSX_AA");
+        return;
+    }
     const auto locked_of = [&](const char* value) -> std::string {
         for (const catalog::Choice& c : std::get<catalog::ChoiceRow>(up->kind).live(settings::get("RSX_AA")))
             if (c.value == value) return c.locked;
