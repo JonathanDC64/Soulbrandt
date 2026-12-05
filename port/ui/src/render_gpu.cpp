@@ -126,6 +126,9 @@ const char kPsPassthrough[] = DES_UI_HLSL_COMMON R"(
 float4 main(PS_IN i) : SV_Target { return t0.Sample(s_clamp, i.uv); }
 )";
 
+// scRGB's 1.0 in nits: 80 on Windows, where HDR10 output is made (kPsHdrOutPq).
+constexpr float kScRgbUnitNits = 80.f;
+
 // The finished UI onto an FP16 scRGB back buffer (set_hdr): decoded, scaled to the game's paper white, premultiplied
 // again for the blend. Behind the UI an HDR picture can be several times brighter than its white, so a see-through
 // panel that dims an SDR picture to a tenth lets a bright sky shine through. The panel lets through the square of what
@@ -139,6 +142,27 @@ float4 main(PS_IN i) : SV_Target {
     float3 u = saturate(c.rgb / c.a);
     float3 l = m_srgb > 0.5 ? (u <= 0.04045 ? u / 12.92 : pow((u + 0.055) / 1.055, 2.4)) : pow(u, 2.2);
     return float4(l * m_scale * c.a, 1.0 - (1.0 - c.a) * (1.0 - c.a));
+}
+)";
+
+// The same onto an HDR10 back buffer (R10G10B10A2: PQ, BT.2020), which the renderer makes while DLSS frame generation
+// runs with HDR on (it takes no scRGB; ps3recomp's rsxc_hdr.inc, RSX_HDR_PQ). The UI's light as kPsHdrOut has it (m_unit
+// nits to 1.0, 80 on Windows), then BT.709 to BT.2020 (BT.2087) and the ST 2084 curve: rsxc_hdr_pq.h's maths. The
+// blend mixes PQ codes, which are near to how bright a thing looks, so a see-through panel dims by its own alpha.
+const char kPsHdrOutPq[] = DES_UI_HLSL_COMMON R"(
+cbuffer Hdr : register(b1) { float m_scale; float m_srgb; float m_unit; float m_pad; };
+float4 main(PS_IN i) : SV_Target {
+    float4 c = t0.Sample(s_clamp, i.uv);
+    if (c.a <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
+    float3 u = saturate(c.rgb / c.a);
+    float3 l = m_srgb > 0.5 ? (u <= 0.04045 ? u / 12.92 : pow((u + 0.055) / 1.055, 2.4)) : pow(u, 2.2);
+    float3x3 m = float3x3(0.6274040, 0.3292820, 0.0433136,
+                          0.0690970, 0.9195400, 0.0113612,
+                          0.0163916, 0.0880132, 0.8955950);
+    float3 y = saturate(mul(m, l * m_scale) * (m_unit / 10000.0));
+    float3 p = pow(y, 0.1593017578125);
+    float3 e = pow((0.8359375 + 18.8515625 * p) / (1.0 + 18.6875 * p), 78.84375);
+    return float4(e * c.a, c.a);
 }
 )";
 
@@ -306,16 +330,17 @@ enum Program {
     kColor, kTexture, kGradient, kFog, kFlame, kUpscale,  // (RmlUi's geometry, through its transform)
     kPassthrough, kColorMatrix, kBlendMask, kBlur, kDropShadow, kHdrOut,
     kModel, kModelBlend,  // (the model shaders: their own vertices, and the depth buffer)
+    kHdrOutPq,  // (HDR10's out: last, so the others keep their numbers)
     kProgramCount
 };
 const char* const kProgramPs[kProgramCount] = {kPsColor,       kPsTexture,     kPsGradient,  kPsFog,  kPsFlame,
                                                kPsUpscale,     kPsPassthrough, kPsColorMatrix, kPsBlendMask,
                                                kPsBlur,        kPsDropShadow,  kPsHdrOut,      kPsModel,
-                                               kPsModel};
+                                               kPsModel,       kPsHdrOutPq};
 const char* const kProgramName[kProgramCount] = {"color",       "texture",      "gradient",   "fog",  "flame",
                                                  "upscale",     "passthrough",  "color matrix", "blend mask",
                                                  "blur",        "drop shadow",  "hdr out",    "model",
-                                                 "model blend"};
+                                                 "model blend", "hdr10 out"};
 static_assert(kProgramCount <= 16, "the pipeline key keeps a program in 4 bits");
 const char* const kVsSource[3] = {kVsMain, kVsQuad, kVsModel};
 const char* const kVsName[3] = {"main", "quad", "model"};
@@ -666,6 +691,7 @@ private:
     Target* post(int i);
     bool back_buffer(void* res, unsigned index, Target& out);
     unsigned char hdr_to_byte(const uint8_t* half, bool alpha) const;
+    void hdr10_to_rgba8(uint32_t px, unsigned char out[4]) const;
     gpu_pipeline pipeline(Program p, Blend b, Stencil s, const Target& t);
 
     // The menu's shaders, kept compiled between starts (shader_cache.hpp)
@@ -1760,6 +1786,13 @@ void RendererImpl::end_frame() {
                     gpu_cmd_bind_cb(mCmd, 1, gpu);
                     draw_quad(0, 0, 1, 1);
                 }
+        } else if (out.format == GPU_FORMAT_R10G10B10A2_UNORM) {  // HDR10 (while DLSS frame generation runs): PQ
+            const float hdr[4] = {mHdrScale, mHdrSrgb ? 1.f : 0.f, kScRgbUnitNits, 0.f};
+            if (prepare(kHdrOutPq))
+                if (const auto gpu = constants(hdr, sizeof hdr)) {
+                    gpu_cmd_bind_cb(mCmd, 1, gpu);
+                    draw_quad(0, 0, 1, 1);
+                }
         } else if (prepare(kPassthrough)) {
             draw_quad(0, 0, 1, 1);
         }
@@ -1782,6 +1815,27 @@ unsigned char RendererImpl::hdr_to_byte(const uint8_t* half, bool alpha) const {
         v = mHdrSrgb ? (v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.f / 2.4f) - 0.055f) : std::pow(v, 1.f / 2.2f);
     }
     return static_cast<unsigned char>(std::clamp(v, 0.f, 1.f) * 255.f + 0.5f);
+}
+
+// One pixel of an HDR10 back buffer (R10G10B10A2: PQ, BT.2020) as the 8-bit SDR picture it stands for: the PQ codes to
+// nits, BT.2020 to BT.709, over paper white, encoded the way set_hdr decodes. Alpha as it is.
+void RendererImpl::hdr10_to_rgba8(uint32_t px, unsigned char out[4]) const {
+    static const float to709[9] = {1.6604910f,  -0.5876411f, -0.0728499f, -0.1245505f, 1.1328999f,
+                                   -0.0083494f, -0.0181508f, -0.1005789f, 1.1187297f};
+    float nits[3];
+    for (int i = 0; i < 3; i++) {
+        const double e = double((px >> (10 * i)) & 0x3FFu) / 1023.0;
+        const double q = std::pow(e, 1.0 / 78.84375);
+        const double n = std::max(q - 0.8359375, 0.0) / (18.8515625 - 18.6875 * q);
+        nits[i] = float(10000.0 * std::pow(n, 1.0 / 0.1593017578125));
+    }
+    for (int i = 0; i < 3; i++) {
+        float v = (to709[3 * i] * nits[0] + to709[3 * i + 1] * nits[1] + to709[3 * i + 2] * nits[2]) / kScRgbUnitNits;
+        v = std::clamp(v / std::max(mHdrScale, 1e-3f), 0.f, 1.f);
+        v = mHdrSrgb ? (v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.f / 2.4f) - 0.055f) : std::pow(v, 1.f / 2.2f);
+        out[i] = static_cast<unsigned char>(std::clamp(v, 0.f, 1.f) * 255.f + 0.5f);
+    }
+    out[3] = static_cast<unsigned char>(((px >> 30) & 3u) * 85u);
 }
 
 bool RendererImpl::read_back(void* back_buffer, unsigned index, int width, int height, std::vector<unsigned char>& rgba) {
@@ -1820,6 +1874,14 @@ bool RendererImpl::read_back(void* back_buffer, unsigned index, int width, int h
             const uint8_t* in = static_cast<const uint8_t*>(p) + size_t(pitch) * size_t(y);
             if (half) {
                 for (int x = 0; x < width * 4; x++) out[x] = hdr_to_byte(in + size_t(x) * 2, x % 4 == 3);
+                continue;
+            }
+            if (src.format == GPU_FORMAT_R10G10B10A2_UNORM) {  // HDR10: read back as the SDR picture too
+                for (int x = 0; x < width; x++) {
+                    uint32_t px;
+                    std::memcpy(&px, in + size_t(x) * 4, 4);
+                    hdr10_to_rgba8(px, out + size_t(x) * 4);
+                }
                 continue;
             }
             std::memcpy(out, in, row);
