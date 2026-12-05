@@ -542,9 +542,9 @@ std::vector<TabDesc> make_tabs() {
                     },
                     .changed = hooks::fg_changed,
                     .again = hooks::fg_again},
-                .help = "Makes extra frames between the game's own, so motion looks smoother. FSR 3.1 works with any "
-                        "Upscaler (TAA, FSR 3.1 or DLSS), DLSS with FSR 3.1 or DLSS. FSR 3.1 (AMD) runs on any graphics card; it downloads one file from AMD (30 MB) the "
-                        "first time. DLSS (NVIDIA RTX 40 series and newer) downloads NVIDIA's files (9 MB) the first time "
+                .help = "Makes extra frames between the game's own, so motion looks smoother. FSR 3.1 needs TAA, FSR 3.1 "
+                        "or DLSS as the Upscaler; DLSS needs FSR 3.1 or DLSS. FSR 3.1 (AMD) runs on any graphics card; "
+                        "it downloads one file from AMD (30 MB) the first time. DLSS (NVIDIA RTX 40 series and newer) downloads NVIDIA's files (9 MB) the first time "
                         "and builds a small part on this PC. Off while HDR is on.",
                 .notes = fg_notes},
             only(fg_on, sub({.label = "Amount", .key = "RSX_FG_MULT",
