@@ -232,7 +232,8 @@ std::vector<Note> fg_amount_notes() {
 // NVIDIA Reflex is its own row: it shows on a D3D12 renderer with an NVIDIA card, or where a saved choice is not Off. For
 // now Reflex runs with DLSS frame generation (Streamline), which keeps it on: Off acts as On there.
 bool reflex_shown() {
-    return (hooks::renderer_is_d3d12() && hooks::nvidia_gpu()) || s::get("RSX_FG_REFLEX") != "0";
+    const std::string v = s::in_use("RSX_FG_REFLEX");  // (a value pinned from outside counts too)
+    return (hooks::renderer_is_d3d12() && hooks::nvidia_gpu()) || (!v.empty() && v != "0");
 }
 
 std::vector<Note> reflex_notes() {
