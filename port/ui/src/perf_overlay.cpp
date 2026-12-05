@@ -30,6 +30,9 @@ uint64_t des_frame_at_us(uint64_t n);  // when frame n came (µs, steady clock);
 int des_frame_target_mhz(void);        // the frame rate its pacing aims at (mHz); 0: none (unlocked)
 #ifdef _WIN32
 uint64_t rsxc_fg_shown_count(void);     // the renderer's: the frames DXGI presented since frame generation started; 0 without it
+// The renderer's line for under the rate (made from the game's rate): "Base 170 · DLSS FG x2" while frames are made, else
+// the state ("DLSS FG paused (menu)", "FSR FG off (60 Hz display)"); 0 and empty when frame generation is Off in Settings.
+int rsxc_fg_counter_line(char* out, int n, int base_fps);
 #endif
 }
 
@@ -67,6 +70,17 @@ uint64_t shown_frames() {
     return rsxc_fg_shown_count();
 #else
     return 0;
+#endif
+}
+
+// Frame generation's line, under the rate (see rsxc_fg_counter_line): "" when there is none.
+std::string fg_line(int baseFps) {
+#ifdef _WIN32
+    char text[64];
+    return rsxc_fg_counter_line(text, int(sizeof text), baseFps) != 0 ? text : "";
+#else
+    (void)baseFps;
+    return "";
 #endif
 }
 
@@ -182,7 +196,7 @@ const Wanted& wanted() {
 
 Mode mode() { return wanted().mode; }
 
-// perf-area > perf > (perf-numbers > (perf-rate > (perf-fps, perf-unit), perf-low), frame-graph, perf-scale). Its
+// perf-area > perf > (perf-numbers > (perf-rate > (perf-fps, perf-unit), perf-fg, perf-low), frame-graph, perf-scale). Its
 // sheet shows the graph, the 1% low and the scale only with the class times. perf-area is the game's picture in the
 // window (place_area), so that the counter keeps to the picture's top edge, by the HUD, in a window of another shape
 // than the picture (black bars beside or above it). The first of the overlay's elements, so its notes draw over it.
@@ -197,6 +211,7 @@ void Counter::build(Rml::Element* parent) {
     Rml::Element* rate = append(numbers, "perf-rate");
     mFps = append_text_element(rate, "perf-fps", "0");
     mUnit = append_text_element(rate, "perf-unit", "fps");
+    mFg = append_text_element(numbers, "perf-fg", "");
     mLow = append_text_element(numbers, "perf-low", "1% low 0");
     mGraph = dynamic_cast<FrameGraph*>(append(mBox, "frame-graph"));
     mScale = append_text_element(mBox, "perf-scale", "");
@@ -220,7 +235,8 @@ void Counter::update(Rml::Element* parent, bool hidden) {
         mShownHidden = hidden;
         mBox->SetClass("off", m == Mode::Off || hidden);
         mBox->SetClass("times", m == Mode::Times);
-        mShownFps = mShownLow = mShownTarget = mShownDrawn = -1;
+        mShownFps = mShownLow = mShownTarget = -1;
+        mShownFg = "?";  // (never a line: it is written again)
         mTextAt = {};
         mGraphed = 0;
         mSampled = 0;
@@ -294,7 +310,7 @@ void Counter::update_text(Mode m, uint64_t nowUs) {
     // With frame generation the frames shown are more than the game's: their count over the last second, when it is
     // at least one and a half times the game's frames (frame generation off, or a window not in front, shows no more).
     // The rate is then the frames shown, and the game's frames beside it.
-    int drawn = -1;
+    int base = fps;  // the game's own rate: the number's, or with frame generation the frames drawn under the frames shown
     if (fps > 0 && mSampled > 0) {
         const uint64_t drawnNow = des_frame_count(), shownNow = shown_frames();
         const Count* from = nullptr;
@@ -306,24 +322,22 @@ void Counter::update_text(Mode m, uint64_t nowUs) {
         if (from != nullptr && nowUs - from->us >= kShownMinUs && drawnNow > from->drawn) {
             const uint64_t d = drawnNow - from->drawn, s = shownNow - from->shown;
             if (s * 2 >= d * 3) {
-                drawn = fps;
+                base = fps;
                 fps = int(std::lround(double(s) * 1e6 / double(nowUs - from->us)));
             }
         }
     }
-    if (fps != mShownFps || drawn != mShownDrawn) {
-        const bool unit = drawn != mShownDrawn;
+    if (fps != mShownFps) {
         mShownFps = fps;
-        mShownDrawn = drawn;
         std::snprintf(text, sizeof text, "%d", fps);
         set_text_content(mFps, text);
-        if (unit) {
-            if (drawn >= 0)
-                std::snprintf(text, sizeof text, "fps (%d drawn)", drawn);
-            else
-                std::snprintf(text, sizeof text, "fps");
-            set_text_content(mUnit, text);
-        }
+    }
+    // Frame generation's line under the rate (nothing while it is Off in Settings): the renderer's words.
+    const std::string fg = fg_line(base);
+    if (fg != mShownFg) {
+        mShownFg = fg;
+        set_text_content(mFg, fg);
+        mBox->SetClass("fg", !fg.empty());
     }
     if (m != Mode::Times) return;
 

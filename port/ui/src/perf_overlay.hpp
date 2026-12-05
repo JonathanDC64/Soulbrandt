@@ -9,8 +9,10 @@
 // (des_ui.cpp's frame); with the setting off it costs one check a frame.
 //
 // While frame generation makes frames, the rate is the frames shown: the display's own count of them (the renderer's
-// rsxc_fg_shown_count), at least one and a half times the game's, with the game's own rate after the unit: "330 fps (165
-// drawn)". Without it the text is the game's rate alone. The frame times and the 1% low stay the game's.
+// rsxc_fg_shown_count), at least one and a half times the game's. The number line says nothing of frame generation. A
+// small line under it (the renderer's rsxc_fg_counter_line) does: "Base 170 · DLSS FG x2" (the game's own rate and the
+// amount) while frames are made, else the state ("DLSS FG paused (menu)", "FSR FG off (60 Hz display)", "DLSS FG off
+// (HDR)"); with frame generation Off in Settings there is no line. The frame times and the 1% low stay the game's.
 #pragma once
 
 #include <RmlUi/Core/Types.h>
@@ -53,7 +55,8 @@ private:
     Rml::Element* mArea = nullptr;  // the picture's part of the window, which holds mBox
     Rml::Element* mBox = nullptr;
     Rml::Element* mFps = nullptr;
-    Rml::Element* mUnit = nullptr;  // "fps", and with frame generation the game's own rate after it
+    Rml::Element* mUnit = nullptr;  // "fps"
+    Rml::Element* mFg = nullptr;    // frame generation's line, under the rate
     Rml::Element* mLow = nullptr;
     Rml::Element* mScale = nullptr;  // the line's frame time, beside it
     FrameGraph* mGraph = nullptr;
@@ -75,7 +78,7 @@ private:
     Place mShownPlace = Place::Right;
     bool mShownHidden = false;
     int mShownFps = -1;
-    int mShownDrawn = -1;  // the game's rate shown beside it while frames are generated, else -1
+    std::string mShownFg;  // frame generation's line as shown ("" for none)
     int mShownLow = -1;
     int mShownTarget = -1;  // mHz
     float mTopMs = 0.f;     // the graph's height in ms, while no target sets it
