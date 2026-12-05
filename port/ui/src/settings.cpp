@@ -85,6 +85,9 @@ constexpr Def kDefs[] = {
     {"RSX_CS", "0", Apply::Live},              // Contact shadows: 1 = on; the core reads it per batch
     {"RSX_AA", "0", Apply::Live},              // 0 = none, as on the PS3; 1 = FXAA, 2 = SMAA (the Anti-aliasing row); 3 = TAA, before the HUD; 4 = FSR 3.1 (ffx_files.hpp), 5 = DLSS (dlss_files.hpp) (the Upscaler row); per batch
     {"RSX_UPSCALE", "0", Apply::Live},         // Quality, with the Upscaler on: the % of the window the 3D picture is drawn at (67, 58, 50, 33); 0 = Native; per batch
+    {"RSX_FG", "0", Apply::Live},              // Frame generation: 0 = off, 1 = FSR 3.1 (ffx_files.hpp), 2 = DLSS (dlssg_files.hpp); the core makes the swap chain again for it between two frames
+    {"RSX_FG_MULT", "0", Apply::Live},         // Frame generation's Amount: 0 = Auto (the highest the frame rate and the display fit), 2, 3, 4 = fixed; per present
+    {"RSX_FG_REFLEX", "0", Apply::Live},       // NVIDIA Reflex: 0 off, 1 on, 2 on + boost; per frame. DLSS frame generation keeps it on (0 acts as 1 there)
     {"RSX_SCALE", "100", Apply::Live},         // the D3D12 backend remakes its render targets at the next batch
     {"RSX_OUTFILTER", "0", Apply::Live},       // 0 = bilinear, as before; 1 = area down, bicubic up; next present
     {"RSX_UI_RES", "0", Apply::Live},          // HUD and menus: 0 = at the render resolution, as before; 1 = at the window's size; per batch
@@ -159,7 +162,9 @@ constexpr Def kDefs[] = {
     {"update_check", "1", Apply::UiOnly},      // updates.hpp: look for a newer release at each start (docs/105)
     {"update_skip", "", Apply::UiOnly},        // the release the player chose to skip ("Skip this version")
     {"privacy_accepted", "", Apply::UiOnly},   // privacy.hpp: the version of the privacy note accepted; "" = none
-    {"dlss_licence", "", Apply::UiOnly},       // dlss_files.hpp: the SHA-256 of NVIDIA's DLSS licence text the player accepted; "" = none
+    {"dlss_licence", "", Apply::UiOnly},       // nvidia_licence.hpp: the SHA-256 of NVIDIA's DLSS licence text the player accepted; "" = none
+    {"dlssg_licence", "", Apply::UiOnly},      // nvidia_licence.hpp: the SHA-256 of NVIDIA's licence texts for DLSS frame generation the player accepted; "" = none
+    {"ffx_licence", "", Apply::UiOnly},        // ffx_files.hpp: the pinned commit of AMD's FidelityFX SDK whose licence the player agreed to; "" = none
     {"setup_preset", "", Apply::UiOnly},       // the setup screens' preset (setup_options.hpp); "" = not picked yet
     {"rpcs3_dir", "", Apply::UiOnly},          // the RPCS3 setup last imported from (setup_rpcs3.hpp, docs/90 3.2)
     {"menu_hint", "1", Apply::UiOnly},
@@ -214,6 +219,7 @@ bool sModsApplied = false;   // mods::apply has run (apply_mods_early, or load_a
 bool sModsAdoptedEarly = false;   // apply_mods_early moved settings.ini's DES_MODS to the order file (cleared later)
 
 bool sDlssDirGiven = false;  // RSX_DLSS_DIR was in the environment at start (apply_dlss_dir)
+bool sSlDirGiven = false;    // RSX_SL_DIR was in the environment at start (apply_sl_dir)
 
 bool env_set(const char* name) {
     const char* v = std::getenv(name);
@@ -510,6 +516,10 @@ std::span<const Def> defs() {
 
 bool dlss_dir_given() {
     return sDlssDirGiven;
+}
+
+bool sl_dir_given() {
+    return sSlDirGiven;
 }
 
 bool harness_run() {
@@ -905,6 +915,19 @@ void apply_dlss_dir() {
     if (dir.empty()) return;
     ps3_setenv("RSX_DLSS_DIR", report::narrow((dir / L"dlss").wstring()).c_str());
 }
+
+// DLSS frame generation (RSX_FG=2) loads des_sl_bridge.dll, NVIDIA's Streamline and nvngx_dlssg.dll from RSX_SL_DIR
+// (dlssg_files.hpp): the folder setup's `dlssg` job fills, in setup's data folder. Only the folder is told here. An
+// RSX_SL_DIR from the environment wins.
+void apply_sl_dir() {
+    if (env_set("RSX_SL_DIR")) {
+        sSlDirGiven = true;
+        return;
+    }
+    const auto& dir = setup::data_dir();
+    if (dir.empty()) return;
+    ps3_setenv("RSX_SL_DIR", report::narrow((dir / L"streamline").wstring()).c_str());
+}
 #endif
 
 #if DES_RSX_VULKAN
@@ -1071,6 +1094,7 @@ void load_and_apply_env() {
 #ifdef _WIN32
     apply_ffx_dir();
     apply_dlss_dir();
+    apply_sl_dir();
 #endif
     write_in_use();
     for (const Def& d : kDefs)

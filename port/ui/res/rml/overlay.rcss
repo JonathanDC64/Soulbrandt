@@ -258,7 +258,9 @@ perf-area {
 }
 
 /* The frame rate counter (perf_overlay.hpp): a small dark box in the picture's top right corner, above the HUD's area
-   name. With frame times (perf.times) the 1% low goes under the rate, and the graph of the last 120 frames and the
+   name. With frame generation chosen (perf.fg) its line goes under the rate (the renderer's: the game's own rate and
+   the amount while frames are made, else its state). With frame times (perf.times) the 1% low goes under that, and the
+   graph of the last 120 frames and the
    frame time at its line beside them. The graph draws its line in its colour, its columns in the same, fainter, and
    the part of a late frame's column above the line in its image-color. */
 perf {
@@ -316,6 +318,7 @@ perf-unit {
     color: rgba(var(--color-text-rgb), 70%);
 }
 
+perf-fg,
 perf-low,
 perf-scale {
     display: none;
@@ -335,6 +338,7 @@ frame-graph {
     image-color: var(--color-warning);
 }
 
+perf.fg perf-fg,
 perf.times perf-low,
 perf.times perf-scale,
 perf.times frame-graph {

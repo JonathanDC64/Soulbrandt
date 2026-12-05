@@ -129,6 +129,7 @@ using RowKind = std::variant<ChoiceRow, ToggleRow, NumberRow, TextRow, InfoRow, 
 enum RowFlag : unsigned {
     kHideKey = 1u << 0,  // the help ends without "(KEY)": a setting of the UI's own, not a run option
     kPreview = 1u << 1,  // changes the picture at once: Preview sets the menu aside so it shows on the game
+    kSub = 1u << 2,      // sits under the row above it and depends on it: drawn with a "↳" before its label (the label stays plain)
 };
 
 struct RowDesc {
