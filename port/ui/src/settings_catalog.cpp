@@ -156,6 +156,8 @@ std::string fps_text(long long mhz) {
 
 // The renderer's FG_WHY_ENGINE (rsxc_fg_auto.h): the engine did not start, or cannot run here.
 constexpr int kFgWhyEngine = 5;
+// FG_WHY_HDR: the HDR output the engine does not take (DLSS with the display refusing HDR10), or RSX_FG_HDR=0.
+constexpr int kFgWhyHdr = 2;
 
 std::vector<Note> fg_notes() {
     std::vector<Note> out;
@@ -196,7 +198,14 @@ std::vector<Note> fg_notes() {
     if (aa != "4" && aa != "5" && !(!dlss && aa == "3"))
         warn(dlss ? "It needs FSR 3.1 or DLSS as the Upscaler: no frames are made until one is on."
                   : "It needs an Upscaler (TAA, FSR 3.1 or DLSS): no frames are made until one is on.");
-    if (s::in_use("RSX_HDR") == "1") warn("Off while HDR is on: no frames are made.");
+    // HDR works with both engines (FSR 3.1 is told the back buffer's encoding; DLSS runs on an HDR10 swap chain). It stops
+    // frames only where it cannot run: the knob RSX_FG_HDR=0, or the display refusing the HDR10 picture DLSS needs.
+    if (s::in_use("RSX_HDR") == "1") {
+        if (const char* knob = std::getenv("RSX_FG_HDR"); knob && std::string_view(knob) == "0")  // (a runtime knob, no row)
+            warn("RSX_FG_HDR=0 is set: no frames are made while HDR is on.");
+        else if (dlss && files == hooks::FgFiles::Ready && hooks::fg_auto().whyCode == kFgWhyHdr)
+            warn("This display refused the HDR10 picture DLSS frame generation needs: no frames are made while HDR is on.");
+    }
     return out;
 }
 
@@ -654,7 +663,7 @@ std::vector<TabDesc> make_tabs() {
                 .help = "Makes extra frames between the game's own, so motion looks smoother. FSR 3.1 needs TAA, FSR 3.1 "
                         "or DLSS as the Upscaler; DLSS needs FSR 3.1 or DLSS. FSR 3.1 (AMD) runs on any graphics card; "
                         "it downloads one file from AMD (30 MB) the first time. DLSS (NVIDIA RTX 40 series and newer) downloads NVIDIA's files (9 MB) the first time "
-                        "and builds a small part on this PC. Off while HDR is on.",
+                        "and builds a small part on this PC. Works with HDR.",
                 .notes = fg_notes},
             only(fg_on, sub({.label = "Amount", .key = "RSX_FG_MULT",
                 .kind = ChoiceRow{.live = [](const std::string& current) {
