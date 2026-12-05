@@ -427,10 +427,9 @@ std::vector<TabDesc> make_tabs() {
                 "Original is the game's shadow edge. Soft blurs the edge a little, the same width in the world at "
                 "every Shadow resolution, so it stays smooth without stair steps.")),
             preview(choice("Light shadows", "RSX_LIGHT_SHADOWS",
-                {{"0", "Off", true}, {"1", "Player's light"}, {"2", "Nearby lights"}},
-                "The light around you, and nearby torches and lanterns, cast shadows of characters. Player's "
-                "light: only yours. Nearby lights: up to four lights (one on integrated graphics). Costs a "
-                "little GPU time.")),
+                {{"0", "Off", true}, {"2", "On"}},
+                "The light around you, and nearby torches and lanterns, cast shadows of characters: up to four "
+                "lights (one on integrated graphics). Costs a little GPU time.")),
         }},
         {"Effects", {
             preview(choice("Depth of field", "DES_DOF", {{"0", "Off"}, {"1", "On", true}, {"2", "Sharp hair"}},
