@@ -3901,6 +3901,11 @@ static void run_defaults()
          * names the camera blur for the core, which then draws its own blur
          * along each pixel's motion in its place (docs/194 item 9). */
         {"RSX_MBLUR_FP", "B40D01"},
+        /* Sharpness (RSX_SHARPEN, Picture > Upscaler): the core's sharpening
+         * pass draws from table slots that exist only if the pool is made
+         * with them, and the pool is made at the start. So they are asked
+         * for always, and Sharpness can then change while playing. */
+        {"RSX_SHARPEN_SLOTS", "1"},
         /* Havok's threads at normal priority. ps3recomp raises a title's
          * threads below guest priority 1000 (PPU_RAISE_BELOW), meant for
          * audio and I/O pollers that sleep between blocks. Here those are
