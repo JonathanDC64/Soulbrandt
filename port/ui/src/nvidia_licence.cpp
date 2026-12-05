@@ -22,11 +22,12 @@ struct Json {
     enum class Type { Null, Text, Array, Object } type = Type::Null;
     std::string text;
     std::vector<Json> items;
-    std::vector<std::pair<std::string, Json>> members;
+    std::vector<std::string> names;  // an object's keys, and its values in `values` (a vector of Json: complete by use)
+    std::vector<Json> values;
 
     const Json* get(const std::string& key) const {
-        for (const auto& m : members)
-            if (m.first == key) return &m.second;
+        for (size_t i = 0; i < names.size(); ++i)
+            if (names[i] == key) return &values[i];
         return nullptr;
     }
     std::string str(const std::string& key) const {
@@ -84,7 +85,8 @@ private:
             if (mAt >= mS.size() || mS[mAt++] != ':') return false;
             Json v;
             if (!value(v, depth + 1)) return false;
-            out.members.emplace_back(std::move(key), std::move(v));
+            out.names.push_back(std::move(key));
+            out.values.push_back(std::move(v));
             space();
             if (mAt >= mS.size()) return false;
             if (mS[mAt] == ',') {
