@@ -5,6 +5,7 @@
 #include "nvidia_licence.hpp"
 #include "nvidia_licence_window.hpp"
 #include "report.hpp"
+#include "settings.hpp"
 #include "settings_hooks.hpp"
 #include "ui.hpp"
 
@@ -222,6 +223,7 @@ void SetupVendorWindow::licence_answered(bool accepted) {
 void SetupVendorWindow::start_downloads() {
     for (Item& i : mItems) {
         if (!i.ticked || i.here) continue;
+        if (i.kind == Kind::Fsr) settings::store("ffx_licence", ffx::pinned_commit());  // (ticking it was the agreement)
         std::string why;
         if (files::start(i.kind, why)) {
             i.state = State::Running;
