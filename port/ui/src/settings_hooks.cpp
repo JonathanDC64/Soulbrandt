@@ -5,6 +5,7 @@
 #include "dlss_files.hpp"
 #include "dlss_licence_window.hpp"
 #include "ffx_files.hpp"
+#include "host.hpp"
 #include "input.hpp"
 #include "looks.hpp"
 #include "modal.hpp"
@@ -13,6 +14,7 @@
 #include "settings.hpp"
 #include "settings_catalog.hpp"
 #include "settings_values.hpp"
+#include "setup_pc.hpp"
 #include "sha256.hpp"
 #include "souls_model.hpp"
 #include "stick_preview.hpp"
@@ -300,6 +302,40 @@ void licence_answered(bool accepted) {
     }
 }
 }  // namespace
+
+// Asked as the row is drawn. Says nothing for a second after the picture went SDR or the row went On (the swap chain
+// changes between frames), and asks Windows about the display at most once a second (DXGI's outputs).
+std::string hdr_why() {
+    using Clock = std::chrono::steady_clock;
+    static bool sdr = false;
+    static Clock::time_point since, asked;
+    static std::string said;
+    if (settings::in_use("RSX_HDR") != "1" || host::hdr_output() != 0) {
+        sdr = false;
+        return {};
+    }
+    const Clock::time_point now = Clock::now();
+    if (!sdr) {
+        sdr = true;
+        since = now;
+        said.clear();
+    }
+    if (now - since < std::chrono::seconds(1)) return {};
+    if (said.empty() || now - asked >= std::chrono::seconds(1)) {
+        asked = now;
+#ifdef _WIN32
+        said = setup::display().hdr
+                   ? "The picture stays SDR: Windows has HDR on for this display, but the game's HDR output could "
+                     "not start. The game's log says why."
+                   : "The picture stays SDR: HDR is off for this display in Windows. Turn on Use HDR in Windows' "
+                     "Settings > System > Display.";
+#else
+        said = "The picture stays SDR: the desktop offers this window no HDR output. Turn on HDR for the display in "
+               "your desktop's settings, then restart the game.";
+#endif
+    }
+    return said;
+}
 
 bool renderer_is_d3d12() {
     if (const char* r = report::renderer_name(nullptr)) return std::string_view(r) == "d3d12";

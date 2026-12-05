@@ -22,6 +22,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -490,6 +491,11 @@ void set_ui_scale(float scale) { s.ui_scale = std::clamp(scale, 0.0f, 4.0f); }
 void set_hdr(float scale, bool srgb) {
     if (s.renderer) s.renderer->set_hdr(scale, srgb);
 }
+namespace {
+std::atomic<int> sHdrOutput{-1};
+}
+void set_hdr_output(bool on) { sHdrOutput.store(on ? 1 : 0, std::memory_order_relaxed); }
+int hdr_output() { return sHdrOutput.load(std::memory_order_relaxed); }
 void set_room(float dp) { s.room = std::max(0.0f, dp); }
 void set_room_height(float dp) { s.room_height = std::max(0.0f, dp); }
 
