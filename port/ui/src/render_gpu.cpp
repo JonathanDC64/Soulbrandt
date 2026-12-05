@@ -146,23 +146,34 @@ float4 main(PS_IN i) : SV_Target {
 )";
 
 // The same onto an HDR10 back buffer (R10G10B10A2: PQ, BT.2020), which the renderer makes while DLSS frame generation
-// runs with HDR on (it takes no scRGB; ps3recomp's rsxc_hdr.inc, RSX_HDR_PQ). The UI's light as kPsHdrOut has it (m_unit
-// nits to 1.0, 80 on Windows), then BT.709 to BT.2020 (BT.2087) and the ST 2084 curve: rsxc_hdr_pq.h's maths. The
-// blend mixes PQ codes, which are near to how bright a thing looks, so a see-through panel dims by its own alpha.
+// runs with HDR on (it takes no scRGB; ps3recomp's rsxc_hdr.inc, RSX_HDR_PQ). It has to look as kPsHdrOut's does, and
+// that blends in light: what is behind a panel, times the square of what the panel lets through, plus the panel's own
+// light. PQ codes cannot be blended that way, so the picture behind (t1: a copy of the back buffer, taken before the
+// UI) is decoded to light here, mixed as kPsHdrOut mixes it, and encoded again, once, with a dither (a slow gradient
+// would otherwise band in 10 bits). The UI's light as kPsHdrOut has it (m_unit nits to 1.0, 80 on Windows) goes
+// BT.709 to BT.2020 (BT.2087) first; the curve is ST 2084 (rsxc_hdr_pq.h's maths). Drawn replacing, and not at all
+// where the UI is clear: those pixels stay as the game made them.
 const char kPsHdrOutPq[] = DES_UI_HLSL_COMMON R"(
 cbuffer Hdr : register(b1) { float m_scale; float m_srgb; float m_unit; float m_pad; };
+float noise(float2 p, float o) { return frac(52.9829189 * frac(dot(p + o, float2(0.06711056, 0.00583715)))); }
 float4 main(PS_IN i) : SV_Target {
     float4 c = t0.Sample(s_clamp, i.uv);
-    if (c.a <= 0.0) return float4(0.0, 0.0, 0.0, 0.0);
+    if (c.a <= 0.0) discard;
     float3 u = saturate(c.rgb / c.a);
     float3 l = m_srgb > 0.5 ? (u <= 0.04045 ? u / 12.92 : pow((u + 0.055) / 1.055, 2.4)) : pow(u, 2.2);
     float3x3 m = float3x3(0.6274040, 0.3292820, 0.0433136,
                           0.0690970, 0.9195400, 0.0113612,
                           0.0163916, 0.0880132, 0.8955950);
-    float3 y = saturate(mul(m, l * m_scale) * (m_unit / 10000.0));
+    float3 ui = mul(m, l * m_scale) * (m_unit / 10000.0);
+    float3 q = pow(saturate(t1.Load(int3(i.position.xy, 0)).rgb), 1.0 / 78.84375);
+    float3 behind = pow(max(q - 0.8359375, 0.0) / (18.8515625 - 18.6875 * q), 1.0 / 0.1593017578125);
+    float k = 1.0 - c.a;
+    float3 y = saturate(ui * c.a + behind * (k * k));
     float3 p = pow(y, 0.1593017578125);
     float3 e = pow((0.8359375 + 18.8515625 * p) / (1.0 + 18.6875 * p), 78.84375);
-    return float4(e * c.a, c.a);
+    // Triangular dither of one 10-bit step, none on a true black.
+    float d = noise(i.position.xy, 0.0) + noise(i.position.xy, 5.588238) - 1.0;
+    return float4(e + step(1e-12, y) * (d / 1023.0), 1.0);
 }
 )";
 
@@ -810,6 +821,7 @@ private:
     gpu_texture mStencil{};
     gpu_view mStencilDsv{};
     std::unique_ptr<Target> mPost[4];  // primary, secondary, tertiary, blend mask
+    std::unique_ptr<Target> mScene;    // an HDR10 back buffer's picture before the UI (kPsHdrOutPq)
     std::map<const CompiledShader*, std::unique_ptr<Target>> mEffects;  // the smoke's and the flame's pictures
     bool mSmallEffects = false;  // an integrated GPU: the smoke and the flame drawn small (render_effect)
     // The picture render_effect drew last, not scaled up yet: gradients over the same box join it (join_effect), and
@@ -1148,6 +1160,7 @@ RendererImpl::~RendererImpl() {
     }
     for (auto& t : mLayers) drop(t);
     for (auto& t : mPost) drop(t);
+    drop(mScene);
     for (auto& [shader, t] : mEffects) drop(t);
     if (GPU_VALID(mStencil)) gpu_texture_destroy(mDev, mStencil, 0);
     reclaim(true);
@@ -1775,6 +1788,18 @@ void RendererImpl::end_frame() {
     Target out;
     if (base && primary && back_buffer && this->back_buffer(back_buffer, mFrameBufferIndex, out)) {
         resolve(*base, *primary);
+        // HDR10: a copy of the picture behind the UI, for kPsHdrOutPq to blend in light (before the pass on `out`).
+        Target* scene = nullptr;
+        if (out.format == GPU_FORMAT_R10G10B10A2_UNORM) {
+            if (mScene && (mScene->w != out.w || mScene->h != out.h)) drop(mScene);
+            if (!mScene) mScene = make_target(1, false, out.w, out.h, GPU_FORMAT_R10G10B10A2_UNORM);
+            if (mScene) {
+                transition(out, GPU_STATE_COPY_SOURCE);
+                transition(*mScene, GPU_STATE_COPY_DEST);
+                gpu_cmd_copy_texture_whole(mCmd, mScene->tex, out.tex);
+                scene = mScene.get();
+            }
+        }
         bind(out);
         mBlend = kPremultiplied;
         mScissor = Rml::Rectanglei::MakeInvalid();
@@ -1788,11 +1813,16 @@ void RendererImpl::end_frame() {
                 }
         } else if (out.format == GPU_FORMAT_R10G10B10A2_UNORM) {  // HDR10 (while DLSS frame generation runs): PQ
             const float hdr[4] = {mHdrScale, mHdrSrgb ? 1.f : 0.f, kScRgbUnitNits, 0.f};
-            if (prepare(kHdrOutPq))
-                if (const auto gpu = constants(hdr, sizeof hdr)) {
-                    gpu_cmd_bind_cb(mCmd, 1, gpu);
-                    draw_quad(0, 0, 1, 1);
-                }
+            if (scene) {
+                mBlend = kReplace;  // (the shader mixes the picture behind itself)
+                sample(3, *scene);
+                if (prepare(kHdrOutPq))
+                    if (const auto gpu = constants(hdr, sizeof hdr)) {
+                        gpu_cmd_bind_cb(mCmd, 1, gpu);
+                        draw_quad(0, 0, 1, 1);
+                    }
+                mBlend = kPremultiplied;
+            }
         } else if (prepare(kPassthrough)) {
             draw_quad(0, 0, 1, 1);
         }
