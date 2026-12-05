@@ -432,10 +432,11 @@ std::vector<TabDesc> make_tabs() {
                     for (int p = 0; p <= 100; p += 10) list.push_back({std::to_string(p), std::to_string(p) + "%"});
                     return list;
                 }},
-                .help = "Crisps up the edges and fine detail after the Upscaler. It keeps the sky and soft shading "
-                        "alone and does not halo around edges. Default keeps each engine's own: FSR 3.1 and TAA "
-                        "sharpen a little, DLSS and DLAA not at all and look soft. A percent here replaces that "
-                        "(0% is none). Good starts: 30% for TAA, 40% for FSR 3.1, 50% for DLSS and DLAA."}))),
+                .help = "Crisps up edges and fine detail after the Upscaler. The sky and the far distance are left "
+                        "alone, and edges get no halo. Default keeps each engine's own: TAA and FSR 3.1 sharpen a "
+                        "little, DLSS and DLAA not at all, so they look soft. A percent here replaces that (0% is "
+                        "none). Start at 50% with TAA or FSR 3.1: that is about what they do by themselves. With "
+                        "DLSS or DLAA try 60%. Higher brings out grain."}))),
             // (a Frame generation row, FSR 3.1 / DLSS, goes here, after the Upscaler and its Quality)
         }},
         {"Textures", {
