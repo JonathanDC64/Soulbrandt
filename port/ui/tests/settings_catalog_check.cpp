@@ -140,6 +140,12 @@ void aa_changed() {}
 void aa_again() {}
 void aa_row_again() {}
 bool nvidia_gpu() { return true; }
+bool g_up_known = true;  // a renderer to ask
+UpDrawing g_up;          // what it says drew the last scene
+bool up_drawing(UpDrawing& out) {
+    out = g_up;
+    return g_up_known;
+}
 bool dlaa_dir_given() { return false; }
 void aa_poll() {}
 bool aa_notice_pending() { return false; }
@@ -323,6 +329,50 @@ void check_aa_rows() {
     settings::set("RSX_AA", "0");
 }
 
+// The footer under the Upscaler's rows: what really drew the last scene, from the renderer (stubbed here).
+void check_up_footer() {
+    g_where = "Picture > Drawing";
+    const catalog::RowDesc* row = nullptr;
+    for (const catalog::TabDesc& tab : catalog::tabs())
+        for (const catalog::SectionDesc& s : tab.sections)
+            for (const catalog::RowDesc& r : s.rows)
+                if (tab.title == "Picture" && r.label == "Drawing") row = &r;
+    const auto* info = row ? std::get_if<catalog::InfoRow>(&row->kind) : nullptr;
+    check(info && info->everyFrame && row->key.empty() && row->when, "an info row read every frame, shown by a rule");
+    if (!info || !row->when) return;
+    namespace hooks = ui::catalog::hooks;
+    const auto draws = [&](const char* aa, int engine, unsigned rw, unsigned rh, unsigned ow, unsigned oh, unsigned pct) {
+        settings::set("RSX_AA", aa);
+        hooks::g_up = {engine, rw, rh, ow, oh, pct};
+        return info->value();
+    };
+    const auto says = [&](const std::string& got, const std::string& want) {
+        check(got == want, "\"" + got + "\" for \"" + want + "\"");
+    };
+    says(draws("5", 5, 1280, 720, 1920, 1080, 67), "DLSS Quality 1280x720 to 1920x1080");
+    says(draws("5", 5, 1920, 1080, 1920, 1080, 100), "DLAA 1920x1080");
+    says(draws("4", 4, 1114, 626, 1920, 1080, 58), "FSR 3.1 Balanced 1114x626 to 1920x1080");
+    says(draws("4", 4, 1920, 1080, 1920, 1080, 100), "FSR 3.1 Native AA 1920x1080");
+    says(draws("4", 4, 960, 540, 1920, 1080, 50), "FSR 3.1 Performance 960x540 to 1920x1080");
+    says(draws("4", 4, 640, 360, 1920, 1080, 33), "FSR 3.1 Ultra Performance 640x360 to 1920x1080");
+    says(draws("4", 4, 1000, 562, 1920, 1080, 52), "FSR 3.1 52% 1000x562 to 1920x1080");
+    says(draws("3", 3, 960, 540, 1920, 1080, 50), "TAA 960x540 to 1920x1080");
+    says(draws("3", 3, 1920, 1080, 1920, 1080, 100), "TAA 1920x1080");
+    says(draws("5", 3, 1280, 720, 1920, 1080, 67), "(DLSS not running: TAA in its place)");
+    says(draws("4", 3, 1280, 720, 1920, 1080, 67), "(FSR 3.1 not running: TAA in its place)");
+    says(draws("5", 0, 0, 0, 0, 0, 0), "(no 3D picture right now)");
+    says(draws("3", 0, 0, 0, 0, 0, 0), "(no 3D picture right now)");
+    for (int v = 0; v < 6; v++) {
+        settings::set("RSX_AA", std::to_string(v));
+        check(row->when() == (v >= 3), "the footer's shown state for RSX_AA=" + std::to_string(v));
+    }
+    settings::set("RSX_AA", "5");
+    hooks::g_up_known = false;  // (not Windows, or a runtime without the getter: no footer at all)
+    check(!row->when(), "a footer without a renderer to ask");
+    hooks::g_up_known = true;
+    settings::set("RSX_AA", "0");
+}
+
 void check_coop_tab() {
     g_where = "coop_tabs";
     const std::vector<catalog::TabDesc>& coop = catalog::coop_tabs();
@@ -407,6 +457,7 @@ int main() {
     check_restart_names();
     check_coop_tab();
     check_aa_rows();
+    check_up_footer();
     check_region(0, 1, true);
     check_region(1, 1, true);
     check_region(2, 0, false);
