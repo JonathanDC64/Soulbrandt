@@ -115,6 +115,13 @@ std::vector<Note> set_by_quality() {
     return out;
 }
 
+// The HDR row's note: why the picture stays SDR while it is On (hooks::hdr_why).
+std::vector<Note> hdr_notes() {
+    std::vector<Note> out;
+    if (std::string why = hooks::hdr_why(); !why.empty()) out.push_back({Note::Kind::Warning, std::move(why)});
+    return out;
+}
+
 RowDesc with_notes(RowDesc row, std::function<std::vector<Note>()> notes) {
     row.notes = std::move(notes);
     return row;
@@ -424,9 +431,9 @@ std::vector<TabDesc> make_tabs() {
         }},
         {"HDR", {
 #ifdef _WIN32
-            preview(choice("HDR", "RSX_HDR", {{"0", "Off", true}, {"1", "On"}},
+            with_notes(preview(choice("HDR", "RSX_HDR", {{"0", "Off", true}, {"1", "On"}},
                 "Brighter lights and sky on an HDR display. Turn on HDR in Windows first. Turn off RTX HDR and Auto "
-                "HDR for the game when this is on.")),
+                "HDR for the game when this is on.")), hdr_notes),
             preview(choice("HDR brightness", "RSX_HDR_WHITE",
                 {{"0", "Windows' setting"}, {"100", "100 nits"}, {"150", "150 nits"}, {"200", "200 nits"},
                     {"250", "250 nits"}, {"300", "300 nits"}, {"400", "400 nits"}},
@@ -436,10 +443,10 @@ std::vector<TabDesc> make_tabs() {
                     {"1500", "1500 nits"}},
                 "The brightest the highlights get with HDR on. The display's own figure suits most.")),
 #else  // (the window's own HDR: a Wayland desktop's, or gamescope's on a Steam Deck; docs/104 section 8)
-            preview(choice("HDR", "RSX_HDR", {{"0", "Off", true}, {"1", "On"}},
+            with_notes(preview(choice("HDR", "RSX_HDR", {{"0", "Off", true}, {"1", "On"}},
                 "Brighter lights and sky on an HDR display. Turn on HDR for the display in your desktop's settings "
                 "first, or play in Game Mode on a Steam Deck OLED. On a desktop, restart the game after turning "
-                "this on.")),
+                "this on.")), hdr_notes),
             preview(choice("HDR brightness", "RSX_HDR_WHITE",
                 {{"0", "Automatic"}, {"100", "100 nits"}, {"150", "150 nits"}, {"200", "200 nits"},
                     {"250", "250 nits"}, {"300", "300 nits"}, {"400", "400 nits"}},

@@ -1326,7 +1326,7 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
     {  // HDR output (RSX_HDR): the menus at the game's paper white
         float scale = 1.0f;
         int srgb = 0;
-        rsx_d3d12_hdr(&scale, &srgb);
+        ui::host::set_hdr_output(rsx_d3d12_hdr(&scale, &srgb) != 0);
         ui::host::set_hdr(scale, srgb != 0);
     }
     ui::host::set_cursor_wanted(visible);
