@@ -288,6 +288,92 @@ class WholeJob(unittest.TestCase):
         self.assertFalse((dlss.out_dir(self.data) / dlss.STAMP).exists())
 
 
+class PutWhileLoaded(unittest.TestCase):
+    """_put over a file the running game has loaded: Windows refuses the replace but allows the rename."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.src = self.root / "src.dll"
+        self.src.write_bytes(b"new")
+        self.dest = self.root / "out" / dlss.BRIDGE_DLL
+        self.dest.parent.mkdir()
+        self.dest.write_bytes(b"old")
+        self.notes = []
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def names(self):
+        return sorted(p.name for p in self.dest.parent.iterdir())
+
+    def in_use_once(self):
+        real, left = os.replace, [1]
+
+        def replace(src, dest):
+            if left and Path(dest) == self.dest:
+                left.pop()
+                raise PermissionError(5, "Access is denied")
+            real(src, dest)
+        return mock.patch.object(dlss.os, "replace", replace)
+
+    def test_a_file_in_use_is_renamed_aside_and_the_new_one_lands(self):
+        with self.in_use_once():
+            dlss._put(self.src, self.dest, self.notes.append)
+        self.assertEqual(self.dest.read_bytes(), b"new")
+        self.assertEqual((self.dest.parent / (dlss.BRIDGE_DLL + ".old")).read_bytes(), b"old")
+        self.assertEqual(self.names(), sorted([dlss.BRIDGE_DLL, dlss.BRIDGE_DLL + ".old"]))     # (no .part left)
+        self.assertEqual(len(self.notes), 1)
+        self.assertIn("next start", self.notes[0])
+
+    def test_the_next_job_deletes_what_was_left_and_keeps_what_is_still_loaded(self):
+        old, old2 = (self.dest.parent / (dlss.BRIDGE_DLL + s) for s in (".old", ".old-2"))
+        old.write_bytes(b"older")
+        old2.write_bytes(b"oldest")
+        real = Path.unlink
+
+        def unlink(p, *a, **k):
+            if p == old2:
+                raise PermissionError(5, "Access is denied")      # (still loaded by a running game)
+            real(p, *a, **k)
+        with mock.patch.object(Path, "unlink", unlink):
+            dlss._put(self.src, self.dest)
+        self.assertEqual(self.dest.read_bytes(), b"new")
+        self.assertEqual(self.names(), sorted([dlss.BRIDGE_DLL, dlss.BRIDGE_DLL + ".old-2"]))
+
+    def test_a_second_file_in_use_gets_the_next_free_name(self):
+        (self.dest.parent / (dlss.BRIDGE_DLL + ".old")).write_bytes(b"older")
+        real = Path.unlink
+
+        def unlink(p, *a, **k):
+            if p.name.endswith(".old"):
+                raise PermissionError(5, "Access is denied")
+            real(p, *a, **k)
+        with self.in_use_once(), mock.patch.object(Path, "unlink", unlink):
+            dlss._put(self.src, self.dest)
+        self.assertEqual(self.dest.read_bytes(), b"new")
+        self.assertEqual((self.dest.parent / (dlss.BRIDGE_DLL + ".old-2")).read_bytes(), b"old")
+
+    def test_a_replace_that_keeps_failing_says_why_in_plain_words_and_keeps_the_old_file(self):
+        def replace(src, dest):
+            raise PermissionError(5, "Access is denied")
+        with mock.patch.object(dlss.os, "replace", replace):
+            with self.assertRaises(journal.StepFailed) as ctx:
+                dlss._put(self.src, self.dest, self.notes.append)
+        self.assertIn(dlss.BRIDGE_DLL, ctx.exception.message)
+        self.assertIn("Close the game", ctx.exception.message)
+        self.assertEqual(self.dest.read_bytes(), b"old")
+        self.assertEqual(self.names(), [dlss.BRIDGE_DLL])
+        self.assertEqual(self.notes, [])
+
+    def test_a_copy_that_fails_is_a_step_failure_too(self):
+        with mock.patch.object(dlss.shutil, "copyfile", side_effect=OSError(28, "No space left on device")):
+            with self.assertRaises(journal.StepFailed) as ctx:
+                dlss._put(self.src, self.dest)
+        self.assertIn("No space left", ctx.exception.message)
+        self.assertEqual(self.dest.read_bytes(), b"old")
+
+
 class NothingOfNvidiasIsTracked(unittest.TestCase):
     def test_no_nvidia_file_is_in_the_repository(self):
         root = Path(__file__).resolve().parents[3]
