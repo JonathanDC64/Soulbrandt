@@ -84,6 +84,7 @@ private:
     void change_name();
     void name_typed(const std::string& typed);
     void finish();
+    void complete();  // finish's end: the pages close (after the files page, if there was one)
     std::string value(const char* key) const;
     void set_value(const char* key, const std::string& v);
 
