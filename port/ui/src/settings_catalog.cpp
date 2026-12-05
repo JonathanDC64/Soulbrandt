@@ -101,6 +101,37 @@ bool quality_sets_size() {
     return upscaler_on() && !q.empty() && q != "0";
 }
 
+// The Upscaler's footer (docs/195 U-4): what really drew the last 3D scene, which is not always what was chosen (TAA
+// runs in place of FSR 3.1 or DLSS while their files or the card are missing). "" with no renderer to ask.
+std::string quality_name(unsigned pct) {
+    switch (pct) {
+    case 100: return "Native";
+    case 67: return "Quality";
+    case 58: return "Balanced";
+    case 50: return "Performance";
+    case 33: return "Ultra Performance";
+    default: return std::to_string(pct) + "%";
+    }
+}
+
+std::string up_footer() {
+    hooks::UpDrawing d;
+    if (!hooks::up_drawing(d)) return "";
+    if (d.engine == 0) return "(no 3D picture right now)";
+    const char* const names[6] = {"", "FXAA", "SMAA", "TAA", "FSR 3.1", "DLSS"};
+    const std::string v = s::in_use("RSX_AA");  // (the Upscaler's: 3 TAA, 4 FSR 3.1, 5 DLSS)
+    const int chosen = v == "4" ? 4 : v == "5" ? 5 : 3;
+    const bool native = d.rw == d.ow && d.rh == d.oh;
+    const auto size = [](unsigned w, unsigned h) { return std::to_string(w) + "x" + std::to_string(h); };
+    if (d.engine < 1 || d.engine > 5) return "";
+    if (d.engine != chosen)
+        return std::string("(") + names[chosen] + " not running: " + names[d.engine] + " in its place)";
+    std::string text = d.engine == 5 && native ? "DLAA" : names[d.engine];
+    if (d.engine == 4 && native) text += " Native AA";
+    if (!native && (d.engine == 4 || d.engine == 5)) text += " " + quality_name(d.pct);
+    return text + " " + (native ? size(d.ow, d.oh) : size(d.rw, d.rh) + " to " + size(d.ow, d.oh));
+}
+
 std::vector<Note> set_by_quality() {
     std::vector<Note> out;
     if (quality_sets_size())
@@ -404,6 +435,11 @@ std::vector<TabDesc> make_tabs() {
                         out.push_back({Note::Kind::Info, "Render resolution and HUD and menus follow the window."});
                     return out;
                 }})),
+            // What really draws, from the renderer, read each frame the menu shows it (no row without a renderer to ask).
+            only([] { hooks::UpDrawing d; return upscaler_on() && hooks::up_drawing(d); },
+                {.label = "Drawing", .kind = InfoRow{up_footer, true},
+                    .help = "What drew the last 3D picture, and at what size before it was scaled to the window. If the "
+                            "Upscaler you chose is not running, it says what draws in its place."}),
             // (a Frame generation row, FSR 3.1 / DLSS, goes here, after the Upscaler and its Quality)
         }},
         {"Textures", {
