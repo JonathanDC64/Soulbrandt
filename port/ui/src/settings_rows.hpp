@@ -44,7 +44,8 @@ struct Item {
     std::string label;
     bool original = false;  // the game's own
     bool current = false;   // the value in use
-    bool disabled = false;  // a button that can't be pressed now
+    bool disabled = false;  // a button that can't be pressed now, or a choice this PC can't take
+    std::string reason;     // a locked choice: why, shown beside it
     bool button = false;    // pressed, not chosen
     catalog::Sound sound = catalog::Sound::None;  // a button's
     std::string swatch;     // a colour row's choice: its colour, "RRGGBB"; "" for none

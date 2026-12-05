@@ -67,6 +67,7 @@ bool choose(const RowDesc& row, const ChoiceRow& kind, int index) {
         return false;
     }
     if (index < static_cast<int>(list.size())) {
+        if (!list[index].locked.empty()) return false;  // (this PC can't take it)
         settings::set(row.key, list[index].value);
         if (kind.changed) kind.changed();
     } else {
@@ -162,8 +163,12 @@ bool step(const RowDesc& row, int dir) {
     return std::visit(
         Overload{
             [&](const ChoiceRow& kind) {
-                const int i = index_of(row, kind, list_of(row, kind));
-                return choose(row, kind, i < 0 ? (dir > 0 ? 0 : -1) : i + (dir > 0 ? 1 : -1));
+                const std::vector<Choice> list = list_of(row, kind);
+                const int i = index_of(row, kind, list);
+                int next = i < 0 ? (dir > 0 ? 0 : -1) : i + (dir > 0 ? 1 : -1);
+                // (a locked choice is passed over, to the next one this PC can take)
+                while (next >= 0 && next < static_cast<int>(list.size()) && !list[next].locked.empty()) next += dir > 0 ? 1 : -1;
+                return choose(row, kind, next);
             },
             [&](const ToggleRow& kind) { return set_toggle(row, kind, dir > 0); },
             [&](const NumberRow& kind) {
@@ -207,6 +212,7 @@ std::vector<Item> items(const RowDesc& row) {
         const int i = index_of(row, *kind, list);
         for (size_t c = 0; c < list.size(); c++)
             out.push_back({.label = list[c].label, .original = shows_original(list[c]), .current = int(c) == i,
+                .disabled = !list[c].locked.empty(), .reason = list[c].locked,
                 .swatch = row.swatch ? row.swatch(list[c].value) : ""});
         if (kind->custom)
             out.push_back({.label = kind->custom->label, .current = i == int(list.size()),

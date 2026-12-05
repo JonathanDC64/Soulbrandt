@@ -19,6 +19,7 @@ int region();  // des_region.h: 0 the US disc, 1 the European, 2 the Japanese, 3
 bool renderer_is_d3d12();  // the renderer running, or the Renderer setting before one has started
 enum class FsrFiles { Ready, Missing, Downloading };
 FsrFiles fsr_files();
+std::string upscaler_why();                // the renderer's words for why the chosen FSR 3.1 or DLSS is not running; "" when it runs
 std::string fsr_progress();                // "23 of 58 MB", while they download
 // DLSS (RSX_AA=5) needs NVIDIA's files and a bridge built on this PC (dlss_files.hpp): NVIDIA's licence screen (one for
 // DLSS and its frame generation: nvidia_licence.hpp), then setup's `dlss` job, started when the player picks it. While it

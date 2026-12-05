@@ -549,7 +549,7 @@ void SettingsPage::update_list() {
     bool same = mList && items.size() == mItems.size();
     for (size_t k = 0; same && k < items.size(); k++)
         same = items[k].label == mItems[k].label && items[k].current == mItems[k].current &&
-               items[k].disabled == mItems[k].disabled && items[k].swatch == mItems[k].swatch;
+               items[k].disabled == mItems[k].disabled && items[k].reason == mItems[k].reason && items[k].swatch == mItems[k].swatch;
     if (!same) {
         if (mList) mList->GetParentNode()->RemoveChild(mList);
         mItemElems.clear();
@@ -562,7 +562,8 @@ void SettingsPage::update_list() {
             if (!mItems[k].swatch.empty())
                 append(e, "menu-swatch")->SetProperty("background-color", "#" + mItems[k].swatch);
             append_text_element(e, "menu-text", mItems[k].label);
-            set_text_content(append(e, "menu-tag"), mItems[k].original ? "(original)" : mItems[k].current ? "now" : "");
+            set_text_content(append(e, "menu-tag"),
+                !mItems[k].reason.empty() ? mItems[k].reason : mItems[k].original ? "(original)" : mItems[k].current ? "now" : "");
             set_class(e, "now", mItems[k].current);
             set_class(e, "disabled", mItems[k].disabled);
             mRowListeners.push_back(std::make_unique<ScopedEventListener>(e, Rml::EventId::Click, [this, k](Rml::Event& ev) {
@@ -777,7 +778,7 @@ void SettingsPage::pick() {
     const int k = mModel.list_pick();
     if (!row || k < 0 || k >= static_cast<int>(mItems.size())) return;
     const rows::Item item = mItems[k];
-    if (item.button) {
+    if (item.button || !item.reason.empty()) {
         if (item.disabled) {
             play_sound(kSoundItemDisable);
             return;

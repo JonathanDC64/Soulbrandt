@@ -45,6 +45,10 @@ extern "C" int rsxc_fg_dlss_most(void);
 extern "C" int rsxc_fg_auto_pick(void);
 extern "C" int rsxc_fg_why(void);
 extern "C" const char* rsxc_fg_why_text(int why);
+// Why the Upscaler's FSR 3.1 or DLSS is not running (rsxc_dlss.inc, the D3D12 renderer): a code, 0 while it runs or
+// is not the choice, and its words.
+extern "C" int rsxc_up_why(void);
+extern "C" const char* rsxc_up_why_text(int why);
 #endif
 
 namespace ui::catalog::hooks {
@@ -602,6 +606,16 @@ bool nvidia_gpu() {
 
 bool dlaa_dir_given() {
     return settings::dlss_dir_given();
+}
+
+std::string upscaler_why() {
+#ifdef _WIN32
+    const int why = rsxc_up_why();
+    const char* text = why ? rsxc_up_why_text(why) : nullptr;
+    return text ? text : "";
+#else
+    return "";
+#endif
 }
 
 DlaaFiles dlaa_files() {
