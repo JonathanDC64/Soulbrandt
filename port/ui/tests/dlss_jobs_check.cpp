@@ -190,6 +190,39 @@ void check_pick(const fs::path& data) {
     check(!pick.running() && !pick.window_wanted(), "and the pick is over");
     check(!pick.cancel(), "a second Cancel finds nothing");
 
+    // Cancel leaves a value the player chose since: Upscaler Off -> FSR, Hide, the player picks TAA, then frame
+    // generation -> FSR reopens the window and Cancel. TAA stays; the frame generation pick goes back.
+    {
+        files::Pick& fsr = files::pick(files::Kind::Fsr);
+        values["RSX_AA"] = "4";
+        fsr.begin("RSX_AA", "0");
+        fsr.hide();
+        values["RSX_AA"] = "3";  // (the player's own choice)
+        values["RSX_FG"] = "1";
+        fsr.begin("RSX_FG", "0");
+        check(ui::files::pick(files::Kind::Fsr).running(), "the FSR pick runs");
+        // (a pick of the same setting again, after the player's change: the choice before it is the new one to go back to)
+        values["RSX_AA"] = "4";
+        fsr.begin("RSX_AA", "3");
+        // Another pick's Cancel does not touch this one.
+        check(!files::pick(files::Kind::Dlss).cancel() && fsr.running(), "cancelling DLSS's pick leaves FSR's running");
+        values["RSX_AA"] = "3";  // (the player chose again)
+        fsr.cancel();            // (no job runs for it here: the restore needs a running pick, which it is)
+        check(values["RSX_AA"] == "3", "Cancel leaves the Upscaler the player chose since");
+        check(values["RSX_FG"] == "0", "Cancel puts frame generation back");
+        fsr.reset();
+        values.clear();
+    }
+
+    // A start for files whose job runs already is not a failure: the job brings them.
+    {
+        check(ui::dlss::build("a"), "a build starts (3)");
+        std::string why = "old";
+        check(files::start(files::Kind::Dlss, why) && why.empty(), "a start while its job runs is not refused");
+        const Ends e = frames(true, false, 30);
+        check(e.a == ui::dlss::Result::Built, "and the job it joined ends well");
+    }
+
     // A failed job: the sentence is the pick's, and the setting is the caller's to put back.
     ui::files::Pick& dlssg = files::pick(files::Kind::DlssFg);
     dlssg.begin("RSX_FG", "0");

@@ -58,8 +58,9 @@ public:
     explicit Pick(Kind kind) : mKind(kind) {}
 
     Kind kind() const { return mKind; }
-    // The pick was made while `key` held `before`: Cancel puts that back. (A second pick of the same files, FSR for the
-    // Upscaler and for frame generation, adds its own setting; the job is one.)
+    // The pick was made (the setting is already changed) while `key` held `before`: Cancel puts that back, but only while
+    // the setting still holds what the pick made it; a value the player has chosen since wins. (A second pick of the same
+    // files, FSR for the Upscaler and for frame generation, adds its own setting; the job is one.)
     void begin(const std::string& key, const std::string& before);
     // The job ended well, or failed with this sentence (plain_failure's).
     void done();
@@ -88,7 +89,10 @@ private:
     enum class State { Idle, Running, Done, Failed };
     Kind mKind;
     State mState = State::Idle;
-    std::vector<std::pair<std::string, std::string>> mRestore;  // (key, value before)
+    struct Restore {
+        std::string key, before, mine;  // the value before the pick, and the value the pick made it
+    };
+    std::vector<Restore> mRestore;
     std::string mFailure;
     bool mWanted = false, mUp = false;
 };

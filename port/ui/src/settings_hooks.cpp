@@ -501,7 +501,15 @@ void fsr_download(const char* key, const std::string& before, bool& watching) {
     std::string why;
     if (!files::start(Kind::Fsr, why)) {
         std::fprintf(stderr, "[ui] FSR 3.1: the download could not start (%s)\n", log_line(why).c_str());
+        const std::string plain = files::plain_failure(why);
+        files::pick(Kind::Fsr).failed(plain);
         settings::set(key, before);
+        if (std::string_view(key) == "RSX_AA")
+            aa_tell("FSR 3.1 could not be made ready. " + plain + " The Upscaler is back to " + upscaler_name(before) + ".",
+                    true);
+        else
+            fg_tell("FSR 3.1 could not be made ready. " + plain + " Frame generation is back to " + fg_name(before) + ".",
+                    true);
         return;
     }
     watching = true;
@@ -557,7 +565,7 @@ void window_cancelled(Kind kind) {
         fg_tell("DLSS frame generation was not turned on.", false);
         return;
     }
-    sAaWatching = sFgFsrWatching = false;
+    if (kind == Kind::Fsr) sAaWatching = sFgFsrWatching = false;  // (the one download is for both; DLSS's has no watcher)
     aa_tell(kind == Kind::Dlss ? "DLSS was not turned on." : "The download was cancelled. FSR 3.1 was not turned on.", false);
 }
 
@@ -755,11 +763,13 @@ void aa_notice_drain() {
             if (sLicenceFor == Kind::Dlss) dlaa_fail("setup's files could not be read");
             else fg_dlss_fail("setup's files could not be read");
         } else {
+            // (a page that goes without an answer, closed with the other documents, counts as "Not now")
+            const auto answered = std::make_shared<bool>(false);
             push_document(std::make_unique<NvidiaLicenceWindow>(NvidiaLicenceWindow::Props{
                 .licences = pins->licences,
-                .accepted = [] { licence_answered(true); },
-                .declined = [] { licence_answered(false); },
-                .closed = [] { sLicenceUp = false; },
+                .accepted = [answered] { *answered = true; licence_answered(true); },
+                .declined = [answered] { *answered = true; licence_answered(false); },
+                .closed = [answered] { if (!*answered) licence_answered(false); },
             }));
         }
     }

@@ -73,6 +73,10 @@ bool start(Kind kind, std::string& why) {
         why = ffx::why();
         return false;
     }
+    if (busy(kind)) {  // (a job for these files runs already, a check at the game's start, say: it brings them)
+        why.clear();
+        return true;
+    }
     const nvidia::Pins* pins = nullptr;
     if (std::string problem; !(pins = nvidia::pins(problem))) {
         why = problem;
@@ -130,8 +134,14 @@ void Pick::begin(const std::string& key, const std::string& before) {
         mFailure.clear();
         mState = State::Running;
     }
-    const bool known = std::any_of(mRestore.begin(), mRestore.end(), [&](const auto& r) { return r.first == key; });
-    if (!known) mRestore.emplace_back(key, before);
+    const std::string now = settings::get(key);
+    const auto known = std::find_if(mRestore.begin(), mRestore.end(), [&](const Restore& r) { return r.key == key; });
+    if (known == mRestore.end()) {
+        mRestore.push_back({key, before, now});
+    } else if (known->mine != now) {  // (the player chose something else since, and picks again: that is the new "before")
+        known->before = before;
+        known->mine = now;
+    }
     mWanted = !mUp;
 }
 
@@ -174,7 +184,8 @@ bool Pick::cancel() {
     if (mState != State::Running) return false;
     std::fprintf(stderr, "[ui] %s: the download was cancelled\n", engine_name(mKind));
     stop(mKind);
-    for (const auto& [key, before] : mRestore) settings::set(key, before);
+    for (const Restore& r : mRestore)
+        if (settings::get(r.key) == r.mine) settings::set(r.key, r.before);
     mRestore.clear();
     mState = State::Idle;
     return true;
