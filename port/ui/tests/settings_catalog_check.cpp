@@ -516,7 +516,7 @@ void check_sub_rows() {
                 if (!(r.flags & catalog::kSub)) continue;
                 marked++;
                 check(i > 0, r.label + " starts its section but sits under a row");
-                check(r.label.find("â³") == std::string::npos, r.label + " has the arrow in its label");
+                check(r.label.find("\xE2\x86\xB3") == std::string::npos, r.label + " has the arrow in its label");
             }
     const auto marks = [&](const char* label) {
         for (const catalog::TabDesc& tab : catalog::tabs())
