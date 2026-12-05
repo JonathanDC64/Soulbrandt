@@ -3093,6 +3093,7 @@ perf {
 }
 
 perf-unit,
+perf-fg,
 perf-low,
 perf-scale {
     color: var(--des-tan-muted);
@@ -3105,6 +3106,7 @@ perf-rate {
     top: 2.5dp;
 }
 
+perf-fg,
 perf-low {
     position: relative;
     top: 1.5dp;
