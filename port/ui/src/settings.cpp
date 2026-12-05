@@ -83,6 +83,7 @@ constexpr Def kDefs[] = {
     {"RSX_AO", "0", Apply::Live},              // Ambient occlusion: 1 = on (sparing), 2 = full strength; the core reads it per batch
     {"RSX_AO_QUALITY", "2", Apply::Live},      // AO quality 1-4 (Low, Medium, High, Ultra); the core remakes its targets at the next batch
     {"RSX_CS", "0", Apply::Live},              // Contact shadows: 1 = on; the core reads it per batch
+    {"RSX_LIGHT_SHADOWS", "0", Apply::Live},   // Light shadows: the row is Off / On (2, nearby lights); 1 (the player's light alone) stays a knob; the core reads it per batch
     {"RSX_AA", "0", Apply::Live},              // 0 = none, as on the PS3; 1 = FXAA, 2 = SMAA (the Anti-aliasing row); 3 = TAA, before the HUD; 4 = FSR 3.1 (ffx_files.hpp), 5 = DLSS (dlss_files.hpp) (the Upscaler row); per batch
     {"RSX_UPSCALE", "0", Apply::Live},         // Quality, with the Upscaler on: the % of the window the 3D picture is drawn at (67, 58, 50, 33); 0 = Native; per batch
     {"RSX_SCALE", "100", Apply::Live},         // the D3D12 backend remakes its render targets at the next batch
