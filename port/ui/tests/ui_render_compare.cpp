@@ -15,7 +15,7 @@
 // the validation layer fails the run.
 //
 //   ui_render_compare [--warp] [--frames N] [--bmp DIR] [--scratch DIR] [--page NAME] [--probe X Y] [--verbose]
-//                     [--vk DIR | --no-vk]
+//                     [--vk DIR | --no-vk] [--hdr10]
 //
 // --warp: WARP, D3D12's software adapter, instead of the default GPU. --frames: frames a page (24). --bmp: each page's
 // last picture as a BMP file there (today's renderer's, and another's where it differs). --scratch: the folder for
@@ -23,6 +23,8 @@
 // PS3_VFS_ROOT naming the game's folder, as for a run, also a page with the game's models (docs/112).
 // --page: only the pages whose names hold NAME. --probe: one pixel's bytes in each frame, from every renderer.
 // --verbose: the first bytes that differ in each frame.
+// --hdr10: instead of all that, only the HDR pages, drawn by render_gpu.cpp on an FP16 scRGB back buffer and on an HDR10
+// one (R10G10B10A2, PQ), the two compared in light: the menus have to look the same on both (--verbose: the worst samples).
 // Exit code 0: every picture and count the same; 1: one differs; 2: it could not run.
 #include "controls_page.hpp"
 #include "coop_page.hpp"
@@ -230,7 +232,34 @@ uint16_t to_half(float f) {
     const uint32_t m = x & 0x7FFFFFu;
     if (e <= 0) return uint16_t(sign);
     if (e >= 31) return uint16_t(sign | 0x7C00u);
-    return uint16_t(sign | uint32_t(e) << 10 | (m + 0x1000u) >> 13);
+    return uint16_t(sign | ((uint32_t(e) << 10) + ((m + 0x1000u) >> 13)));  // (a mantissa that rounds up carries into the exponent)
+}
+
+// ---- HDR10 (--hdr10): the PQ side of the pairs of pictures that are compared ----
+
+// scRGB (BT.709, 1.0 = 80 nits) and BT.2020 light; ST 2084 (PQ). rsxc_hdr_pq.h's maths, written out again here.
+constexpr float kScRgbNits = 80.f;
+const float k709To2020[9] = {0.6274040f, 0.3292820f, 0.0433136f, 0.0690970f, 0.9195400f,
+                             0.0113612f, 0.0163916f, 0.0880132f, 0.8955950f};
+const float k2020To709[9] = {1.6604910f,  -0.5876411f, -0.0728499f, -0.1245505f, 1.1328999f,
+                             -0.0083494f, -0.0181508f, -0.1005789f, 1.1187297f};
+
+double pq_encode(double nits) {
+    const double p = std::pow(std::clamp(nits, 0.0, 10000.0) / 10000.0, 0.1593017578125);
+    return std::pow((0.8359375 + 18.8515625 * p) / (1.0 + 18.6875 * p), 78.84375);
+}
+double pq_decode(double e) {
+    const double q = std::pow(std::clamp(e, 0.0, 1.0), 1.0 / 78.84375);
+    const double n = std::max(q - 0.8359375, 0.0) / (18.8515625 - 18.6875 * q);
+    return 10000.0 * std::pow(n, 1.0 / 0.1593017578125);
+}
+void mul3(const float m[9], const double in[3], double out[3]) {
+    for (int i = 0; i < 3; i++) out[i] = m[3 * i] * in[0] + m[3 * i + 1] * in[1] + m[3 * i + 2] * in[2];
+}
+float from_half(uint16_t h) {
+    const uint32_t e = (h >> 10) & 0x1Fu, m = h & 0x3FFu;
+    float v = e == 0 ? float(m) / 16777216.f : e == 31 ? 65504.f : std::ldexp(1.f + float(m) / 1024.f, int(e) - 15);
+    return (h & 0x8000u) ? -v : v;
 }
 
 // One size and format of back buffer: one for each renderer, the background copied into them before each frame, and
@@ -238,6 +267,8 @@ uint16_t to_half(float f) {
 struct Targets {
     int w = 0, h = 0;
     bool hdr = false;
+    bool pq = false;  // R10G10B10A2 (PQ, BT.2020), the HDR10 back buffer, 4 bytes a pixel
+    bool pq_scene = false;  // an FP16 one whose background is the PQ one's, decoded (--hdr10's pair)
     ID3D12Resource* background = nullptr;
     ID3D12Resource* target[kRenderers] = {};
     ID3D12Resource* readback[kRenderers] = {};
@@ -245,11 +276,14 @@ struct Targets {
     UINT64 bytes = 0;
     std::vector<uint8_t> bg;  // the background's bytes, as read back
 
-    bool create(Device& d, int width, int height, bool half) {
+    bool create(Device& d, int width, int height, bool half, bool pq_buffer = false, bool pq_background = false) {
         w = width;
         h = height;
         hdr = half;
-        const DXGI_FORMAT format = half ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
+        pq = pq_buffer;
+        pq_scene = pq_background;
+        const DXGI_FORMAT format = pq ? DXGI_FORMAT_R10G10B10A2_UNORM
+                                      : half ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
         background = d.texture(w, h, format, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
         for (int i = 0; i < kRenderers; i++) {
             target[i] = d.texture(w, h, format, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_COMMON);
@@ -273,7 +307,24 @@ struct Targets {
             for (int x = 0; x < w; x++) {
                 const float r = float(x) / float(w), g = float(y) / float(h);
                 const float b = ((x / 32 + y / 32) % 2) ? 0.75f : 0.25f;
-                if (half) {
+                if (pq || pq_scene) {  // the scene's light as 10-bit PQ codes (BT.2020); the FP16 pair decodes them
+                    const double lin[3] = {double(r * 1.5f) * kScRgbNits, double(g) * kScRgbNits, double(b) * kScRgbNits};
+                    double n2020[3];
+                    mul3(k709To2020, lin, n2020);
+                    uint32_t code[3];
+                    for (int k = 0; k < 3; k++) code[k] = uint32_t(std::lround(pq_encode(n2020[k]) * 1023.0));
+                    if (pq) {
+                        const uint32_t px = code[0] | code[1] << 10 | code[2] << 20 | 3u << 30;
+                        std::memcpy(row_p + size_t(x) * 4, &px, 4);
+                    } else {
+                        double back[3], lin709[3];
+                        for (int k = 0; k < 3; k++) back[k] = pq_decode(double(code[k]) / 1023.0);
+                        mul3(k2020To709, back, lin709);
+                        const uint16_t v[4] = {to_half(float(lin709[0] / kScRgbNits)), to_half(float(lin709[1] / kScRgbNits)),
+                                               to_half(float(lin709[2] / kScRgbNits)), to_half(1.f)};
+                        std::memcpy(row_p + size_t(x) * 8, v, 8);
+                    }
+                } else if (half) {
                     const uint16_t v[4] = {to_half(r * 1.5f), to_half(g), to_half(b), to_half(1.f)};
                     std::memcpy(row_p + size_t(x) * 8, v, 8);
                 } else {
@@ -1519,7 +1570,7 @@ std::filesystem::path env_path(const char* name) {
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);  // (lines kept should the run end abruptly)
-    bool warp = false, verbose = false, vk_on = true;
+    bool warp = false, verbose = false, vk_on = true, hdr10 = false;
     int frames = 24, probe_x = -1, probe_y = -1;
     std::filesystem::path bmp, rml, scratch, vk_dir;
     std::string only;
@@ -1534,13 +1585,14 @@ int main(int argc, char** argv) {
         else if (a == "--page" && i + 1 < argc) only = argv[++i];
         else if (a == "--vk" && i + 1 < argc) vk_dir = argv[++i];
         else if (a == "--no-vk") vk_on = false;
+        else if (a == "--hdr10") { hdr10 = true; vk_on = false; }  // (the HDR pages' scRGB picture against the HDR10 one)
         else if (a == "--probe" && i + 2 < argc) {
             probe_x = std::atoi(argv[++i]);
             probe_y = std::atoi(argv[++i]);
         }
         else {
             std::fprintf(stderr, "usage: ui_render_compare [--warp] [--frames N] [--bmp DIR] [--rml DIR] [--scratch DIR] [--page NAME] "
-                                 "[--probe X Y] [--verbose] [--vk DIR | --no-vk]\n");
+                                 "[--probe X Y] [--verbose] [--vk DIR | --no-vk] [--hdr10]\n");
             return 2;
         }
     }
@@ -1635,6 +1687,17 @@ int main(int argc, char** argv) {
     const bool started = ui::host::init(
         [&](ui::ImageSource images) -> std::unique_ptr<ui::Renderer> {
             auto t = std::make_unique<Tee>();
+            if (hdr10) {  // (--hdr10: render_gpu.cpp alone, the legacy renderer has no HDR10)
+                g_urc_who = 0;
+                t->renderers.push_back(ui::gpu::create(gdev, 0, back_buffers, images));
+                g_urc_who = -1;
+                if (!t->renderers[0]) {
+                    std::fprintf(stderr, "ui_render_compare: the gpu-dev renderer did not start\n");
+                    return nullptr;
+                }
+                tee = t.get();
+                return t;
+            }
             g_urc_who = 0;
             t->renderers.push_back(ui::d3d12::create(d.dev, d.queue, images));
             g_urc_who = 1;
@@ -2031,6 +2094,120 @@ int main(int argc, char** argv) {
     if (!only.empty())  // --page: the pages whose names hold it
         pages.erase(std::remove_if(pages.begin(), pages.end(), [&](const Page& p) { return p.name.find(only) == std::string::npos; }),
                     pages.end());
+
+    if (hdr10) {
+        // --hdr10: each HDR page (an FP16 scRGB back buffer) drawn by render_gpu.cpp over a background, and drawn again
+        // on an HDR10 one (R10G10B10A2: PQ, BT.2020) over the same background in PQ codes; the FP16 one's background
+        // is those codes decoded, so both start from the same light. The pictures are compared in light (nits, BT.2020)
+        // and in 10-bit PQ codes: what the HDR10 path draws should be what the scRGB path draws, to the step of the
+        // codes (the encode's rounding, and a dither of one step).
+        int failures = 0, compared = 0;
+        const auto draw = [&](const Page& p, Targets& t, bool half, bool pq, std::vector<uint8_t>& out) {
+            ui::host::release_buffers();
+            for (auto& [res, tx] : named) gpu_texture_destroy(gdev, tx.first, 0);
+            named.clear();
+            t.destroy(d);
+            if (!t.create(d, p.w, p.h, half, pq, true)) return false;
+            tee->targets[0] = t.target[0];
+            ui::host::set_hdr(p.hdr_scale, p.hdr_srgb);
+            use_look("alpha");
+            p.open();
+            tee->before_end = p.draws;
+            std::vector<uint8_t> pixels[kRenderers];
+            int unused = 0;
+            for (int f = 0; f < frames; f++) {
+                clock.now += 1.0 / 60.0;
+                t.fill(d);
+                ui::update();
+                ui::host::render(&unused, 0, p.w, p.h, nullptr);
+                t.read(d, pixels);
+            }
+            close_pages();
+            tee->before_end = {};
+            out = std::move(pixels[0]);
+            return !out.empty();
+        };
+        for (const Page& p : pages) {
+            if (!p.hdr) continue;
+            Targets scrgb, hdr10t;
+            std::vector<uint8_t> a, b;
+            if (!draw(p, scrgb, true, false, a) || !draw(p, hdr10t, false, true, b)) {
+                std::fprintf(stderr, "ui_render_compare: page %s: no pictures\n", p.name.c_str());
+                failures++;
+                continue;
+            }
+            const size_t npx = size_t(p.w) * size_t(p.h);
+            // What each sample may differ by: the HDR10 picture is whole 10-bit codes (the encode's rounding, and a
+            // dither of one step: 1.5 steps of the code's size in light), and the scRGB one has its own error, the
+            // panel's alpha (1 - (1 - a)^2, near 1 over a solid panel) rounded to FP16's 2^-11 before the blend takes
+            // 1 - it: up to one FP16 step (4.9e-4) of the light behind the panel is left over or taken off; and FP16 holds its sum to 1e-3.
+            size_t drawn = 0, outside = 0, beyond = 0, shown = 0;
+            double sum_abs = 0, sum_signed = 0, max_code = 0, sum_abs_nits = 0, max_nits = 0, sum_nits = 0, sum_dn = 0;
+            for (size_t q = 0; q < npx; q++) {
+                uint32_t px, px_bg;
+                std::memcpy(&px, &b[q * 4], 4);
+                std::memcpy(&px_bg, &hdr10t.bg[q * 4], 4);
+                if (std::memcmp(&a[q * 8], &scrgb.bg[q * 8], 8) == 0) {  // (the UI left it: it has to be left)
+                    outside += (px & 0x3FFFFFFFu) != (px_bg & 0x3FFFFFFFu);
+                    continue;
+                }
+                drawn++;
+                uint16_t h[3];
+                std::memcpy(h, &a[q * 8], 6);
+                const double lin[3] = {double(from_half(h[0])) * kScRgbNits, double(from_half(h[1])) * kScRgbNits,
+                                       double(from_half(h[2])) * kScRgbNits};
+                double n2020[3];
+                mul3(k709To2020, lin, n2020);
+                for (int k = 0; k < 3; k++) {
+                    const double want = std::max(n2020[k], 0.0);
+                    const double code = double((px >> (10 * k)) & 0x3FFu);
+                    const double dc = code - pq_encode(want) * 1023.0;
+                    const double dn = pq_decode(code / 1023.0) - want;
+                    const double step = pq_decode((std::min(code, 1022.0) + 1.0) / 1023.0) - pq_decode(std::min(code, 1022.0) / 1023.0);
+                    const double behind = pq_decode(double((px_bg >> (10 * k)) & 0x3FFu) / 1023.0);
+                    const bool bad = std::fabs(dn) > 1.5 * step + 4.9e-4 * behind + 1e-3 * want;
+                    beyond += bad;
+                    if (verbose && bad && shown++ < 12)
+                        std::printf("  (%zu, %zu) ch %d: scRGB wants %.4f nits (code %.2f), HDR10 code %.0f; behind code %u\n",
+                                    q % size_t(p.w), q / size_t(p.w), k, want, pq_encode(want) * 1023.0, code,
+                                    (px_bg >> (10 * k)) & 0x3FFu);
+                    sum_abs += std::fabs(dc);
+                    sum_signed += dc;
+                    max_code = std::max(max_code, std::fabs(dc));
+                    sum_abs_nits += std::fabs(dn);
+                    sum_dn += dn;
+                    sum_nits += want;
+                    max_nits = std::max(max_nits, std::fabs(dn));
+                }
+            }
+            const double n = double(drawn) * 3.0;
+            const bool ok = drawn && !outside && !beyond && std::fabs(sum_dn) < 0.003 * sum_nits;
+            failures += !ok;
+            compared++;
+            std::printf("hdr10 %-12s %4dx%-4d paper white %3.0f nits  drawn %zu px  |dcode| mean %.3f max %.2f  bias %+.3f  "
+                        "|dnits| mean %.4f max %.3f  light (mean %.2f nits) off by %.3f%% (net %+.3f%%)  beyond tolerance %zu  "
+                        "untouched px changed %zu  %s\n",
+                        p.name.c_str(), p.w, p.h, double(p.hdr_scale) * kScRgbNits, drawn, sum_abs / std::max(n, 1.0), max_code,
+                        sum_signed / std::max(n, 1.0), sum_abs_nits / std::max(n, 1.0), max_nits,
+                        sum_nits / std::max(n, 1.0), 100.0 * sum_abs_nits / std::max(sum_nits, 1e-9),
+                        100.0 * sum_dn / std::max(sum_nits, 1e-9), beyond, outside, ok ? "SAME" : "DIFFERENT");
+            ui::host::release_buffers();
+            for (auto& [res, tx] : named) gpu_texture_destroy(gdev, tx.first, 0);
+            named.clear();
+            scrgb.destroy(d);
+            hdr10t.destroy(d);
+        }
+        std::printf("%s: %d of %d HDR10 pages differ from scRGB\n", failures || !compared ? "FAILED" : "PASSED", failures,
+                    compared);
+        ui::shutdown();
+        ui::host::shutdown();
+        for (auto& [res, t] : named) gpu_texture_destroy(gdev, t.first, 0);
+        named.clear();
+        gpu_destroy(gdev);
+        urc_hooks_remove();
+        d.destroy();
+        return failures || !compared ? 1 : 0;
+    }
 
     Targets targets;
     int failures = 0, steady_only = 0;
