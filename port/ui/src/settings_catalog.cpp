@@ -186,9 +186,9 @@ std::vector<Note> fg_notes() {
                     "update it, then start the game again."
                   : name + " could not start here: no frames are made.");
     const std::string aa = s::in_use("RSX_AA");
-    if (aa != "4" && !(dlss && aa == "5"))
+    if (aa != "4" && aa != "5" && !(!dlss && aa == "3"))
         warn(dlss ? "It needs FSR 3.1 or DLSS as the Upscaler: no frames are made until one is on."
-                  : "It needs FSR 3.1 as the Upscaler: no frames are made until it is on.");
+                  : "It needs an Upscaler (TAA, FSR 3.1 or DLSS): no frames are made until one is on.");
     if (s::in_use("RSX_HDR") == "1") warn("Off while HDR is on: no frames are made.");
     return out;
 }
@@ -542,8 +542,8 @@ std::vector<TabDesc> make_tabs() {
                     },
                     .changed = hooks::fg_changed,
                     .again = hooks::fg_again},
-                .help = "Makes extra frames between the game's own, so motion looks smoother. It needs FSR 3.1 or DLSS as "
-                        "the Upscaler. FSR 3.1 (AMD) runs on any graphics card; it downloads one file from AMD (30 MB) the "
+                .help = "Makes extra frames between the game's own, so motion looks smoother. FSR 3.1 works with any "
+                        "Upscaler (TAA, FSR 3.1 or DLSS), DLSS with FSR 3.1 or DLSS. FSR 3.1 (AMD) runs on any graphics card; it downloads one file from AMD (30 MB) the "
                         "first time. DLSS (NVIDIA RTX 40 series and newer) downloads NVIDIA's files (9 MB) the first time "
                         "and builds a small part on this PC. Off while HDR is on.",
                 .notes = fg_notes},

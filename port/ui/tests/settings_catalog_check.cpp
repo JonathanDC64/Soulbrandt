@@ -414,7 +414,14 @@ void check_fg_rows() {
     settings::set("RSX_AA", "5");
     check(!has(notes(fg), "as the Upscaler"), "DLSS with the DLSS upscaler: no Upscaler note");
     settings::set("RSX_FG", "1");
-    check(has(notes(fg), "FSR 3.1 as the Upscaler"), "FSR 3.1 frame generation wants FSR 3.1 itself: " + notes(fg));
+    settings::set("RSX_AA", "0");
+    check(has(notes(fg), "needs an Upscaler (TAA, FSR 3.1 or DLSS)"), "FSR 3.1 frame generation wants an Upscaler: " + notes(fg));
+    for (const char* aa : {"3", "5"}) {  // (TAA and DLSS give it its vectors too)
+        settings::set("RSX_AA", aa);
+        check(!has(notes(fg), "Upscaler"), std::string("FSR 3.1 frame generation with RSX_AA=") + aa + ": no Upscaler note");
+    }
+    settings::set("RSX_AA", "1");  // (FXAA: no vectors)
+    check(has(notes(fg), "needs an Upscaler"), "FSR 3.1 frame generation with FXAA: " + notes(fg));
     settings::set("RSX_AA", "4");
     check(!has(notes(fg), "Upscaler") && has(notes(fg), "frame generation file is missing"), "FSR notes: " + notes(fg));
     settings::set("RSX_HDR", "1");

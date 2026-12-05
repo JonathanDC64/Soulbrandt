@@ -111,7 +111,7 @@ Picture mode may come back over the game. The game itself goes on. Question 7.5.
 | | Anti-aliasing | `RSX_AA` | Off, FXAA, SMAA |
 | | Upscaler | `RSX_AA` | Off, TAA, FSR 3.1 (Windows, D3D12), DLSS (Windows, NVIDIA RTX; its files are made from the game's own Settings, until then TAA) |
 | | Quality | `RSX_UPSCALE` | Ultra Performance (33%), Performance (50%), Balanced (58%), Quality (67%), Native (100%); acts only with an Upscaler |
-| | Frame generation | `RSX_FG` | Off, FSR 3.1 (Windows, D3D12), DLSS (Windows, NVIDIA RTX 40 or newer); needs FSR 3.1 or DLSS as the Upscaler; takes effect at once (the swap chain is made again between two frames); the files come from the game's own Settings, until then no frames are made |
+| | Frame generation | `RSX_FG` | Off, FSR 3.1 (Windows, D3D12), DLSS (Windows, NVIDIA RTX 40 or newer); FSR 3.1 works with TAA, FSR 3.1 or DLSS as the Upscaler, DLSS with FSR 3.1 or DLSS; takes effect at once (the swap chain is made again between two frames); the files come from the game's own Settings, until then no frames are made |
 | | Amount | `RSX_FG_MULT` | Auto, 2x, 3x, 4x (FSR 3.1 makes 2x at most; DLSS up to what the card makes; Auto makes 3x or 4x only when the game draws 45 fps or more) |
 | | NVIDIA Reflex | `RSX_FG_REFLEX` | On, On + Boost (DLSS frame generation) |
 | | Scaling filter | `RSX_OUTFILTER` | Bilinear, Sharp |
