@@ -1,9 +1,20 @@
-// The first Python's download by the host (see setup_http.hpp).
+// The host's own downloads (see setup_http.hpp).
 #include "setup_http.hpp"
 
 #ifdef _WIN32
 #include <windows.h>
 #include <winhttp.h>
+#else
+#include "child_process.hpp"
+
+#include <unistd.h>
+
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
+#include <iterator>
+#include <string_view>
 #endif
 
 #include <fstream>
@@ -171,17 +182,177 @@ HttpDownload::Result HttpDownload::get(const char* url, const std::filesystem::p
 
 #else
 
+std::filesystem::path path_tool(const char* name) {
+    const char* path = std::getenv("PATH");
+    std::string_view rest = path ? path : "/usr/bin:/bin";
+    while (!rest.empty()) {
+        const size_t colon = std::min(rest.find(':'), rest.size());
+        const std::string_view dir = rest.substr(0, colon);
+        rest.remove_prefix(std::min(colon + 1, rest.size()));
+        if (dir.empty() || dir[0] != '/') continue;
+        const std::filesystem::path p = std::filesystem::path(std::string(dir)) / name;
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(p, ec) && access(p.c_str(), X_OK) == 0) return p;
+    }
+    return {};
+}
+
+const char* const kPythonGet = R"PY(
+import os, ssl, sys, urllib.error, urllib.request as rq
+url, out = sys.argv[1], sys.argv[2]
+class HttpsOnly(rq.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.lower().startswith("https://"):
+            raise urllib.error.URLError("a redirect away from https: " + newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+ctx = ssl.create_default_context()
+ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+have = os.path.getsize(out) if os.path.isfile(out) else 0
+req = rq.Request(url, headers={"Range": "bytes=%d-" % have} if have else {})
+try:
+    with rq.build_opener(HttpsOnly(), rq.HTTPSHandler(context=ctx)).open(req, timeout=60) as r:
+        with open(out, "ab" if have and r.status == 206 else "wb") as f:
+            while True:
+                piece = r.read(1 << 16)
+                if not piece:
+                    break
+                try:
+                    f.write(piece)
+                    f.flush()
+                except OSError as e:
+                    print("could not write the file: %s" % e, file=sys.stderr)
+                    sys.exit(3)
+except Exception as e:
+    print("%s: %s" % (type(e).__name__, e), file=sys.stderr)
+    sys.exit(1)
+)PY";
+
 const char* HttpDownload::library() {
     return nullptr;
 }
 
 void HttpDownload::close_handles() {}
 
-void HttpDownload::stop() {}
+void HttpDownload::stop() {
+    std::lock_guard<std::mutex> lock(mLock);
+    if (mTool) mTool->stop();
+}
 
-HttpDownload::Result HttpDownload::get(const char*, const std::filesystem::path&, const std::function<void()>&,
-                                       const std::function<bool()>&) {
-    mWhy = "no download of the host's own here";
+namespace {
+
+unsigned long long size_of(const std::filesystem::path& p) {
+    std::error_code ec;
+    const auto n = std::filesystem::file_size(p, ec);
+    return ec ? 0 : (unsigned long long)n;
+}
+
+}  // namespace
+
+HttpDownload::Result HttpDownload::get(const char* url, const std::filesystem::path& part,
+                                       const std::function<void()>& each, const std::function<bool()>& stopping) {
+    mWhy.clear();
+    mWriteFailed = false;
+    mResumed = false;
+    const std::string file = part.string();  // (UTF-8 here)
+    struct Tool {
+        const char* name;
+        std::vector<std::string> args;
+        int write_failed;  // its exit when the file could not be written
+    };
+    // The first Python's options (setup_python.cpp download and download_other): -q / --no-config first, so no
+    // curlrc or wgetrc of the player's changes what they do; https only, TLS 1.2 or later; a minute with no data
+    // ends the try; the .part file carried on from its size.
+    const Tool tools[] = {
+        {"curl",
+         {"-q", "--fail", "--location", "--proto", "=https", "--tlsv1.2", "--silent", "--show-error",
+          "--connect-timeout", "60", "--speed-limit", "1", "--speed-time", "60", "-C", "-", "-o", file, url},
+         23},
+        {"wget",
+         {"--no-config", "--quiet", "--continue", "--tries=1", "--timeout=60", "--secure-protocol=TLSv1_2", "-O", file,
+          url},
+         3},
+        {"python3", {"-I", "-c", kPythonGet, url, file}, 3},
+    };
+    std::string tried;
+    const auto note = [&](const std::string& s) { tried += (tried.empty() ? "" : ", ") + s; };
+    bool restarted = false;
+    for (size_t i = 0; i < std::size(tools); i++) {
+        const Tool& t = tools[i];
+        const std::filesystem::path exe = path_tool(t.name);
+        if (exe.empty()) {
+            note(std::string("no ") + t.name + " on PATH");
+            continue;
+        }
+        const unsigned long long had = size_of(part);
+        // (the waits' state is made before the process, so it outlives the process's reading thread)
+        std::mutex m;
+        std::condition_variable wake;
+        bool ended = false;
+        int status = 0;
+        std::string last;  // its last line: what went wrong
+        ChildProcess child;
+        {
+            std::lock_guard<std::mutex> lock(mLock);
+            if (stopping()) return Result::Stopped;
+            mTool = &child;
+        }
+        const bool started = child.start(
+            exe, t.args,
+            [&](std::string line) {
+                std::lock_guard<std::mutex> lock(m);
+                if (!line.empty()) last = std::move(line);
+            },
+            [&](int s, bool) {
+                {
+                    std::lock_guard<std::mutex> lock(m);
+                    ended = true;
+                    status = s;
+                }
+                wake.notify_all();
+            },
+            part.parent_path());
+        if (started) {
+            if (stopping()) child.stop();  // (a stop() that came while it started)
+            std::unique_lock<std::mutex> lock(m);
+            while (!ended) {
+                wake.wait_for(lock, std::chrono::milliseconds(250));
+                if (ended) break;
+                lock.unlock();
+                if (stopping()) child.stop();
+                else if (each) each();
+                lock.lock();
+            }
+        }
+        {
+            std::lock_guard<std::mutex> lock(mLock);
+            mTool = nullptr;
+        }
+        if (!started) {
+            note(std::string(t.name) + " did not start (" + child.why() + ")");
+            continue;
+        }
+        if (stopping()) return Result::Stopped;
+        if (each) each();
+        if (status == 0) {
+            mResumed = had > 0;
+            return Result::Ok;
+        }
+        if (i == 0 && status == 33 && !restarted) {  // (curl's "cannot resume": the server ignored the range)
+            restarted = true;
+            std::error_code ec;
+            std::filesystem::remove(part, ec);
+            i--;
+            continue;
+        }
+        if (i > 0 && status == 2) {  // (a wget too old for its options: the next one)
+            note(std::string(t.name) + " refused its options (exit 2)");
+            continue;
+        }
+        mWriteFailed = status == t.write_failed;
+        mWhy = std::string(t.name) + " exit " + std::to_string(status) + (last.empty() ? "" : ": " + last);
+        return Result::Failed;
+    }
+    mWhy = "it needs curl, wget or python3 (" + tried + ")";
     return Result::Failed;
 }
 

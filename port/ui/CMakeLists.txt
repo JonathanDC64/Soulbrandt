@@ -426,8 +426,9 @@ if(WIN32)
 endif()
 
 # The same on a Linux with no curl (tests/setup_fetch_linux_check.cpp, issue #521): wget, the system's own python3, a
-# resume with each, a wget that refuses its options, and none of them. PATH is a folder of links to the tools each
-# case may use. It downloads the pinned archive (35 MB) five times. Linux only. Built on demand:
+# resume with each, a wget that refuses its options, and none of them; then the host's own download (setup_http.hpp)
+# with curl, wget and python3 alone, and with none. PATH is a folder of links to the tools each case may use. It
+# downloads the pinned archive (35 MB) eleven times. Linux only. Built on demand:
 #   cmake --build <build> --target setup_fetch_linux_check, then setup_fetch_linux_check <a new folder>
 if(UNIX AND NOT APPLE)
   add_executable(setup_fetch_linux_check EXCLUDE_FROM_ALL tests/setup_fetch_linux_check.cpp src/setup_python.cpp
