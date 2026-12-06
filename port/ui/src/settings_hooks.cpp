@@ -54,6 +54,11 @@ extern "C" const char* rsxc_fg_why_text(int why);
 // render size, the output size and the render size as a percent of the output. Only a PS3RECOMP_RSX_HAL runtime has
 // it (port/CMakeLists.txt gives this file that define with the others'): without it the footer is not shown.
 extern "C" int rsxc_up_drawing(unsigned* rw, unsigned* rh, unsigned* ow, unsigned* oh, unsigned* pct);
+// Why the Upscaler's FSR 3.1 or DLSS is not running (rsxc_dlss.inc, the D3D12 renderer): a code, 0 while it runs or
+// is not the choice, and its words. Only a PS3RECOMP_RSX_HAL runtime has them (port/CMakeLists.txt gives this file
+// that define with the others'): without the route switch they are not there to link to, and the note stays empty.
+extern "C" int rsxc_up_why(void);
+extern "C" const char* rsxc_up_why_text(int why);
 #endif
 
 namespace ui::catalog::hooks {
@@ -648,6 +653,16 @@ bool nvidia_gpu() {
 
 bool dlaa_dir_given() {
     return settings::dlss_dir_given();
+}
+
+std::string upscaler_why() {
+#if defined(_WIN32) && defined(PS3RECOMP_RSX_HAL)
+    const int why = rsxc_up_why();
+    const char* text = why ? rsxc_up_why_text(why) : nullptr;
+    return text ? text : "";
+#else
+    return "";
+#endif
 }
 
 bool up_drawing(UpDrawing& out) {
