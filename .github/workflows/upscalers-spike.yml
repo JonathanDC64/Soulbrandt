@@ -1,0 +1,115 @@
+# Spike (docs/197 section 5): AMD's FSR 3.1 upscaler and frame generation, Vulkan backend, built from AMD's MIT source
+# (tools/ffx) on Linux and on a Mac, then loaded and run by the smoke test (4 frames of each, output read back).
+#
+# AMD's SDK is fetched here at the pinned tag, never committed. Linux makes the shader headers (DXC + spirv-cross) and
+# runs on Mesa's CPU driver (lavapipe); the Mac takes those headers (no DXC needed) and runs on MoltenVK on the
+# runner's paravirtual GPU. Not a required check: GitHub's Macs sometimes never come.
+name: Upscalers spike
+
+on:
+  push:
+    branches: [ 'spike/ffx-*' ]
+    paths: [ 'tools/ffx/**', '.github/workflows/upscalers-spike.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FFX_SDK_TAG: v2.4.0
+  FFX_SDK_COMMIT: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+  DXC_TAG: v1.9.2609
+  DXC_ASSET: linux_dxc_2026_09_28.x86_x64.tar.gz
+
+jobs:
+  linux:
+    name: FSR from source (Linux x64, lavapipe)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: AMD's SDK (pinned tag)
+        run: |
+          git clone -q --depth 1 --branch "$FFX_SDK_TAG" https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK.git "$RUNNER_TEMP/ffx-sdk"
+          test "$(git -C "$RUNNER_TEMP/ffx-sdk" rev-parse HEAD)" = "$FFX_SDK_COMMIT"
+
+      - name: Tools (Vulkan headers and loader, lavapipe, spirv-cross, DXC)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build libvulkan-dev mesa-vulkan-drivers spirv-cross > /dev/null
+          mkdir -p "$RUNNER_TEMP/dxc"
+          gh release download "$DXC_TAG" --repo microsoft/DirectXShaderCompiler --pattern "$DXC_ASSET" --dir "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP/$DXC_ASSET" -C "$RUNNER_TEMP/dxc"
+          echo "$RUNNER_TEMP/dxc/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/dxc/lib" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          cmake -S tools/ffx -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DFFX_KIT="$RUNNER_TEMP/ffx-sdk/Kits/FidelityFX"
+          ninja -C build -k 0
+
+      - name: Exports (only the five ffx calls)
+        run: |
+          for l in build/*.so; do
+            echo "== $(basename "$l"): $(nm -D --defined-only "$l" | awk '$2=="T"{print $3}' | tr '\n' ' ')"
+            n=$(nm -D --defined-only "$l" | awk '$2=="T"' | wc -l)
+            [ "$n" = 5 ] || { echo "::error::$l exports $n calls, want 5"; exit 1; }
+          done
+
+      - name: Smoke test (lavapipe)
+        working-directory: build
+        env:
+          FFX_SMOKE_DEVICE: llvmpipe
+        run: timeout 900 ./ffx_smoke ./libamd_fidelityfx_upscaler_vk.so ./libamd_fidelityfx_framegeneration_vk.so
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ffx-shader-headers
+          path: build/ffx/gen
+          retention-days: 7
+
+  mac:
+    name: FSR from source (macOS arm64, MoltenVK)
+    needs: linux
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ffx-shader-headers
+          path: ${{ runner.temp }}/ffx-gen
+
+      - name: AMD's SDK (pinned tag)
+        run: |
+          git clone -q --depth 1 --branch "$FFX_SDK_TAG" https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK.git "$RUNNER_TEMP/ffx-sdk"
+          test "$(git -C "$RUNNER_TEMP/ffx-sdk" rev-parse HEAD)" = "$FFX_SDK_COMMIT"
+
+      - name: Tools (Vulkan headers and loader, MoltenVK)
+        run: brew install ninja vulkan-headers vulkan-loader molten-vk
+
+      - name: Build
+        run: |
+          cmake -S tools/ffx -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DFFX_KIT="$RUNNER_TEMP/ffx-sdk/Kits/FidelityFX" -DFFX_GEN_DIR="$RUNNER_TEMP/ffx-gen" \
+            -DCMAKE_PREFIX_PATH=/opt/homebrew
+          ninja -C build -k 0
+
+      - name: Exports and libraries
+        run: |
+          for l in build/*.dylib; do
+            echo "== $(basename "$l"): $(nm -gU "$l" | awk '$2=="T"{print $3}' | tr '\n' ' ')"
+            otool -L "$l" | tail -n +2
+            n=$(nm -gU "$l" | awk '$2=="T"' | wc -l | tr -d ' ')
+            [ "$n" = 5 ] || { echo "::error::$l exports $n calls, want 5"; exit 1; }
+          done
+
+      - name: Smoke test (MoltenVK)
+        working-directory: build
+        env:
+          DYLD_FALLBACK_LIBRARY_PATH: /opt/homebrew/lib
+        run: ./ffx_smoke ./libamd_fidelityfx_upscaler_vk.dylib ./libamd_fidelityfx_framegeneration_vk.dylib
