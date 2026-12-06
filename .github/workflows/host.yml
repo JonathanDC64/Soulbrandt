@@ -380,6 +380,15 @@ jobs:
           cmake --build build/host --target settings_catalog_check
           build/host/ui/settings_catalog_check.exe
 
+      # The DLSS upscaler's and DLSS frame generation's setup jobs (port/ui/tests/dlss_jobs_check.cpp): asked for together
+      # at the game's start, they take turns on setup's engine instead of failing with "Setup is already running." The
+      # jobs are a stand-in script that takes the engine's own run lock. Windows only.
+      - name: DLSS setup jobs take turns
+        shell: bash
+        run: |
+          cmake --build build/host --target dlss_jobs_check
+          build/host/ui/dlss_jobs_check.exe tools/setup "$(command -v python)"
+
       # The menus' looks on their own (port/ui/tests/ui_style_check.cpp): each look's sheet, in RmlUi without a window.
       # Linux runs it below.
       - name: The menus' looks

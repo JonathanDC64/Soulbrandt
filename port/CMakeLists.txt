@@ -985,7 +985,8 @@ if(_des_hal)
         # of it (DES_UI_RENDER=gpu). Without the switch render_gpu.cpp is an empty file.
         set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/ui/src/host.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/ui/src/render_gpu.cpp"
             TARGET_DIRECTORY des_ui APPEND PROPERTY COMPILE_DEFINITIONS PS3RECOMP_RSX_HAL=1)
-        # The Upscaler row's "why not" note asks the renderer (rsxc_up_why): only a runtime with the switch has it.
+        # The Upscaler row's "why not" note (rsxc_up_why) and its footer, what drew the last scene
+        # (rsxc_up_drawing), ask the renderer: only a runtime with the switch has them.
         set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/ui/src/settings_hooks.cpp"
             TARGET_DIRECTORY des_ui APPEND PROPERTY COMPILE_DEFINITIONS PS3RECOMP_RSX_HAL=1)
         set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/ui/src/render_gpu.cpp" TARGET_DIRECTORY des_ui

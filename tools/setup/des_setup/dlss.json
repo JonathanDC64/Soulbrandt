@@ -4,6 +4,8 @@
  "commit": "9981c6350dc58c0ce21f024fd65e31e851c31689",
  "base": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/",
  "licence": "LICENSE.txt",
+ "licence_title": "NVIDIA DLSS SDK licence",
+ "page_base": "https://github.com/NVIDIA/DLSS/blob/9981c6350dc58c0ce21f024fd65e31e851c31689/",
  "model": "lib/Windows_x86_64/rel/nvngx_dlss.dll",
  "files": [
   {"path": "include/nvsdk_ngx.h", "size": 40289, "sha256": "dc38e7467cf415379c9d12ae1b6e4a494c453ed92720fb53e92aecb523e7b848"},

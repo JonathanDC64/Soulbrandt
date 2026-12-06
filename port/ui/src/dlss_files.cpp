@@ -5,6 +5,7 @@
 #include "setup_engine.hpp"
 #include "settings.hpp"
 #include "setup_protocol.hpp"
+#include "setup_slot.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -42,7 +43,8 @@ struct Job {
     setup::Engine engine;  // (destroyed after nothing it reads: its end stops the process)
     setup::Status status;
     Step step = Step::Idle;
-    fs::path licence;
+    bool waiting = false;                // step is asked for, and the engine is another job's: poll() starts it
+    std::vector<std::string> waitingArgs;
     std::string why;
 };
 
@@ -51,12 +53,25 @@ Job& job() {
     return j;
 }
 
+// Starts the engine on `args` for `step`, which holds the slot (setup_slot.hpp). False, with why, when it cannot start;
+// the slot is given back then.
+bool launch(Job& j, Step step, const std::vector<std::string>& args) {
+    if (!j.engine.start_command(args)) {
+        setup::slot_release();
+        j.why = j.engine.why().empty() ? "setup could not start" : j.engine.why();
+        std::fprintf(stderr, "[ui] DLSS: the job could not start (%s)\n", j.why.c_str());
+        return false;
+    }
+    j.step = step;
+    std::fprintf(stderr, "[ui] DLSS: the build job started\n");
+    return true;
+}
+
 bool start(Step step, const std::vector<std::string>& what) {
     Job& j = job();
 #ifdef _WIN32
     if (j.step != Step::Idle) return false;
     j.why.clear();
-    j.licence.clear();
     j.status = {};
     std::vector<std::string> args = {"dlss", "--data", path_utf8(setup::data_dir())};
     args.insert(args.end(), what.begin(), what.end());
@@ -66,14 +81,15 @@ bool start(Step step, const std::vector<std::string>& what) {
         args.push_back("--bridge");
         args.push_back(src);
     }
-    if (!j.engine.start_command(args)) {
-        j.why = j.engine.why().empty() ? "setup could not start" : j.engine.why();
-        std::fprintf(stderr, "[ui] DLSS: the job could not start (%s)\n", j.why.c_str());
-        return false;
+    // The other job holds the engine: wait for it, never fail with "Setup is already running." (poll() starts this one).
+    if (!setup::slot_take()) {
+        j.step = step;
+        j.waiting = true;
+        j.waitingArgs = std::move(args);
+        std::fprintf(stderr, "[ui] DLSS: the build job waits for the other setup job\n");
+        return true;
     }
-    j.step = step;
-    std::fprintf(stderr, "[ui] DLSS: the %s job started\n", step == Step::Licence ? "licence" : "build");
-    return true;
+    return launch(j, step, args);
 #else
     (void)step;
     (void)what;
@@ -135,10 +151,6 @@ bool present() {
 #endif
 }
 
-bool fetch_licence() {
-    return start(Step::Licence, {"--licence"});
-}
-
 bool build(const std::string& licence) {
     return start(Step::Build, {"--accept", licence});
 }
@@ -146,22 +158,22 @@ bool build(const std::string& licence) {
 Result poll() {
     Job& j = job();
     if (j.step == Step::Idle) return Result::None;
+    if (j.waiting) {
+        if (!setup::slot_take()) return Result::None;
+        j.waiting = false;
+        const std::vector<std::string> args = std::move(j.waitingArgs);
+        if (launch(j, j.step, args)) return Result::None;
+        j.step = Step::Idle;
+        return Result::Failed;  // (why() says why)
+    }
     j.engine.poll(j.status);
     if (!j.status.finished()) return Result::None;
-    const Step was = j.step;
+    setup::slot_release();
     j.step = Step::Idle;
     const setup::Status& s = j.status;
     if (s.result == "stopped") return Result::None;
-    if (s.result == "ok") {
-        if (was == Step::Build) return Result::Built;
-        if (!s.file.empty()) {
-            j.licence = from_utf8(s.file);
-            return Result::Licence;
-        }
-        j.why = "setup gave no licence text";
-    } else {
-        j.why = s.errorText.empty() ? std::string("setup stopped") : s.errorText;
-    }
+    if (s.result == "ok") return Result::Built;
+    j.why = s.errorText.empty() ? std::string("setup stopped") : s.errorText;
     std::fprintf(stderr, "[ui] DLSS: the job failed (%s)\n", j.why.c_str());
     return Result::Failed;
 }
@@ -179,16 +191,18 @@ int permille() {
     return j.status.progress == "dlss" ? static_cast<int>(j.status.progressN) : 0;
 }
 
-fs::path licence() {
-    return job().licence;
-}
-
 std::string why() {
     return job().why;
 }
 
 void stop() {
     Job& j = job();
+    if (j.waiting) {  // (never started: nothing to end)
+        j.waiting = false;
+        j.waitingArgs.clear();
+        j.step = Step::Idle;
+        return;
+    }
     j.engine.stop();
 }
 

@@ -7,6 +7,7 @@
 #include "settings.hpp"
 #include "setup_engine.hpp"
 #include "setup_pc.hpp"
+#include "setup_vendor_window.hpp"
 #include "ui.hpp"
 
 #include <algorithm>
@@ -499,6 +500,16 @@ void SetupChoicesWindow::finish() {
     std::error_code ec;  // (RPCS3's settings have had their turn: setup's own file, docs/90 3.5)
     std::filesystem::remove(rpcs3_settings_file(), ec);
     std::fprintf(stderr, "[setup] options: %s\n", setup_options_summary().c_str());
+    // The options are kept. One more page, only where this PC can use files from NVIDIA or AMD: they can be got now, or
+    // skipped (the game asks at the pick, as before). It closes this page when it is done.
+    if (SetupVendorWindow::needed()) {
+        push(std::make_unique<SetupVendorWindow>(SetupVendorWindow::Props{.onDone = [this] { complete(); }}));
+        return;
+    }
+    complete();
+}
+
+void SetupChoicesWindow::complete() {
     if (mProps.onFinish) mProps.onFinish();
     pop();
 }
