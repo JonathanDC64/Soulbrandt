@@ -459,15 +459,18 @@ void check_fg_rows() {
 
     check(settings::get("RSX_FG_REFLEX") == "0", "Reflex defaults to Off: " + settings::get("RSX_FG_REFLEX"));
 
-    // Which choices the Frame generation row lists: FSR 3.1 and DLSS on D3D12 with a card that can; a saved one stays.
+    // Which choices the Frame generation row lists: FSR 3.1, and DLSS with a card that can, on either renderer; a saved
+    // one stays.
     check(values(fg, "0") == "0,1,2", "Frame generation lists Off, FSR 3.1, DLSS: " + values(fg, "0"));
     g_fgGpu = false;
     check(values(fg, "0") == "0,1", "no DLSS without an RTX 40: " + values(fg, "0"));
     check(values(fg, "2") == "0,1,2", "a saved DLSS stays listed: " + values(fg, "2"));
     g_fgGpu = true;
     g_d3d12 = false;
-    check(values(fg, "0") == "0", "only Off off D3D12: " + values(fg, "0"));
-    check(values(fg, "1") == "0,1", "a saved FSR 3.1 stays listed: " + values(fg, "1"));
+    check(values(fg, "0") == "0,1,2", "Vulkan lists Off, FSR 3.1, DLSS: " + values(fg, "0"));
+    g_fgGpu = false;
+    check(values(fg, "0") == "0,1", "no DLSS on Vulkan without an RTX 40: " + values(fg, "0"));
+    g_fgGpu = true;
     g_d3d12 = true;
 
     // Amount shows only while an engine is chosen. Reflex is its own row, not gated on the engine: it shows with D3D12
@@ -579,7 +582,7 @@ void check_fg_rows() {
     settings::set("RSX_AA", "4");
     settings::set("RSX_HDR", "0");
     g_d3d12 = false;
-    check(has(notes(fg), "needs D3D12"), "D3D12 note: " + notes(fg));
+    check(!has(notes(fg), "D3D12"), "frame generation on Vulkan names D3D12: " + notes(fg));
     g_d3d12 = true;
     settings::set("RSX_FG", "0");
     check(notes(fg).empty() && notes(amount).empty(), "no notes with frame generation off");
@@ -781,10 +784,14 @@ void check_upscaler_locks() {
     check(dlss.disabled && !dlss.reason.empty(), "a locked DLSS is not an item that is disabled with a reason");
     check(!ui::rows::pick(*up, 3), "a locked DLSS was picked");
     check(settings::get("RSX_AA") == "0", "picking a locked DLSS changed RSX_AA to " + settings::get("RSX_AA"));
-    // Off D3D12 (Vulkan) FSR 3.1 runs too; DLSS stays locked, for the renderer before the card.
+    // Off D3D12 (Vulkan) FSR 3.1 and DLSS run too: DLSS is locked for the card only.
     g_d3d12 = false;
     check(locked_of("4").empty(), "FSR 3.1 locked off D3D12: " + locked_of("4"));
-    check(locked_of("5").find("D3D12") != std::string::npos, "DLSS's reason off D3D12 does not name D3D12: " + locked_of("5"));
+    check(locked_of("5").find("NVIDIA") != std::string::npos && locked_of("5").find("D3D12") == std::string::npos,
+          "DLSS's reason off D3D12 is not the card's: " + locked_of("5"));
+    g_nvidia = true;
+    check(locked_of("5").empty(), "DLSS locked on Vulkan with an NVIDIA card: " + locked_of("5"));
+    g_nvidia = false;
     // Stepping from TAA goes to FSR 3.1 on either renderer, and no further while DLSS is locked.
     settings::set("RSX_AA", "3");
     check(ui::rows::step(*up, 1) && settings::get("RSX_AA") == "4", "did not step from TAA to FSR 3.1 off D3D12");

@@ -22,6 +22,10 @@ std::filesystem::path dir();
 // Both files are in dir(). Windows only (false elsewhere). Two stat calls.
 bool present();
 
+// The Vulkan renderer's DLSS frame generation can load its files: present(), and NVIDIA's frame generation model
+// (nvngx_dlssg.dll) beside them, which the same job puts there. Windows only (false elsewhere).
+bool fg_present();
+
 // The PC has an NVIDIA graphics adapter (a hardware one of DXGI's: vendor 0x10DE; DES_RENDERER_GPU_ID=<vendor>:<device>
 // in hex stands in for it, in tests). Not whether it is an RTX: the renderer falls back to TAA with a log line on a
 // card without DLSS. Windows only (false elsewhere); asked once.

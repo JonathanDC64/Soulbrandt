@@ -29,6 +29,7 @@ namespace fs = std::filesystem;
 
 constexpr char kBridge[] = "des_dlss_bridge.dll";
 constexpr char kModel[] = "nvngx_dlss.dll";
+constexpr char kFgModel[] = "nvngx_dlssg.dll";   // (the Vulkan renderer's DLSS frame generation: dlss.py puts it there too)
 
 fs::path from_utf8(const std::string& s) {
     return fs::path(std::u8string(s.begin(), s.end()));
@@ -146,6 +147,15 @@ bool present() {
 #ifdef _WIN32
     const fs::path folder = dir();
     return !folder.empty() && is_file(folder / kBridge) && is_file(folder / kModel);
+#else
+    return false;
+#endif
+}
+
+bool fg_present() {
+#ifdef _WIN32
+    const fs::path folder = dir();
+    return present() && is_file(folder / kFgModel);
 #else
     return false;
 #endif
