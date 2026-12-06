@@ -86,6 +86,10 @@ bool upscaler_on() {
     return v == "3" || v == "4" || v == "5";
 }
 
+bool dlss_chosen() {
+    return s::in_use("RSX_AA") == "5";
+}
+
 std::string aa_row_value(const std::string& v) {
     return v == "3" || v == "4" || v == "5" ? "0" : v;
 }
@@ -413,6 +417,13 @@ std::vector<TabDesc> make_tabs() {
                         out.push_back({Note::Kind::Info, "Render resolution and HUD and menus follow the window."});
                     return out;
                 }})),
+            // The model DLSS runs (the renderer reads RSX_DLSS_PRESET live and remakes DLSS about 30 frames after a change).
+            only(dlss_chosen, preview({.label = "DLSS model", .key = "RSX_DLSS_PRESET",
+                .kind = ChoiceRow{.choices = {{"", "Auto"}, {"K", "Transformer (K)"}, {"M", "Transformer 2 (M)"},
+                    {"E", "CNN (E)"}, {"default", "NVIDIA's default"}}},
+                .help = "Which DLSS model runs. Auto: the transformer model, or the lighter CNN model on graphics cards "
+                        "with under 7 GB of video memory. A change shows after about a second. The NVIDIA app's DLSS "
+                        "override, when set, wins over this."})),
             // (a Frame generation row, FSR 3.1 / DLSS, goes here, after the Upscaler and its Quality)
         }},
         {"Textures", {

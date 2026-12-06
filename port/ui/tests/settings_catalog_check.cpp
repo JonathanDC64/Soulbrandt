@@ -296,6 +296,7 @@ void check_aa_rows() {
     const catalog::RowDesc* aa = nullptr;
     const catalog::RowDesc* up = nullptr;
     const catalog::RowDesc* quality = nullptr;
+    const catalog::RowDesc* model = nullptr;
     for (const catalog::TabDesc& tab : catalog::tabs())
         for (const catalog::SectionDesc& s : tab.sections)
             for (const catalog::RowDesc& r : s.rows) {
@@ -303,6 +304,7 @@ void check_aa_rows() {
                 if (r.label == "Anti-aliasing") aa = &r;
                 if (r.label == "Upscaler") up = &r;
                 if (r.label == "Quality") quality = &r;
+                if (r.label == "DLSS model") model = &r;
             }
     const auto* aaKind = aa ? std::get_if<catalog::ChoiceRow>(&aa->kind) : nullptr;
     const auto* upKind = up ? std::get_if<catalog::ChoiceRow>(&up->kind) : nullptr;
@@ -320,8 +322,23 @@ void check_aa_rows() {
         check(upKind->counts_as(value) == upShows[v], "Upscaler shows " + upKind->counts_as(value) + " for " + value);
         settings::set("RSX_AA", value);
         check(quality->when() == (v >= 3), "Quality's shown state for RSX_AA=" + value);
+        if (model && model->when) check(model->when() == (v == 5), "DLSS model's shown state for RSX_AA=" + value);
     }
     settings::set("RSX_AA", "0");
+
+    // DLSS model: RSX_DLSS_PRESET, live; Auto (unset) first and the default, then the models by their letters.
+    const auto* modelKind = model ? std::get_if<catalog::ChoiceRow>(&model->kind) : nullptr;
+    check(modelKind && model->key == "RSX_DLSS_PRESET" && model->when, "the DLSS model row, on RSX_DLSS_PRESET, shown by a rule");
+    if (!modelKind) return;
+    check(settings::get("RSX_DLSS_PRESET").empty(), "RSX_DLSS_PRESET defaults to unset (Auto)");
+    const char* const wanted[5][2] = {{"", "Auto"}, {"K", "Transformer (K)"}, {"M", "Transformer 2 (M)"},
+        {"E", "CNN (E)"}, {"default", "NVIDIA's default"}};
+    check(modelKind->choices.size() == 5, "five DLSS models");
+    for (size_t i = 0; i < modelKind->choices.size() && i < 5; i++)
+        check(modelKind->choices[i].value == wanted[i][0] && modelKind->choices[i].label == wanted[i][1],
+              std::string("the DLSS model choice ") + wanted[i][1]);
+    const settings::Def* def = settings::find("RSX_DLSS_PRESET");
+    check(def && def->apply == settings::Apply::Live, "RSX_DLSS_PRESET is live (the renderer reads it each frame)");
 }
 
 void check_coop_tab() {
