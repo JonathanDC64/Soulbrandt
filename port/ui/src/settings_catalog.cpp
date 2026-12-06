@@ -293,7 +293,9 @@ std::vector<TabDesc> make_tabs() {
                 "Shows the game's frame rate at the top of the screen, to see how a mod or a setting runs. Frame times "
                 "adds a graph of the last 120 frames, with a line at the frame time Frame rate allows (with Unlocked, "
                 "a typical frame's); a frame that came late shows in amber. The 1% low is the frame rate of the "
-                "slowest 1% of the frames of the last 10 seconds, so a load shows in it for a while.")),
+                "slowest 1% of the frames of the last 10 seconds, so a load shows in it for a while. While frame generation "
+                "makes frames, the frame rate is the frames shown, and a small line under it gives the game's own rate and "
+                "the amount (Base 170, DLSS FG x2); when it makes none, that line says why (paused, or off).")),
             own_setting(choice("Counter position", "fps_counter_at",
                 {{"", "Top right"}, {"centre", "Top centre"}, {"left", "Top left"}},
                 "Where the frame rate counter sits. Top right is above the area name; Top left covers the HUD's bars "
