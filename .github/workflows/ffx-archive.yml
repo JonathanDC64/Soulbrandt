@@ -180,7 +180,8 @@ jobs:
               links=$(readelf -d "$l" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
               glibc=$(objdump -T "$l" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
               echo "== $(basename "$l"): newest $glibc"
-              allowed='^(libvulkan\.so\.1|libstdc\+\+\.so\.6|libm\.so\.6|libgcc_s\.so\.1|libc\.so\.6)$'
+              # (ld-linux: glibc's own loader, for thread-local storage)
+              allowed='^(libvulkan\.so\.1|libstdc\+\+\.so\.6|libm\.so\.6|libgcc_s\.so\.1|libc\.so\.6|ld-linux-x86-64\.so\.2)$'
             else
               calls=$(nm -gU "$l" | awk '$2=="T"{print $3}' | sed 's/^_//')
               links=$(otool -L "$l" | tail -n +3 | awk '{print $1}')
