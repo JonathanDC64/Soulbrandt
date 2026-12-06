@@ -588,11 +588,10 @@ std::vector<TabDesc> make_tabs() {
                     .live = [](const std::string& current) {
                         hooks::aa_seen(current);
                         const bool d3d12 = hooks::renderer_is_d3d12();
-                        const std::string no_d3d12 = "needs the D3D12 renderer";
                         std::vector<Choice> list = {{"0", "Off", true}, {"3", "TAA"}};
-                        list.push_back({"4", "FSR 3.1", false, d3d12 ? "" : no_d3d12});
+                        list.push_back({"4", "FSR 3.1"});  // (on both renderers: AMD's files for the one in use)
                         list.push_back({"5", "DLSS", false,
-                            !d3d12 ? no_d3d12 : !hooks::nvidia_gpu() ? "needs an NVIDIA RTX card" : ""});
+                            !d3d12 ? "needs the D3D12 renderer" : !hooks::nvidia_gpu() ? "needs an NVIDIA RTX card" : ""});
                         return list;
                     },
                     .counts_as = upscaler_row_value,
@@ -600,7 +599,7 @@ std::vector<TabDesc> make_tabs() {
                     .again = hooks::aa_again},
                 .help = "What smooths the edges and scales the 3D picture up to the window, in place of "
                         "Anti-aliasing. TAA blends several frames, so thin railings and branches stop shimmering. FSR "
-                        "3.1 (AMD) is steadier on fine edges; it downloads AMD's files (87 MB, with the one frame generation uses) the first time. DLSS "
+                        "3.1 (AMD) is steadier on fine edges; it downloads AMD's files (73 to 87 MB, by renderer) the first time. DLSS "
                         "(NVIDIA RTX cards) is the sharpest; it downloads NVIDIA's files (63 MB) the first time and "
                         "builds a small part on this PC.",
                 .notes = [] {  // (the text changes as the files come: a note, not a LiveNote)
@@ -634,9 +633,7 @@ std::vector<TabDesc> make_tabs() {
                         return out;
                     }
                     if (s::in_use("RSX_AA") != "4") return out;
-                    if (!hooks::renderer_is_d3d12()) {
-                        out.push_back({Note::Kind::Warning, "FSR needs D3D12 (Renderer): TAA runs instead."});
-                    } else if (const hooks::FsrFiles files = hooks::fsr_files(); files == hooks::FsrFiles::Downloading) {
+                    if (const hooks::FsrFiles files = hooks::fsr_files(); files == hooks::FsrFiles::Downloading) {
                         out.push_back({Note::Kind::Info, "Downloading AMD's files: " + hooks::fsr_progress()});
                     } else if (files == hooks::FsrFiles::Missing) {
                         out.push_back({Note::Kind::Warning, "AMD's files are missing: TAA runs. Pick FSR 3.1 again to "

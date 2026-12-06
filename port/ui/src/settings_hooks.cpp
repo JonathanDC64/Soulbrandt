@@ -548,7 +548,8 @@ void fg_fsr_begin() {
     const bool all = !ffx::present();
     fsr_ask("Download AMD's frame generation file?",
             std::string("FSR 3.1 frame generation needs ") +
-                (all ? "three files from AMD (87 MB; the Upscaler's two come with it)." : "one file from AMD (30 MB)."),
+                (all ? "three files from AMD (" + ffx::megabytes(ffx::total()) + "; the Upscaler's two come with it)."
+                     : "one file from AMD (" + ffx::megabytes(ffx::frame_generation_size()) + ")."),
             "Frame generation switches on when the download is done.", go, [] { settings::set("RSX_FG", sFgBefore); });
 }
 
@@ -774,9 +775,11 @@ void aa_seen(const std::string& value) {
 void aa_changed() {
     // (the Upscaler row's Off: only an upscaler's value gets here as "0"; Anti-aliasing's last choice comes back)
     if (settings::in_use("RSX_AA") == "0" && sAaLast != "0") return settings::set("RSX_AA", sAaLast);
-    if (!renderer_is_d3d12()) return;
-    if (dlaa_chosen()) return dlaa_begin(false);
-    if (!fsr_chosen() || ffx::present()) return;
+    if (dlaa_chosen()) {
+        if (renderer_is_d3d12()) dlaa_begin(false);
+        return;
+    }
+    if (!fsr_chosen() || ffx::present()) return;  // (FSR 3.1 runs on both renderers: AMD's set for the one in use)
     if (ffx::state() == ffx::State::Running) {  // (a download is on already, for frame generation: this one rides on it)
         sAaWatching = true;
         files::pick(Kind::Fsr).begin("RSX_AA", sAaBefore);
@@ -785,7 +788,8 @@ void aa_changed() {
     const auto go = [] { fsr_download("RSX_AA", sAaBefore, sAaWatching); };
     if (fsr_receipt()) return go();
     fsr_ask("Download AMD's FSR files?",
-            "FSR 3.1 needs three files from AMD (87 MB: two for the Upscaler, one for frame generation).",
+            "FSR 3.1 needs three files from AMD (" + ffx::megabytes(ffx::total()) +
+                ": two for the Upscaler, one for frame generation).",
             "TAA runs until they are in place.", go, [] { settings::set("RSX_AA", sAaBefore); });
 }
 

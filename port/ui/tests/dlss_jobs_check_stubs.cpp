@@ -36,6 +36,10 @@ std::filesystem::path program_path() {
 std::wstring widen(const std::string& s) {
     return std::wstring(s.begin(), s.end());
 }
+const char* renderer_name(const char** why) {  // (none started: ffx_files.cpp goes by the Renderer setting)
+    if (why) *why = nullptr;
+    return nullptr;
+}
 
 }  // namespace ui::report
 
@@ -55,6 +59,9 @@ void set(std::string_view key, const std::string& value) {
 }
 void store(std::string_view key, const std::string& value) {
     stub_settings()[std::string(key)] = value;
+}
+std::string in_use(std::string_view key) {
+    return get(key);
 }
 
 bool harness_run() {

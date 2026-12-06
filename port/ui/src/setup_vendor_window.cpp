@@ -19,7 +19,7 @@ using files::Kind;
 
 struct Words {
     const char* name;
-    const char* about;
+    std::string about;
 };
 
 Words words_of(Kind kind) {
@@ -33,9 +33,11 @@ Words words_of(Kind kind) {
                 "Makes extra frames, so motion looks smoother. For RTX 40 series cards and newer. About 9 MB, and a small "
                 "part is built on this PC."};
     case Kind::Fsr:
+        // (frame generation runs on D3D12 only for now; the Vulkan set has its file too, so nothing is fetched twice)
         return {"FSR 3.1 (AMD)",
-                "Upscaling and frame generation. Runs on any graphics card. About 87 MB from AMD. Ticking it means you "
-                "agree to the AMD licence below."};
+                std::string(catalog::hooks::renderer_is_d3d12() ? "Upscaling and frame generation." : "Upscaling.") +
+                    " Runs on any graphics card. About " + ffx::megabytes(ffx::total()) +
+                    " from AMD. Ticking it means you agree to the AMD licence below."};
     }
     return {"", ""};
 }
@@ -46,11 +48,12 @@ std::vector<Kind> SetupVendorWindow::listed() {
     std::vector<Kind> out;
 #ifdef _WIN32
     namespace hooks = catalog::hooks;
-    if (!hooks::renderer_is_d3d12()) return out;
-    std::string why;
-    const bool tables = nvidia::pins(why) != nullptr;  // (without setup's tables NVIDIA's licences cannot be shown)
-    if (tables && hooks::nvidia_gpu() && !hooks::dlaa_dir_given()) out.push_back(Kind::Dlss);
-    if (tables && hooks::fg_gpu() && !hooks::fg_dir_given()) out.push_back(Kind::DlssFg);
+    if (hooks::renderer_is_d3d12()) {  // (DLSS runs on D3D12 only for now; FSR 3.1 on both renderers)
+        std::string why;
+        const bool tables = nvidia::pins(why) != nullptr;  // (without setup's tables NVIDIA's licences cannot be shown)
+        if (tables && hooks::nvidia_gpu() && !hooks::dlaa_dir_given()) out.push_back(Kind::Dlss);
+        if (tables && hooks::fg_gpu() && !hooks::fg_dir_given()) out.push_back(Kind::DlssFg);
+    }
     out.push_back(Kind::Fsr);
 #endif
     return out;
