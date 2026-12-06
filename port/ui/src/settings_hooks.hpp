@@ -54,6 +54,10 @@ bool fg_dir_given();                        // the player named the folder of DL
 void fg_seen(const std::string& value);     // RSX_FG is this now: Cancel and Decline go back to the last one whose files are in place
 void fg_changed();                          // a Frame generation choice was set: asks about FSR's file, or starts DLSS's job
 void fg_again();                            // the choice in use pressed again: asks again while its files are missing
+// The renderer's rules (ps3recomp rsxc_up_rules.h, through rsxc_up_rule_fg_why) for these choices, the engine taken as
+// ready: 0 frames are made, 2 (FG_WHY_HDR) HDR output keeps them off, 7 (FG_WHY_NO_AA) the AA gives the engine no inputs.
+// 0 where there is no renderer of frame generation to ask (it is Windows only).
+int fg_rule(bool dlss, const std::string& aa, bool hdr);
 int fg_dlss_most();                         // the most DLSS frame generation makes here, as a multiplier; 0 while not known (not running)
 // What Auto picked in the running game (the renderer's getters), for the Amount row's note. engine: frame generation runs
 // (the game started with it on and it started). pick: the multiplier in force, 0 none. why: the renderer's words for why
