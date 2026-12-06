@@ -1,5 +1,5 @@
 {
- "comment": "NVIDIA's DLSS SDK files the DLSS bridge (ps3recomp/libs/video/rsxcore/dlss_bridge) is built from and runs with, each at one exact commit of github.com/NVIDIA/DLSS, checked by size and SHA-256 (dlss.py). They are NVIDIA's, under the licence in LICENSE.txt: setup fetches them to the player's PC only after the player has accepted that licence, and none of them is in this repository or in the download. A file with a \"system\" is fetched only there (windows: the D3D12 and Vulkan bridge, des_dlss_bridge.dll; linux: the Vulkan bridge, des_dlss_bridge.so); \"model\" and \"model_linux\" are the DLSS models put beside the bridge. \"vulkan\": the Khronos Vulkan headers NGX's Vulkan header needs, at the Vulkan backend's pin (ps3recomp cmake/gpu_deps.cmake), Apache-2.0 OR MIT. The sums are of GitHub's bytes.",
+ "comment": "NVIDIA's DLSS SDK files the DLSS bridge (ps3recomp/libs/video/rsxcore/dlss_bridge) is built from and runs with, each at one exact commit of github.com/NVIDIA/DLSS, checked by size and SHA-256 (dlss.py). They are NVIDIA's, under the licence in LICENSE.txt: setup fetches them to the player's PC only after the player has accepted that licence, and none of them is in this repository or in the download. A file with a \"system\" is fetched only there (windows: the D3D12 and Vulkan bridge, des_dlss_bridge.dll; linux: the Vulkan bridge, des_dlss_bridge.so); \"model\" and \"model_linux\" are the DLSS models put beside the bridge, \"model_fg\" and \"model_fg_linux\" the DLSS frame generation models the Vulkan renderer's frame generation loads from there. \"vulkan\": the Khronos Vulkan headers NGX's Vulkan header needs, at the Vulkan backend's pin (ps3recomp cmake/gpu_deps.cmake), Apache-2.0 OR MIT. The sums are of GitHub's bytes.",
  "version": "310.9.16",
  "commit": "9981c6350dc58c0ce21f024fd65e31e851c31689",
  "base": "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/",
@@ -8,6 +8,8 @@
  "page_base": "https://github.com/NVIDIA/DLSS/blob/9981c6350dc58c0ce21f024fd65e31e851c31689/",
  "model": "lib/Windows_x86_64/rel/nvngx_dlss.dll",
  "model_linux": "lib/Linux_x86_64/rel/libnvidia-ngx-dlss.so.310.9.16",
+ "model_fg": "lib/Windows_x86_64/rel/nvngx_dlssg.dll",
+ "model_fg_linux": "lib/Linux_x86_64/rel/libnvidia-ngx-dlssg.so.310.9.16",
  "files": [
   {"path": "include/nvsdk_ngx.h", "size": 40289, "sha256": "dc38e7467cf415379c9d12ae1b6e4a494c453ed92720fb53e92aecb523e7b848"},
   {"path": "include/nvsdk_ngx_defs.h", "size": 44313, "sha256": "ea23f33497cd274860d1c25a97644fce807dcb0037c594547203343103fad03e"},
@@ -20,7 +22,9 @@
   {"path": "lib/Windows_x86_64/x64/nvsdk_ngx_d.lib", "system": "windows", "size": 4090658, "sha256": "bc43df9ec032004fde681d3e3afd01cde239e03a0125b822e88674c84287f99c"},
   {"path": "lib/Windows_x86_64/rel/nvngx_dlss.dll", "system": "windows", "size": 58956912, "sha256": "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e"},
   {"path": "lib/Linux_x86_64/libnvsdk_ngx.a", "system": "linux", "size": 89002, "sha256": "d3c50bb0d9624fc35e502a8e929b8fc1e2b505017ebdb84c0d5b627e11a235df"},
+  {"path": "lib/Windows_x86_64/rel/nvngx_dlssg.dll", "system": "windows", "size": 7506544, "sha256": "8d59d49b36410dd6b62fef2503a5871d347415bd85d943fa0848563a95dd50c7"},
   {"path": "lib/Linux_x86_64/rel/libnvidia-ngx-dlss.so.310.9.16", "system": "linux", "size": 59481944, "sha256": "30982c937afed85c96b8d313323de9a650a2eec6de1bb0f714b21750f4ce98f6"},
+  {"path": "lib/Linux_x86_64/rel/libnvidia-ngx-dlssg.so.310.9.16", "system": "linux", "size": 7391232, "sha256": "574839cae01c835de4d5845c36ca9cf75361f8160bd52397142c36a24e29e6f7"},
   {"path": "LICENSE.txt", "size": 26620, "sha256": "d4216e39ebef5f9b50a6712ebb37beeb5379862a67733a9999c651f21592aaf0"}
  ],
  "vulkan": {

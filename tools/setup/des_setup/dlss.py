@@ -3,6 +3,9 @@
 The renderer's DLSS / DLAA choice (RSX_AA=5) loads the bridge, and NVIDIA's model beside it, from <data>/dlss:
   Windows  des_dlss_bridge.dll (the D3D12 and the Vulkan renderer) and nvngx_dlss.dll
   Linux    des_dlss_bridge.so (the Vulkan renderer) and libnvidia-ngx-dlss.so.<version>
+The Vulkan renderer's DLSS frame generation (RSX_FG=2) loads the same bridge and NVIDIA's frame generation model
+beside it (nvngx_dlssg.dll, libnvidia-ngx-dlssg.so.<version>), which every run puts there too, as every FSR download
+brings AMD's frame generation file: the player downloads once. (D3D12's DLSS frame generation is Streamline's: dlssg.py.)
 There is no Mac version: NVIDIA's DLSS needs an NVIDIA graphics card. The bridge's source is ours
 (ps3recomp/libs/video/rsxcore/dlss_bridge, MIT); the bridge built from it also holds NVIDIA's NGX library, which is
 under NVIDIA's licence, so it is built here and never shipped. Setup (`dlss`, __main__.py) does, in order:
@@ -19,8 +22,8 @@ under NVIDIA's licence, so it is built here and never shipped. Setup (`dlss`, __
      bridge.c and bridge_vk.c, lld-link for the DLL; no Visual C++ or Windows SDK is needed. Linux: clang for
      bridge_vk.c and for the link (ld.lld), against the system's own libstdc++.so.6, libc.so.6 and
      ld-linux-x86-64.so.2; no compiler package or development files are needed.
-  4. <data>/dlss/<bridge> and the model, each written as .part and renamed, then built.json: what the bridge was
-     built from (its source, NVIDIA's commit, the Vulkan headers' commit, the compiler). When it matches and both
+  4. <data>/dlss/<bridge> and the two models, each written as .part and renamed, then built.json: what the bridge was
+     built from (its source, NVIDIA's commit, the Vulkan headers' commit, the compiler). When it matches and the three
      files are there, the next run does nothing.
 
 None of NVIDIA's files is in the repository or in the player's download: dlss.json holds only their sizes and sums.
@@ -43,6 +46,7 @@ BRIDGE = "ps3recomp/libs/video/rsxcore/dlss_bridge"     # in the source tree (th
 BRIDGE_DLL = "des_dlss_bridge.dll"                      # Windows: the D3D12 and the Vulkan halves
 BRIDGE_SO = "des_dlss_bridge.so"                        # Linux: the Vulkan half
 MODEL_DLL = "nvngx_dlss.dll"                            # Windows' model; Linux keeps NVIDIA's file name
+MODEL_FG_DLL = "nvngx_dlssg.dll"                        # Windows' frame generation model (Linux: NVIDIA's name too)
 STAMP = "built.json"
 RECIPE = 2                                              # raise it when the commands below change
 IMPLIBS = ("kernel32", "user32", "advapi32", "msvcp140", "ucrtbase", "vcruntime140")   # (build_bridge.cmake's)
@@ -118,6 +122,22 @@ def model_name(pins, system) -> str:
     return MODEL_DLL if system == "windows" else Path(pins["model_linux"]).name
 
 
+def fg_model_path(pins, system) -> str:
+    """The frame generation model's path in the SDK."""
+    return pins["model_fg"] if system == "windows" else pins["model_fg_linux"]
+
+
+def fg_model_name(pins, system) -> str:
+    """The frame generation model's name beside the bridge (NGX looks for NVIDIA's own on Linux)."""
+    return MODEL_FG_DLL if system == "windows" else Path(pins["model_fg_linux"]).name
+
+
+def models(pins, system) -> list:
+    """[(path in the SDK, name beside the bridge)] of the models the bridge loads."""
+    return [(model_path(pins, system), model_name(pins, system)),
+            (fg_model_path(pins, system), fg_model_name(pins, system))]
+
+
 def licence_sha(pins) -> str:
     return pin(pins, pins["licence"])["sha256"]
 
@@ -186,13 +206,13 @@ def wanted(pins, bridge, cc=None, ld=None) -> dict:
 
 
 def current(data, pins, want, system=None) -> bool:
-    """The bridge and the model are there and were built from `want`."""
+    """The bridge and the models are there and were built from `want`."""
     system = system or this_system()
     out = out_dir(data)
     try:
         have = json.loads((out / STAMP).read_text(encoding="utf-8"))
         return (have == want and (out / bridge_name(system)).is_file()
-                and (out / model_name(pins, system)).stat().st_size == pin(pins, model_path(pins, system))["size"])
+                and all((out / name).stat().st_size == pin(pins, path)["size"] for path, name in models(pins, system)))
     except (OSError, ValueError):
         return False
 
@@ -287,7 +307,7 @@ def _put(src, dest, note=None, step="dlss"):
 
 
 def build(data, pins, sdk, bridge, cc, ld, progress=None, note=None, system=None, vulkan=None):
-    """Compile and link the bridge in <data>/setup/dlss_obj, then put it and the model in <data>/dlss. cc, ld: the
+    """Compile and link the bridge in <data>/setup/dlss_obj, then put it and the models in <data>/dlss. cc, ld: the
     commands (compile.toolchain). vulkan: the Vulkan headers' folder (vulkan_dir). progress(fraction of the build),
     note(line)."""
     system = system or this_system()
@@ -315,7 +335,8 @@ def build(data, pins, sdk, bridge, cc, ld, progress=None, note=None, system=None
     out.mkdir(parents=True, exist_ok=True)
     (out / STAMP).unlink(missing_ok=True)                      # (a run that stops from here on leaves no stamp)
     _put(made, out / bridge_name(system), note)
-    _put(Path(sdk) / model_path(pins, system), out / model_name(pins, system), note)
+    for path, name in models(pins, system):
+        _put(Path(sdk) / path, out / name, note)
     shutil.rmtree(obj, ignore_errors=True)
     return out
 
