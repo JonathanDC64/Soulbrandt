@@ -86,6 +86,10 @@ bool upscaler_on() {
     return v == "3" || v == "4" || v == "5";
 }
 
+bool dlss_chosen() {
+    return s::in_use("RSX_AA") == "5";
+}
+
 std::string aa_row_value(const std::string& v) {
     return v == "3" || v == "4" || v == "5" ? "0" : v;
 }
@@ -137,6 +141,13 @@ std::vector<Note> set_by_quality() {
     if (quality_sets_size())
         out.push_back({Note::Kind::Info, "Set by Quality while the Upscaler is on: it follows the window. Your choice "
                                          "here is kept for when the Upscaler is off."});
+    return out;
+}
+
+// The HDR row's note: why the picture stays SDR while it is On (hooks::hdr_why).
+std::vector<Note> hdr_notes() {
+    std::vector<Note> out;
+    if (std::string why = hooks::hdr_why(); !why.empty()) out.push_back({Note::Kind::Warning, std::move(why)});
     return out;
 }
 
@@ -259,9 +270,9 @@ std::vector<TabDesc> make_tabs() {
         }},
         {"HDR", {
 #ifdef _WIN32
-            preview(choice("HDR", "RSX_HDR", {{"0", "Off", true}, {"1", "On"}},
+            with_notes(preview(choice("HDR", "RSX_HDR", {{"0", "Off", true}, {"1", "On"}},
                 "Brighter lights and sky on an HDR display. Turn on HDR in Windows first. Turn off RTX HDR and Auto "
-                "HDR for the game when this is on.")),
+                "HDR for the game when this is on.")), hdr_notes),
             preview(choice("HDR brightness", "RSX_HDR_WHITE",
                 {{"0", "Windows' setting"}, {"100", "100 nits"}, {"150", "150 nits"}, {"200", "200 nits"},
                     {"250", "250 nits"}, {"300", "300 nits"}, {"400", "400 nits"}},
@@ -271,10 +282,10 @@ std::vector<TabDesc> make_tabs() {
                     {"1500", "1500 nits"}},
                 "The brightest the highlights get with HDR on. The display's own figure suits most.")),
 #else  // (the window's own HDR: a Wayland desktop's, or gamescope's on a Steam Deck; docs/104 section 8)
-            preview(choice("HDR", "RSX_HDR", {{"0", "Off", true}, {"1", "On"}},
+            with_notes(preview(choice("HDR", "RSX_HDR", {{"0", "Off", true}, {"1", "On"}},
                 "Brighter lights and sky on an HDR display. Turn on HDR for the display in your desktop's settings "
                 "first, or play in Game Mode on a Steam Deck OLED. On a desktop, restart the game after turning "
-                "this on.")),
+                "this on.")), hdr_notes),
             preview(choice("HDR brightness", "RSX_HDR_WHITE",
                 {{"0", "Automatic"}, {"100", "100 nits"}, {"150", "150 nits"}, {"200", "200 nits"},
                     {"250", "250 nits"}, {"300", "300 nits"}, {"400", "400 nits"}},
@@ -317,7 +328,9 @@ std::vector<TabDesc> make_tabs() {
                 "Shows the game's frame rate at the top of the screen, to see how a mod or a setting runs. Frame times "
                 "adds a graph of the last 120 frames, with a line at the frame time Frame rate allows (with Unlocked, "
                 "a typical frame's); a frame that came late shows in amber. The 1% low is the frame rate of the "
-                "slowest 1% of the frames of the last 10 seconds, so a load shows in it for a while.")),
+                "slowest 1% of the frames of the last 10 seconds, so a load shows in it for a while. While frame generation "
+                "makes frames, the frame rate is the frames shown, and a small line under it gives the game's own rate and "
+                "the amount (Base 170, DLSS FG x2); when it makes none, that line says why (paused, or off).")),
             own_setting(choice("Counter position", "fps_counter_at",
                 {{"", "Top right"}, {"centre", "Top centre"}, {"left", "Top left"}},
                 "Where the frame rate counter sits. Top right is above the area name; Top left covers the HUD's bars "
@@ -435,6 +448,13 @@ std::vector<TabDesc> make_tabs() {
                         out.push_back({Note::Kind::Info, "Render resolution and HUD and menus follow the window."});
                     return out;
                 }})),
+            // The model DLSS runs (the renderer reads RSX_DLSS_PRESET live and remakes DLSS about 30 frames after a change).
+            only(dlss_chosen, preview({.label = "DLSS model", .key = "RSX_DLSS_PRESET",
+                .kind = ChoiceRow{.choices = {{"", "Auto"}, {"K", "Transformer (K)"}, {"M", "Transformer 2 (M)"},
+                    {"E", "CNN (E)"}, {"default", "NVIDIA's default"}}},
+                .help = "Which DLSS model runs. Auto: the transformer model, or the lighter CNN model on graphics cards "
+                        "with under 7 GB of video memory. A change shows after about a second. The NVIDIA app's DLSS "
+                        "override, when set, wins over this."})),
             // What really draws, from the renderer, read each frame the menu shows it (no row without a renderer to ask).
             only([] { hooks::UpDrawing d; return upscaler_on() && hooks::up_drawing(d); },
                 {.label = "Drawing", .kind = InfoRow{up_footer, true},
