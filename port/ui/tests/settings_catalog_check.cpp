@@ -473,8 +473,8 @@ void check_fg_rows() {
     g_fgGpu = true;
     g_d3d12 = true;
 
-    // Amount shows only while an engine is chosen. Reflex is its own row, not gated on the engine: it shows with D3D12
-    // and an NVIDIA card (any RSX_FG), or where a saved choice is not Off.
+    // Amount shows only while an engine is chosen. Reflex is its own row, not gated on the engine: it shows with an
+    // NVIDIA card (any RSX_FG, D3D12 or Vulkan), or where a saved choice is not Off.
     for (const char* v : {"0", "1", "2"}) {
         settings::set("RSX_FG", v);
         const bool on = std::string(v) != "0";
@@ -486,10 +486,9 @@ void check_fg_rows() {
     check(!reflex->when(), "Reflex hidden without an NVIDIA card");
     g_d3d12 = false;
     g_nvidiaGpu = true;
-    check(!reflex->when(), "Reflex hidden off D3D12");
-    settings::set("RSX_FG_REFLEX", "2");
-    check(reflex->when(), "a saved Reflex choice keeps showing off D3D12");
+    check(reflex->when(), "Reflex shows on Vulkan with an NVIDIA card");
     g_nvidiaGpu = false;
+    settings::set("RSX_FG_REFLEX", "2");
     check(reflex->when(), "a saved Reflex choice keeps showing without an NVIDIA card");
     settings::set("RSX_FG_REFLEX", "0");
     g_nvidiaGpu = true;
@@ -704,6 +703,16 @@ void check_trademarks() {
     check(line == std::string("This game uses NVIDIA DLSS, NVIDIA DLSS Frame Generation and NVIDIA Reflex, through NVIDIA "
                               "Streamline.") + kNvLegendFg,
           "DLSS and DLSS frame generation line: " + line);
+
+    // Vulkan: Reflex comes from the driver, without Streamline.
+    const bool wasD3d12 = g_d3d12;
+    g_d3d12 = false;
+    line = nv.help();
+    check(line == std::string("This game uses NVIDIA DLSS, NVIDIA DLSS Frame Generation and NVIDIA Reflex.") + kNvLegendFg,
+          "Vulkan: DLSS and DLSS frame generation line: " + line);
+    check(std::get<catalog::InfoRow>(nv.kind).value() == "DLSS, DLSS Frame Generation and Reflex",
+          "Vulkan: DLSS and DLSS frame generation value");
+    g_d3d12 = wasD3d12;
 
     // FSR 3.1 upscaler only, frame generation only, both: AMD's row.
     settings::set("RSX_AA", "4");

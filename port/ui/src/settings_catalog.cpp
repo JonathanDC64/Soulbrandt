@@ -282,18 +282,17 @@ std::vector<Note> fg_amount_notes() {
     return out;
 }
 
-// NVIDIA Reflex is its own row: it shows on a D3D12 renderer with an NVIDIA card, or where a saved choice is not Off. For
-// now Reflex runs with DLSS frame generation (Streamline), which keeps it on: Off acts as On there.
+// NVIDIA Reflex is its own row: it shows with an NVIDIA card (D3D12 or Vulkan), or where a saved choice is not Off. For
+// now Reflex runs with DLSS frame generation (Streamline on D3D12, VK_NV_low_latency2 on Vulkan), which keeps it on: Off
+// acts as On there.
 bool reflex_shown() {
     const std::string v = s::in_use("RSX_FG_REFLEX");  // (a value pinned from outside counts too)
-    return (hooks::renderer_is_d3d12() && hooks::nvidia_gpu()) || (!v.empty() && v != "0");
+    return hooks::nvidia_gpu() || (!v.empty() && v != "0");
 }
 
 std::vector<Note> reflex_notes() {
     std::vector<Note> out;
-    if (!hooks::renderer_is_d3d12()) {  // (shown here only for a saved choice)
-        out.push_back({Note::Kind::Info, "Reflex runs with the D3D12 renderer only: it does nothing here."});
-    } else if (fg_dlss()) {
+    if (fg_dlss()) {
         const std::string v = s::in_use("RSX_FG_REFLEX");
         if (v.empty() || v == "0")
             out.push_back({Note::Kind::Info, "DLSS frame generation keeps Reflex on: Off is On here."});
@@ -330,10 +329,10 @@ std::string nvidia_mark_line() {
     if (!fg)
         return "This game uses NVIDIA DLSS. NVIDIA and DLSS are trademarks and/or registered trademarks of NVIDIA "
                "Corporation in the U.S. and other countries.";
-    if (!hooks::renderer_is_d3d12())  // (Vulkan's frame generation is DLSS's own, without Streamline and Reflex)
-        return std::string("This game uses ") + (up ? "NVIDIA DLSS and " : "") +
-               "NVIDIA DLSS Frame Generation. NVIDIA and DLSS are trademarks and/or registered trademarks of NVIDIA "
-               "Corporation in the U.S. and other countries.";
+    if (!hooks::renderer_is_d3d12())  // (Vulkan's frame generation is DLSS's own, with Reflex from the driver: no Streamline)
+        return std::string("This game uses ") + (up ? "NVIDIA DLSS, " : "") +
+               "NVIDIA DLSS Frame Generation and NVIDIA Reflex. NVIDIA, DLSS and Reflex are trademarks and/or registered "
+               "trademarks of NVIDIA Corporation in the U.S. and other countries.";
     return std::string("This game uses ") + (up ? "NVIDIA DLSS, " : "") +
            "NVIDIA DLSS Frame Generation and NVIDIA Reflex, through NVIDIA Streamline. NVIDIA, DLSS and Reflex are "
            "trademarks and/or registered trademarks of NVIDIA Corporation in the U.S. and other countries.";
@@ -342,7 +341,6 @@ std::string nvidia_mark_line() {
 // The row's value: what is in use, in a few words (the sentence with the marks is its help).
 std::string nvidia_mark_short() {
     const bool up = nvidia_upscaler(), fg = nvidia_fg();
-    if (fg && !hooks::renderer_is_d3d12()) return up ? "DLSS and DLSS Frame Generation" : "DLSS Frame Generation";
     return fg ? (up ? "DLSS, DLSS Frame Generation and Reflex" : "DLSS Frame Generation and Reflex") : "DLSS";
 }
 
