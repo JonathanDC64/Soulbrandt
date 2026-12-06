@@ -1,8 +1,9 @@
 // Written for Demon's Souls. The files FSR 3.1 needs from AMD (Settings > Picture > Upscaler, Frame generation): the
 // runtime loads them from RSX_FFX_DIR. They are not in the zip; they come from AMD's FidelityFX SDK on GitHub, at a
 // pinned commit, when the player says so: the two of the upscaler and the one of frame generation, in one download.
-// Each file is checked against its pinned size and SHA-256 before it is put in place. Nothing here runs, reads or
-// writes until start() (present() only looks at the files' sizes).
+// There is a set per renderer (_dx12 or _vk), and everything here is about the renderer's set: the one this process
+// runs, else the one the Renderer row has. Each file is checked against its pinned size and SHA-256 before it is put
+// in place. Nothing here runs, reads or writes until start() (present() only looks at the files' sizes).
 #pragma once
 
 #include <filesystem>
@@ -35,6 +36,8 @@ void start();
 State state();
 unsigned long long progress();  // bytes in place so far, of total()
 unsigned long long total();     // all the files' pinned sizes
+unsigned long long frame_generation_size();  // frame generation's file's
+std::string megabytes(unsigned long long bytes);  // "87 MB", for the questions and texts
 std::string why();              // after Failed: a short reason
 // Ends a download and waits for its thread. A stopped file's .part stays, to carry on from.
 void stop();

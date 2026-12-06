@@ -781,14 +781,15 @@ void check_upscaler_locks() {
     check(dlss.disabled && !dlss.reason.empty(), "a locked DLSS is not an item that is disabled with a reason");
     check(!ui::rows::pick(*up, 3), "a locked DLSS was picked");
     check(settings::get("RSX_AA") == "0", "picking a locked DLSS changed RSX_AA to " + settings::get("RSX_AA"));
+    // Off D3D12 (Vulkan) FSR 3.1 runs too; DLSS stays locked, for the renderer before the card.
     g_d3d12 = false;
-    check(!locked_of("4").empty() && !locked_of("5").empty(), "FSR 3.1 or DLSS not locked off D3D12");
-    check(locked_of("4").find("D3D12") != std::string::npos, "FSR 3.1's reason does not name D3D12");
-    // Stepping from TAA goes nowhere while the two after it are locked, and to FSR 3.1 once it is not.
+    check(locked_of("4").empty(), "FSR 3.1 locked off D3D12: " + locked_of("4"));
+    check(locked_of("5").find("D3D12") != std::string::npos, "DLSS's reason off D3D12 does not name D3D12: " + locked_of("5"));
+    // Stepping from TAA goes to FSR 3.1 on either renderer, and no further while DLSS is locked.
     settings::set("RSX_AA", "3");
-    check(!ui::rows::step(*up, 1) && settings::get("RSX_AA") == "3", "stepped onto a locked choice");
+    check(ui::rows::step(*up, 1) && settings::get("RSX_AA") == "4", "did not step from TAA to FSR 3.1 off D3D12");
+    check(!ui::rows::step(*up, 1) && settings::get("RSX_AA") == "4", "stepped from FSR 3.1 onto DLSS off D3D12");
     g_d3d12 = true;
-    check(ui::rows::step(*up, 1) && settings::get("RSX_AA") == "4", "did not step from TAA to FSR 3.1");
     check(!ui::rows::step(*up, 1) && settings::get("RSX_AA") == "4", "stepped from FSR 3.1 onto a locked DLSS");
     g_nvidia = true;
     check(ui::rows::step(*up, 1) && settings::get("RSX_AA") == "5", "did not step to DLSS when it can run");
