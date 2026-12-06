@@ -59,6 +59,9 @@ struct Choice {
     std::string value;
     std::string label;
     bool original = false;
+    // Not "" : this PC can't take the choice, and this is why, in one short sentence. It is listed, dimmed, with the
+    // reason beside it; pressing it does nothing, and stepping with the arrows skips it.
+    std::string locked;
 };
 
 // Picks one value of a list. A value in settings.ini that is not in the list shows as "Custom (<value>)".

@@ -92,6 +92,10 @@ bool upscaler_on() {
     return v == "3" || v == "4" || v == "5";
 }
 
+bool dlss_chosen() {
+    return s::in_use("RSX_AA") == "5";
+}
+
 std::string aa_row_value(const std::string& v) {
     return v == "3" || v == "4" || v == "5" ? "0" : v;
 }
@@ -107,11 +111,49 @@ bool quality_sets_size() {
     return upscaler_on() && !q.empty() && q != "0";
 }
 
+// The Upscaler's footer (docs/195 U-4): what really drew the last 3D scene, which is not always what was chosen (TAA
+// runs in place of FSR 3.1 or DLSS while their files or the card are missing). "" with no renderer to ask.
+std::string quality_name(unsigned pct) {
+    switch (pct) {
+    case 100: return "Native";
+    case 67: return "Quality";
+    case 58: return "Balanced";
+    case 50: return "Performance";
+    case 33: return "Ultra Performance";
+    default: return std::to_string(pct) + "%";
+    }
+}
+
+std::string up_footer() {
+    hooks::UpDrawing d;
+    if (!hooks::up_drawing(d)) return "";
+    if (d.engine == 0) return "(no 3D picture right now)";
+    const char* const names[6] = {"", "FXAA", "SMAA", "TAA", "FSR 3.1", "DLSS"};
+    const std::string v = s::in_use("RSX_AA");  // (the Upscaler's: 3 TAA, 4 FSR 3.1, 5 DLSS)
+    const int chosen = v == "4" ? 4 : v == "5" ? 5 : 3;
+    const bool native = d.rw == d.ow && d.rh == d.oh;
+    const auto size = [](unsigned w, unsigned h) { return std::to_string(w) + "x" + std::to_string(h); };
+    if (d.engine < 1 || d.engine > 5) return "";
+    if (d.engine != chosen)
+        return std::string("(") + names[chosen] + " not running: " + names[d.engine] + " in its place)";
+    std::string text = d.engine == 5 && native ? "DLAA" : names[d.engine];
+    if (d.engine == 4 && native) text += " Native AA";
+    if (!native && (d.engine == 4 || d.engine == 5)) text += " " + quality_name(d.pct);
+    return text + " " + (native ? size(d.ow, d.oh) : size(d.rw, d.rh) + " to " + size(d.ow, d.oh));
+}
+
 std::vector<Note> set_by_quality() {
     std::vector<Note> out;
     if (quality_sets_size())
         out.push_back({Note::Kind::Info, "Set by Quality while the Upscaler is on: it follows the window. Your choice "
                                          "here is kept for when the Upscaler is off."});
+    return out;
+}
+
+// The HDR row's note: why the picture stays SDR while it is On (hooks::hdr_why).
+std::vector<Note> hdr_notes() {
+    std::vector<Note> out;
+    if (std::string why = hooks::hdr_why(); !why.empty()) out.push_back({Note::Kind::Warning, std::move(why)});
     return out;
 }
 
@@ -188,12 +230,20 @@ std::vector<Note> fg_notes() {
         warn(dlss ? name + " could not start here: no frames are made. An old NVIDIA graphics driver can cause it: "
                     "update it, then start the game again."
                   : name + " could not start here: no frames are made.");
-    // The Upscaler and HDR: the renderer's own rules (hooks::fg_rule), so the note says what the counter and the log say.
+    // The Upscaler: the renderer's own rule (hooks::fg_rule), so the note says what the counter and the log say. (HDR's
+    // note is below: it follows the knob and what the renderer saw.)
     const std::string aa = s::in_use("RSX_AA");
     if (hooks::fg_rule(dlss, aa, false) == kFgWhyNoAa)
         warn(dlss ? "It needs FSR 3.1 or DLSS as the Upscaler: no frames are made until one is on."
                   : "It needs an Upscaler (TAA, FSR 3.1 or DLSS): no frames are made until one is on.");
-    if (hooks::fg_rule(dlss, aa, s::in_use("RSX_HDR") == "1") == kFgWhyHdr) warn("Off while HDR is on: no frames are made.");
+    // HDR works with both engines (FSR 3.1 is told the back buffer's encoding; DLSS runs on an HDR10 swap chain). It stops
+    // frames only where it cannot run: the knob RSX_FG_HDR=0, or the display refusing the HDR10 picture DLSS needs.
+    if (s::in_use("RSX_HDR") == "1") {
+        if (const char* knob = std::getenv("RSX_FG_HDR"); knob && std::string_view(knob) == "0")  // (a runtime knob, no row)
+            warn("RSX_FG_HDR=0 is set: no frames are made while HDR is on.");
+        else if (dlss && files == hooks::FgFiles::Ready && hooks::fg_auto().whyCode == kFgWhyHdr)
+            warn("This display refused the HDR10 picture DLSS frame generation needs: no frames are made while HDR is on.");
+    }
     return out;
 }
 
@@ -428,9 +478,9 @@ std::vector<TabDesc> make_tabs() {
         }},
         {"HDR", {
 #ifdef _WIN32
-            preview(choice("HDR", "RSX_HDR", {{"0", "Off", true}, {"1", "On"}},
+            with_notes(preview(choice("HDR", "RSX_HDR", {{"0", "Off", true}, {"1", "On"}},
                 "Brighter lights and sky on an HDR display. Turn on HDR in Windows first. Turn off RTX HDR and Auto "
-                "HDR for the game when this is on.")),
+                "HDR for the game when this is on.")), hdr_notes),
             preview(choice("HDR brightness", "RSX_HDR_WHITE",
                 {{"0", "Windows' setting"}, {"100", "100 nits"}, {"150", "150 nits"}, {"200", "200 nits"},
                     {"250", "250 nits"}, {"300", "300 nits"}, {"400", "400 nits"}},
@@ -440,10 +490,10 @@ std::vector<TabDesc> make_tabs() {
                     {"1500", "1500 nits"}},
                 "The brightest the highlights get with HDR on. The display's own figure suits most.")),
 #else  // (the window's own HDR: a Wayland desktop's, or gamescope's on a Steam Deck; docs/104 section 8)
-            preview(choice("HDR", "RSX_HDR", {{"0", "Off", true}, {"1", "On"}},
+            with_notes(preview(choice("HDR", "RSX_HDR", {{"0", "Off", true}, {"1", "On"}},
                 "Brighter lights and sky on an HDR display. Turn on HDR for the display in your desktop's settings "
                 "first, or play in Game Mode on a Steam Deck OLED. On a desktop, restart the game after turning "
-                "this on.")),
+                "this on.")), hdr_notes),
             preview(choice("HDR brightness", "RSX_HDR_WHITE",
                 {{"0", "Automatic"}, {"100", "100 nits"}, {"150", "150 nits"}, {"200", "200 nits"},
                     {"250", "250 nits"}, {"300", "300 nits"}, {"400", "400 nits"}},
@@ -531,16 +581,18 @@ std::vector<TabDesc> make_tabs() {
                     return out;
                 }),
 #ifdef _WIN32
-            // FSR 3.1 is listed with the D3D12 renderer (or while it is the saved value, so the row is not blank).
+            // FSR 3.1 and DLSS are always listed. One this PC can't run is locked, dimmed, with its reason beside it
+            // (nobody who can't use DLSS is asked to accept NVIDIA's licence: a locked choice can't be picked).
             preview({.label = "Upscaler", .key = "RSX_AA",
                 .kind = ChoiceRow{
                     .live = [](const std::string& current) {
                         hooks::aa_seen(current);
+                        const bool d3d12 = hooks::renderer_is_d3d12();
+                        const std::string no_d3d12 = "needs the D3D12 renderer";
                         std::vector<Choice> list = {{"0", "Off", true}, {"3", "TAA"}};
-                        if (current == "4" || hooks::renderer_is_d3d12()) list.push_back({"4", "FSR 3.1"});
-                        // (DLSS only with an NVIDIA adapter: nobody else is asked to accept NVIDIA's licence)
-                        if (current == "5" || (hooks::renderer_is_d3d12() && hooks::nvidia_gpu()))
-                            list.push_back({"5", "DLSS"});
+                        list.push_back({"4", "FSR 3.1", false, d3d12 ? "" : no_d3d12});
+                        list.push_back({"5", "DLSS", false,
+                            !d3d12 ? no_d3d12 : !hooks::nvidia_gpu() ? "needs an NVIDIA RTX card" : ""});
                         return list;
                     },
                     .counts_as = upscaler_row_value,
@@ -553,6 +605,15 @@ std::vector<TabDesc> make_tabs() {
                         "builds a small part on this PC.",
                 .notes = [] {  // (the text changes as the files come: a note, not a LiveNote)
                     std::vector<Note> out;
+                    // The renderer's own reason the chosen engine is not running (TAA runs in its place), once the
+                    // notes above, which know what the files are doing, have nothing to say.
+                    const auto why = [&out](const char* engine) {
+                        if (!out.empty()) return;
+                        const std::string w = hooks::upscaler_why();
+                        if (!w.empty())
+                            out.push_back({Note::Kind::Warning, std::string(engine) + " is not running: " + w +
+                                                                    ". TAA runs instead."});
+                    };
                     if (s::in_use("RSX_AA") == "5") {
                         if (!hooks::renderer_is_d3d12()) {
                             out.push_back({Note::Kind::Warning, "DLSS needs D3D12 (Renderer): TAA runs instead."});
@@ -569,6 +630,7 @@ std::vector<TabDesc> make_tabs() {
                             out.push_back({Note::Kind::Warning, "NVIDIA's files are missing: TAA runs. Pick DLSS again "
                                                                 "to get them."});
                         }
+                        why("DLSS");
                         return out;
                     }
                     if (s::in_use("RSX_AA") != "4") return out;
@@ -580,11 +642,14 @@ std::vector<TabDesc> make_tabs() {
                         out.push_back({Note::Kind::Warning, "AMD's files are missing: TAA runs. Pick FSR 3.1 again to "
                                                             "download them."});
                     }
+                    why("FSR 3.1");
                     return out;
                 }}),
 #else
             preview({.label = "Upscaler", .key = "RSX_AA",
-                .kind = ChoiceRow{.choices = {{"0", "Off", true}, {"3", "TAA"}}, .counts_as = upscaler_row_value,
+                .kind = ChoiceRow{.choices = {{"0", "Off", true}, {"3", "TAA"}, {"4", "FSR 3.1", false, "needs Windows"},
+                                      {"5", "DLSS", false, "needs Windows and an NVIDIA RTX card"}},
+                    .counts_as = upscaler_row_value,
                     .changed = hooks::aa_changed},
                 .help = "What smooths the edges and scales the 3D picture up to the window, in place of "
                         "Anti-aliasing. TAA blends several frames, so thin railings and branches stop shimmering."}),
@@ -606,6 +671,30 @@ std::vector<TabDesc> make_tabs() {
                         out.push_back({Note::Kind::Info, "Render resolution and HUD and menus follow the window."});
                     return out;
                 }}))),
+            // Our own sharpening, after the engine: Default leaves each engine's (FSR's RCAS, TAA's) as it is.
+            only(upscaler_on, sub(preview({.label = "Sharpness", .key = "RSX_SHARPEN",
+                .kind = ChoiceRow{.live = [](const std::string&) {
+                    std::vector<Choice> list = {{"", "Default"}};
+                    for (int p = 0; p <= 100; p += 10) list.push_back({std::to_string(p), std::to_string(p) + "%"});
+                    return list;
+                }},
+                .help = "Crisps up edges and fine detail after the Upscaler. The sky and the far distance are left "
+                        "alone, and edges get no halo. Default keeps each engine's own: TAA and FSR 3.1 sharpen a "
+                        "little, DLSS and DLAA not at all, so they look soft. A percent here replaces that (0% is "
+                        "none). About 50% is what TAA does by itself, and 40% FSR 3.1; with DLSS or DLAA start at "
+                        "50%. 100% is strong, and the top steps bring out grain."}))),
+            // The model DLSS runs (the renderer reads RSX_DLSS_PRESET live and remakes DLSS about 30 frames after a change).
+            only(dlss_chosen, sub(preview({.label = "DLSS model", .key = "RSX_DLSS_PRESET",
+                .kind = ChoiceRow{.choices = {{"", "Auto"}, {"K", "Transformer (K)"}, {"M", "Transformer 2 (M)"},
+                    {"E", "CNN (E)"}, {"default", "NVIDIA's default"}}},
+                .help = "Which DLSS model runs. Auto: the transformer model, or the lighter CNN model on graphics cards "
+                        "with under 7 GB of video memory. A change shows after about a second. The NVIDIA app's DLSS "
+                        "override, when set, wins over this."}))),
+            // What really draws, from the renderer, read each frame the menu shows it (no row without a renderer to ask).
+            only([] { hooks::UpDrawing d; return upscaler_on() && hooks::up_drawing(d); },
+                {.label = "Drawing", .kind = InfoRow{up_footer, true},
+                    .help = "What drew the last 3D picture, and at what size before it was scaled to the window. If the "
+                            "Upscaler you chose is not running, it says what draws in its place."}),
 #ifdef _WIN32
             // Frame generation: Off / FSR 3.1 / DLSS. The engines that cannot run here are not listed; a saved one keeps its
             // name, and the note says why it makes no frames.
@@ -624,7 +713,7 @@ std::vector<TabDesc> make_tabs() {
                 .help = "Makes extra frames between the game's own, so motion looks smoother. FSR 3.1 needs TAA, FSR 3.1 "
                         "or DLSS as the Upscaler; DLSS needs FSR 3.1 or DLSS. FSR 3.1 (AMD) runs on any graphics card; "
                         "it downloads one file from AMD (30 MB) the first time. DLSS (NVIDIA RTX 40 series and newer) downloads NVIDIA's files (9 MB) the first time "
-                        "and builds a small part on this PC. Off while HDR is on.",
+                        "and builds a small part on this PC. Works with HDR.",
                 .notes = fg_notes},
             only(fg_on, sub({.label = "Amount", .key = "RSX_FG_MULT",
                 .kind = ChoiceRow{.live = [](const std::string& current) {

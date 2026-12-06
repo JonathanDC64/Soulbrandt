@@ -84,6 +84,8 @@ constexpr Def kDefs[] = {
     {"RSX_AO_QUALITY", "2", Apply::Live},      // AO quality 1-4 (Low, Medium, High, Ultra); the core remakes its targets at the next batch
     {"RSX_CS", "0", Apply::Live},              // Contact shadows: 1 = on; the core reads it per batch
     {"RSX_AA", "0", Apply::Live},              // 0 = none, as on the PS3; 1 = FXAA, 2 = SMAA (the Anti-aliasing row); 3 = TAA, before the HUD; 4 = FSR 3.1 (ffx_files.hpp), 5 = DLSS (dlss_files.hpp) (the Upscaler row); per batch
+    {"RSX_SHARPEN", "", Apply::Live},          // Sharpness, with the Upscaler on: "" = each engine's own (FSR's, TAA's; DLSS none), 0-100 = our pass at that strength; per frame
+    {"RSX_DLSS_PRESET", "", Apply::Live},      // DLSS model, with DLSS chosen: "" = auto (K, the transformer model; E, the CNN model, under 7 GB of video memory), K, M, E, "default" = NVIDIA's; the core remakes DLSS after 30 frames
     {"RSX_UPSCALE", "0", Apply::Live},         // Quality, with the Upscaler on: the % of the window the 3D picture is drawn at (67, 58, 50, 33); 0 = Native; per batch
     {"RSX_FG", "0", Apply::Live},              // Frame generation: 0 = off, 1 = FSR 3.1 (ffx_files.hpp), 2 = DLSS (dlssg_files.hpp); the core makes the swap chain again for it between two frames
     {"RSX_FG_MULT", "0", Apply::Live},         // Frame generation's Amount: 0 = Auto (the highest the frame rate and the display fit), 2, 3, 4 = fixed; per present

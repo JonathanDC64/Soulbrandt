@@ -28,6 +28,10 @@ void set_ui_scale(float scale);
 // HDR output (RSX_HDR): on an FP16 scRGB back buffer the UI's colours are decoded (srgb: the sRGB curve, else gamma
 // 2.2) and multiplied by scale, the game's paper white over 80 nits. Before render; ignored on an RGBA8 one.
 void set_hdr(float scale, bool srgb);
+// Whether the renderer's picture is HDR now, as des_ui's frame last heard it (rsx_d3d12_hdr's answer): -1 before the
+// first frame (the launcher's menus), 0 SDR, 1 HDR. For the HDR row's note (settings_hooks.cpp, hdr_why).
+void set_hdr_output(bool on);
+int hdr_output();
 // The window width the open documents are laid out for, in dp; 0 for any (Document::room). The UI's scale, the UI
 // scale setting's included, is never more than the window holds of that width: in 1/16 steps down, and not under 0.5.
 // ui::update sets it.

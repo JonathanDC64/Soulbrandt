@@ -7,6 +7,7 @@
 #include "files_flow.hpp"
 #include "get_files_window.hpp"
 #include "ffx_files.hpp"
+#include "host.hpp"
 #include "input.hpp"
 #include "looks.hpp"
 #include "modal.hpp"
@@ -17,6 +18,8 @@
 #include "settings_values.hpp"
 #include "nvidia_licence.hpp"
 #include "nvidia_licence_window.hpp"
+#include "setup_pc.hpp"
+#include "sha256.hpp"
 #include "souls_model.hpp"
 #include "stick_preview.hpp"
 #include "ui.hpp"
@@ -47,6 +50,17 @@ extern "C" int rsxc_fg_auto_pick(void);
 extern "C" int rsxc_fg_why(void);
 extern "C" const char* rsxc_fg_why_text(int why);
 extern "C" int rsxc_up_rule_fg_why(int maker, int aa, int hdr);
+#endif
+#if defined(_WIN32) && defined(PS3RECOMP_RSX_HAL)
+// What drew the last 3D scene (rsxc_up.inc, the D3D12 renderer): 0 none, 1 FXAA, 2 SMAA, 3 TAA, 4 FSR 3.1, 5 DLSS; the
+// render size, the output size and the render size as a percent of the output. Only a PS3RECOMP_RSX_HAL runtime has
+// it (port/CMakeLists.txt gives this file that define with the others'): without it the footer is not shown.
+extern "C" int rsxc_up_drawing(unsigned* rw, unsigned* rh, unsigned* ow, unsigned* oh, unsigned* pct);
+// Why the Upscaler's FSR 3.1 or DLSS is not running (rsxc_dlss.inc, the D3D12 renderer): a code, 0 while it runs or
+// is not the choice, and its words. Only a PS3RECOMP_RSX_HAL runtime has them (port/CMakeLists.txt gives this file
+// that define with the others'): without the route switch they are not there to link to, and the note stays empty.
+extern "C" int rsxc_up_why(void);
+extern "C" const char* rsxc_up_why_text(int why);
 #endif
 
 namespace ui::catalog::hooks {
@@ -587,6 +601,40 @@ void show_window(Kind kind) {
 constexpr Kind kKinds[] = {Kind::Dlss, Kind::DlssFg, Kind::Fsr};
 }  // namespace
 
+// Asked as the row is drawn. Says nothing for a second after the picture went SDR or the row went On (the swap chain
+// changes between frames), and asks Windows about the display at most once a second (DXGI's outputs).
+std::string hdr_why() {
+    using Clock = std::chrono::steady_clock;
+    static bool sdr = false;
+    static Clock::time_point since, asked;
+    static std::string said;
+    if (settings::in_use("RSX_HDR") != "1" || host::hdr_output() != 0) {
+        sdr = false;
+        return {};
+    }
+    const Clock::time_point now = Clock::now();
+    if (!sdr) {
+        sdr = true;
+        since = now;
+        said.clear();
+    }
+    if (now - since < std::chrono::seconds(1)) return {};
+    if (said.empty() || now - asked >= std::chrono::seconds(1)) {
+        asked = now;
+#ifdef _WIN32
+        said = setup::display().hdr
+                   ? "The picture stays SDR: Windows has HDR on for this display, but the game's HDR output could "
+                     "not start. The game's log says why."
+                   : "The picture stays SDR: HDR is off for this display in Windows. Turn on Use HDR in Windows' "
+                     "Settings > System > Display.";
+#else
+        said = "The picture stays SDR: the desktop offers this window no HDR output. Turn on HDR for the display in "
+               "your desktop's settings, then restart the game.";
+#endif
+    }
+    return said;
+}
+
 bool renderer_is_d3d12() {
     if (const char* r = report::renderer_name(nullptr)) return std::string_view(r) == "d3d12";
     return settings::in_use("RSX_BACKEND") != "vulkan";  // (before the window: as the Renderer row says)
@@ -607,6 +655,26 @@ bool nvidia_gpu() {
 
 bool dlaa_dir_given() {
     return settings::dlss_dir_given();
+}
+
+std::string upscaler_why() {
+#if defined(_WIN32) && defined(PS3RECOMP_RSX_HAL)
+    const int why = rsxc_up_why();
+    const char* text = why ? rsxc_up_why_text(why) : nullptr;
+    return text ? text : "";
+#else
+    return "";
+#endif
+}
+
+bool up_drawing(UpDrawing& out) {
+#if defined(_WIN32) && defined(PS3RECOMP_RSX_HAL)
+    out.engine = rsxc_up_drawing(&out.rw, &out.rh, &out.ow, &out.oh, &out.pct);
+    return true;
+#else
+    (void)out;
+    return false;
+#endif
 }
 
 DlaaFiles dlaa_files() {
