@@ -1,0 +1,251 @@
+# Makes the FSR 3.1 downloads for Linux and the Mac: AMD's upscaler and frame generation, Vulkan backend, built from
+# AMD's MIT source with tools/ffx (Windows takes AMD's own signed DLLs instead). The game downloads them on demand,
+# the first time FSR is chosen; they are never in a zip.
+#
+# On a pull request that changes tools/ffx or this file: build, check and smoke-test only.
+# Started by hand (Actions > FSR archive > Run workflow): the same, then the files are attached to a draft release.
+# It never publishes anything. The release must already exist as a draft, and it stays a draft until the maintainer
+# publishes it.
+#
+#   1. shaders (ubuntu-24.04): AMD's SDK at the pinned commit, our patches (prepare.py), and the SPIR-V shader
+#      headers made with DXC and spirv-cross. The headers are the same on every platform.
+#   2. linux (ubuntu-22.04, the oldest glibc des_host supports) and mac (Apple silicon, macOS 13.3 like the app):
+#      build with those headers, check the exports (AMD's five calls and nothing else) and what each file links,
+#      then run the smoke test (tools/ffx/test/ffx_smoke.cpp: 4 frames of the upscaler and 4 of frame generation,
+#      output read back) on Mesa's CPU driver or MoltenVK;
+#   3. upload the files, AMD's MIT notice and a JSON (name, size, SHA-256, URL of each, for port/ui/src/ffx_files.cpp)
+#      to the draft release.
+# Actions are pinned by commit SHA (docs/54).
+name: FSR archive
+
+on:
+  pull_request:
+    paths: [ 'tools/ffx/**', '.github/workflows/ffx-archive.yml' ]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'The draft release to attach to, by its tag name (for example ffx-2.4.0-1)'
+        required: true
+        type: string
+      upload:
+        description: 'Upload to the draft release (off: build, check and smoke-test only)'
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ffx-archive-${{ github.event_name }}-${{ inputs.release_tag || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  FFX_SDK_TAG: v2.4.0
+  FFX_SDK_COMMIT: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+  DXC_TAG: v1.9.2609
+  DXC_ASSET: linux_dxc_2026_09_28.x86_x64.tar.gz
+  # ubuntu-22.04's Vulkan headers are 1.3.204; AMD's backend is built against Khronos' v1.3.275 (Ubuntu 24.04's, as
+  # host.yml's Linux job), by its commit.
+  VULKAN_HEADERS_COMMIT: 217e93c664ec6704ec2d8c36fa116c1a4a1e2d40
+  UPLOAD: ${{ github.event_name == 'workflow_dispatch' && inputs.upload }}
+  TAG: ${{ inputs.release_tag }}
+
+jobs:
+  shaders:
+    name: Shader headers (DXC, SPIR-V)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: AMD's SDK (pinned commit)
+        run: |
+          git clone -q --depth 1 --branch "$FFX_SDK_TAG" https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK.git "$RUNNER_TEMP/ffx-sdk"
+          test "$(git -C "$RUNNER_TEMP/ffx-sdk" rev-parse HEAD)" = "$FFX_SDK_COMMIT"
+
+      - name: DXC and spirv-cross
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq spirv-cross > /dev/null
+          mkdir -p "$RUNNER_TEMP/dxc"
+          gh release download "$DXC_TAG" --repo microsoft/DirectXShaderCompiler --pattern "$DXC_ASSET" --dir "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP/$DXC_ASSET" -C "$RUNNER_TEMP/dxc"
+          echo "$RUNNER_TEMP/dxc/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/dxc/lib" >> "$GITHUB_ENV"
+
+      - name: Headers
+        run: |
+          python3 -I tools/ffx/prepare.py --kit "$RUNNER_TEMP/ffx-sdk/Kits/FidelityFX" --out ffx-out \
+            --dxc "$(command -v dxc)" --spirv-cross "$(command -v spirv-cross)"
+          ls ffx-out/gen | wc -l
+          du -sh ffx-out/gen
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ffx-shader-headers
+          path: ffx-out/gen
+          retention-days: 7
+
+  build:
+    name: FSR libraries (${{ matrix.target }})
+    needs: shaders
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux
+            os: ubuntu-22.04
+            ext: so
+          - target: macos
+            os: macos-15
+            ext: dylib
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: write   # to upload to the draft release (only when started by hand with upload on)
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      EXT: ${{ matrix.ext }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ffx-shader-headers
+          path: ${{ runner.temp }}/ffx-gen
+
+      - name: Inputs and the draft release
+        if: env.UPLOAD == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] || { echo "::error::release_tag '$TAG' is not a plain tag name"; exit 1; }
+          draft=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .draft")
+          if [ -z "$draft" ]; then
+            echo "::error::There is no release for $TAG. Make the draft first: gh release create $TAG --draft --title \"...\" --notes \"...\""
+            exit 1
+          fi
+          [ "$draft" = "true" ] || { echo "::error::The release for $TAG is published (or there are two). This job only adds to one draft."; exit 1; }
+          names=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .assets[].name")
+          for a in "libamd_fidelityfx_upscaler_vk.$EXT" "libamd_fidelityfx_framegeneration_vk.$EXT" "ffx-$TARGET.json"; do
+            if printf '%s\n' "$names" | grep -Fxq -- "$a"; then
+              echo "::error::The draft for $TAG already has $a. A changed build needs a new release tag."
+              exit 1
+            fi
+          done
+
+      - name: AMD's SDK (pinned commit)
+        run: |
+          git clone -q --depth 1 --branch "$FFX_SDK_TAG" https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK.git "$RUNNER_TEMP/ffx-sdk"
+          test "$(git -C "$RUNNER_TEMP/ffx-sdk" rev-parse HEAD)" = "$FFX_SDK_COMMIT"
+
+      - name: Tools (Linux)
+        if: matrix.target == 'linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build g++-12 libvulkan-dev mesa-vulkan-drivers > /dev/null
+          git init -q "$RUNNER_TEMP/vh"
+          git -C "$RUNNER_TEMP/vh" fetch -q --depth 1 https://github.com/KhronosGroup/Vulkan-Headers.git "$VULKAN_HEADERS_COMMIT"
+          git -C "$RUNNER_TEMP/vh" checkout -q FETCH_HEAD
+          echo "CMAKE_EXTRA=-DCMAKE_CXX_COMPILER=g++-12 -DVulkan_INCLUDE_DIR=$RUNNER_TEMP/vh/include" >> "$GITHUB_ENV"
+
+      - name: Tools (Mac)
+        if: matrix.target == 'macos'
+        run: |
+          brew install ninja vulkan-headers vulkan-loader molten-vk
+          echo "CMAKE_EXTRA=-DCMAKE_PREFIX_PATH=/opt/homebrew -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3 -DCMAKE_OSX_ARCHITECTURES=arm64" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          # (CMAKE_EXTRA holds no spaces inside a value: split on purpose)
+          cmake -S tools/ffx -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DFFX_KIT="$RUNNER_TEMP/ffx-sdk/Kits/FidelityFX" -DFFX_GEN_DIR="$RUNNER_TEMP/ffx-gen" $CMAKE_EXTRA
+          ninja -C build
+          if [ "$TARGET" = linux ]; then
+            strip --strip-unneeded build/*.so
+          fi
+
+      - name: Exports and links
+        run: |
+          bad=0
+          for l in build/libamd_fidelityfx_*_vk.$EXT; do
+            if [ "$TARGET" = linux ]; then
+              calls=$(nm -D --defined-only "$l" | awk '$2=="T"{print $3}')
+              links=$(readelf -d "$l" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
+              glibc=$(objdump -T "$l" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+              echo "== $(basename "$l"): newest $glibc"
+              allowed='^(libvulkan\.so\.1|libstdc\+\+\.so\.6|libm\.so\.6|libgcc_s\.so\.1|libc\.so\.6)$'
+            else
+              calls=$(nm -gU "$l" | awk '$2=="T"{print $3}' | sed 's/^_//')
+              links=$(otool -L "$l" | tail -n +3 | awk '{print $1}')
+              otool -l "$l" | grep -A4 LC_BUILD_VERSION | grep -q "minos 13.3" || { echo "::error::$l is not for macOS 13.3"; bad=1; }
+              codesign --verify "$l" || { echo "::error::$l is not signed"; bad=1; }
+              echo "== $(basename "$l"): rpaths $(otool -l "$l" | awk '/LC_RPATH/{getline; getline; print $2}' | tr '\n' ' ')"
+              allowed='^(@rpath/libvulkan\.1\.dylib|/usr/lib/libc\+\+\.1\.dylib|/usr/lib/libSystem\.B\.dylib)$'
+            fi
+            echo "   calls: $(echo $calls)"
+            echo "   links: $(echo $links)"
+            [ "$(echo "$calls" | sort | tr '\n' ' ')" = "ffxConfigure ffxCreateContext ffxDestroyContext ffxDispatch ffxQuery " ] \
+              || { echo "::error::$l exports something other than AMD's five calls"; bad=1; }
+            for d in $links; do
+              echo "$d" | grep -Eq "$allowed" || { echo "::error::$l links $d"; bad=1; }
+            done
+          done
+          exit $bad
+
+      - name: Smoke test (Linux, Mesa's CPU driver)
+        if: matrix.target == 'linux'
+        working-directory: build
+        env:
+          FFX_SMOKE_DEVICE: llvmpipe
+        run: timeout 900 ./ffx_smoke ./libamd_fidelityfx_upscaler_vk.so ./libamd_fidelityfx_framegeneration_vk.so
+
+      - name: Smoke test (Mac, MoltenVK)
+        if: matrix.target == 'macos'
+        working-directory: build
+        env:
+          DYLD_FALLBACK_LIBRARY_PATH: /opt/homebrew/lib
+        run: |
+          # (the libraries and the smoke test take @rpath/libvulkan.1.dylib: one loader, beside them)
+          cp -L /opt/homebrew/lib/libvulkan.1.dylib .
+          ./ffx_smoke ./libamd_fidelityfx_upscaler_vk.dylib ./libamd_fidelityfx_framegeneration_vk.dylib
+
+      - name: The files, AMD's notice and the JSON
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir out
+          cp build/libamd_fidelityfx_upscaler_vk.$EXT build/libamd_fidelityfx_framegeneration_vk.$EXT out/
+          python3 -I tools/ffx/describe.py notice "$RUNNER_TEMP/ffx-sdk/Kits/FidelityFX/api/internal/ffx_api.cpp" \
+            out/amd_fidelityfx_vk-LICENSE.txt
+          python3 -I tools/ffx/describe.py json --target "$TARGET" --dir out --tag "$TAG" --repo "$REPO" \
+            --sdk "$FFX_SDK_TAG" --sdk-commit "$FFX_SDK_COMMIT" --built-from "$GITHUB_SHA" > "out/ffx-$TARGET.json"
+          cat out/amd_fidelityfx_vk-LICENSE.txt "out/ffx-$TARGET.json"
+          {
+            echo "### FSR libraries ($TARGET)"
+            echo '```json'
+            cat "out/ffx-$TARGET.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ffx-${{ matrix.target }}
+          path: out
+          retention-days: 14
+
+      - name: Upload to the draft release
+        if: env.UPLOAD == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # (the notice is the same for both: the Linux job attaches it)
+          files=(out/libamd_fidelityfx_*_vk.$EXT "out/ffx-$TARGET.json")
+          [ "$TARGET" = linux ] && files+=(out/amd_fidelityfx_vk-LICENSE.txt)
+          gh release upload "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY"
