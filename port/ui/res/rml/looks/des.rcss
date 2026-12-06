@@ -493,6 +493,12 @@ menu-row.waits menu-mark {
     color: var(--des-tan);
 }
 
+menu-sub {
+    flex: 0 0 22dp;
+    font-size: 20dp;
+    color: var(--des-tan-muted);
+}
+
 menu-value {
     flex: 0 0 370dp;
     height: 32dp;

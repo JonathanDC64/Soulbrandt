@@ -59,6 +59,7 @@ Settings preset_settings(Preset preset, int displayHeight, bool hdr) {
         {"RSX_OUTFILTER", e ? "1" : "0"},
         {"RSX_UI_RES", "0"},
         {"RSX_UPSCALE", "0"},  // Quality: Native (it acts only with an Upscaler, which neither preset turns on)
+        {"RSX_FG", "0"},       // Frame generation: off (it needs an Upscaler and its files, picked later in Settings)
         {"RSX_HDR", e && hdr ? "1" : "0"},  // (the game's HDR shows only while Windows has HDR on for its display)
         {"DES_FULLSCREEN", e ? "1" : "0"},
         {"DES_MOTION_BLUR", "1"},

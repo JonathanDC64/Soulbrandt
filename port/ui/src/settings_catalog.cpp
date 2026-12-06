@@ -76,6 +76,12 @@ RowDesc preview(RowDesc row) {
     return row;
 }
 
+// A row under the row above it that it depends on (Quality under Upscaler): drawn with a "↳" before its label.
+RowDesc sub(RowDesc row) {
+    row.flags |= kSub;
+    return row;
+}
+
 // ---- Picture: Anti-aliasing, Upscaler and Quality ----
 
 // RSX_AA holds both rows' choice: 0 to 2 are Anti-aliasing's (Off, FXAA, SMAA), 0 and 3 to 5 the Upscaler's (Off, TAA,
@@ -124,6 +130,200 @@ RowDesc with_notes(RowDesc row, std::function<std::vector<Note>()> notes) {
     row.notes = std::move(notes);
     return row;
 }
+
+#ifdef _WIN32
+// ---- Picture: Frame generation, Amount and NVIDIA Reflex (Windows) ----
+
+// RSX_FG: 0 off, 1 FSR 3.1, 2 DLSS. Live: the core makes the swap chain again for the engine picked, between two frames
+// (a plain one for Off); the notes below say what keeps frames from being made.
+bool fg_on() {
+    const std::string v = s::in_use("RSX_FG");
+    return v == "1" || v == "2";
+}
+
+bool fg_dlss() {
+    return s::in_use("RSX_FG") == "2";
+}
+
+// "59.94", "60", "119.88": mHz as frames a second, to two decimals, the zeros left off.
+std::string fps_text(long long mhz) {
+    const long long hundredths = (mhz + 5) / 10;
+    std::string out = std::to_string(hundredths / 100);
+    if (const int frac = static_cast<int>(hundredths % 100)) {
+        char digits[8];
+        std::snprintf(digits, sizeof digits, ".%02d", frac);
+        out += digits;
+        if (out.back() == '0') out.pop_back();
+    }
+    return out;
+}
+
+// The renderer's FG_WHY_ENGINE (rsxc_fg_auto.h): the engine did not start, or cannot run here.
+constexpr int kFgWhyEngine = 5;
+// FG_WHY_HDR: the HDR output the engine does not take (DLSS with the display refusing HDR10), or RSX_FG_HDR=0.
+constexpr int kFgWhyHdr = 2;
+
+std::vector<Note> fg_notes() {
+    std::vector<Note> out;
+    if (!fg_on()) return out;
+    const bool dlss = fg_dlss();
+    const std::string name = dlss ? "DLSS frame generation" : "FSR 3.1 frame generation";
+    const auto warn = [&](std::string text) { out.push_back({Note::Kind::Warning, std::move(text)}); };
+    if (!hooks::renderer_is_d3d12()) {
+        warn(name + " needs D3D12 (Renderer): no frames are made.");
+        return out;
+    }
+    if (dlss && !hooks::fg_gpu()) {
+        warn("DLSS frame generation needs an NVIDIA RTX 40 series or newer: no frames are made here.");
+        return out;
+    }
+    // Why frames are not made, in the order a player can fix them: the card (above), the files, the engine itself.
+    const hooks::FgFiles files = hooks::fg_files(dlss);
+    const std::string failure = hooks::fg_failure(dlss);
+    if (files == hooks::FgFiles::Working)
+        out.push_back({Note::Kind::Info, std::string("Getting ") + (dlss ? "DLSS" : "FSR 3.1") +
+                                             " frame generation ready: " + hooks::fg_progress(dlss)});
+    else if (dlss && hooks::fg_dir_given())  // (the player's own folder: nothing is fetched)
+        out.push_back(files == hooks::FgFiles::Ready
+                          ? Note{Note::Kind::Info, "DLSS frame generation's files are taken from the folder RSX_SL_DIR names."}
+                          : Note{Note::Kind::Warning, "NVIDIA's files are missing from the folder RSX_SL_DIR names: no frames "
+                                                      "are made."});
+    else if (files == hooks::FgFiles::Missing)
+        warn((dlss ? "NVIDIA's files are missing: no frames are made. Pick DLSS again to get them."
+                   : "AMD's frame generation file is missing: no frames are made. Pick FSR 3.1 again to download it.") +
+             (failure.empty() ? std::string() : " The last try failed: " + failure));
+    // With the files in place the engine can still fail to start (the renderer says so, once the game runs with it on). An
+    // old NVIDIA driver is one cause of it for DLSS; there is no separate code for that.
+    if (files == hooks::FgFiles::Ready && hooks::fg_auto().whyCode == kFgWhyEngine)
+        warn(dlss ? name + " could not start here: no frames are made. An old NVIDIA graphics driver can cause it: "
+                    "update it, then start the game again."
+                  : name + " could not start here: no frames are made.");
+    const std::string aa = s::in_use("RSX_AA");
+    if (aa != "4" && aa != "5" && !(!dlss && aa == "3"))
+        warn(dlss ? "It needs FSR 3.1 or DLSS as the Upscaler: no frames are made until one is on."
+                  : "It needs an Upscaler (TAA, FSR 3.1 or DLSS): no frames are made until one is on.");
+    // HDR works with both engines (FSR 3.1 is told the back buffer's encoding; DLSS runs on an HDR10 swap chain). It stops
+    // frames only where it cannot run: the knob RSX_FG_HDR=0, or the display refusing the HDR10 picture DLSS needs.
+    if (s::in_use("RSX_HDR") == "1") {
+        if (const char* knob = std::getenv("RSX_FG_HDR"); knob && std::string_view(knob) == "0")  // (a runtime knob, no row)
+            warn("RSX_FG_HDR=0 is set: no frames are made while HDR is on.");
+        else if (dlss && files == hooks::FgFiles::Ready && hooks::fg_auto().whyCode == kFgWhyHdr)
+            warn("This display refused the HDR10 picture DLSS frame generation needs: no frames are made while HDR is on.");
+    }
+    return out;
+}
+
+// The most the amount can be: FSR 3.1 makes 2x; DLSS what the graphics card makes, known once the game has started with
+// it on (4 here until then: the renderer clamps and says so).
+int fg_most() {
+    if (!fg_dlss()) return 2;
+    const int most = hooks::fg_dlss_most();
+    return most > 0 ? most : 4;
+}
+
+std::vector<Note> fg_amount_notes() {
+    std::vector<Note> out;
+    if (!fg_on()) return out;
+    const std::string v = s::in_use("RSX_FG_MULT");
+    if (v != "0" && !v.empty()) {
+        const int most = fg_most();
+        if (std::atoi(v.c_str()) > most)
+            out.push_back({Note::Kind::Info, std::string(fg_dlss() ? "DLSS frame generation makes " : "FSR 3.1 makes ") +
+                                                 std::to_string(most) + "x at most here: " + std::to_string(most) +
+                                                 "x is used."});
+        return out;
+    }
+    const hooks::FgAuto a = hooks::fg_auto();
+    if (!a.engine) return out;
+    if (a.pick > 0) {
+        std::string line = "Auto: " + std::to_string(a.pick) + "x";
+        if (a.capMhz > 0)
+            line += " (" + fps_text(a.capMhz) + " fps x " + std::to_string(a.pick) + " = " +
+                    fps_text(static_cast<long long>(a.capMhz) * a.pick) + " fps shown)";
+        else
+            line += " (the frame rate is unlocked)";
+        out.push_back({Note::Kind::Info, line});
+    } else if (a.whyCode == 1 || a.whyCode == 2 || a.whyCode == 5) {  // (past the display, HDR, the engine not running; the rest come and go with the game's frames)
+        out.push_back({Note::Kind::Info, "Auto: none, " + a.why + "."});
+    }
+    return out;
+}
+
+// NVIDIA Reflex is its own row: it shows on a D3D12 renderer with an NVIDIA card, or where a saved choice is not Off. For
+// now Reflex runs with DLSS frame generation (Streamline), which keeps it on: Off acts as On there.
+bool reflex_shown() {
+    const std::string v = s::in_use("RSX_FG_REFLEX");  // (a value pinned from outside counts too)
+    return (hooks::renderer_is_d3d12() && hooks::nvidia_gpu()) || (!v.empty() && v != "0");
+}
+
+std::vector<Note> reflex_notes() {
+    std::vector<Note> out;
+    if (fg_dlss()) {
+        const std::string v = s::in_use("RSX_FG_REFLEX");
+        if (v.empty() || v == "0")
+            out.push_back({Note::Kind::Info, "DLSS frame generation keeps Reflex on: Off is On here."});
+    } else if (hooks::fg_gpu()) {
+        out.push_back({Note::Kind::Info, "Acts while Frame generation is DLSS; until then the game runs as without it."});
+    }
+    return out;
+}
+
+RowDesc reflex_row() {
+    RowDesc row = choice("NVIDIA Reflex", "RSX_FG_REFLEX", {{"0", "Off"}, {"1", "On"}, {"2", "On + Boost"}},
+        "NVIDIA graphics cards: each frame starts as late as it can, so there is less delay between your button and the "
+        "picture. On + Boost also keeps the card's clocks up, which uses more power. For now Reflex runs with DLSS "
+        "frame generation (RTX 40 series and newer), which needs it and keeps it on.");
+    row.notes = reflex_notes;
+    row.locked = [] { return !hooks::fg_gpu(); };
+    row.lockedValue = "Off: needs DLSS frame generation";
+    return only(reflex_shown, std::move(row));
+}
+
+// ---- About: trademarks (Windows) ----
+
+// NVIDIA's and AMD's marks are shown while that engine is the one in use (the SDKs' licences ask for it): the engines the
+// game uses, then the legend.
+bool nvidia_upscaler() { return s::in_use("RSX_AA") == "5"; }
+bool nvidia_fg() { return s::in_use("RSX_FG") == "2"; }
+bool nvidia_marks() { return nvidia_upscaler() || nvidia_fg(); }
+
+std::string nvidia_mark_line() {
+    const bool up = nvidia_upscaler(), fg = nvidia_fg();
+    if (!up && !fg)  // (not shown then; the legend alone)
+        return "NVIDIA, DLSS and Reflex are trademarks and/or registered trademarks of NVIDIA Corporation in the U.S. and "
+               "other countries.";
+    if (!fg)
+        return "This game uses NVIDIA DLSS. NVIDIA and DLSS are trademarks and/or registered trademarks of NVIDIA "
+               "Corporation in the U.S. and other countries.";
+    return std::string("This game uses ") + (up ? "NVIDIA DLSS, " : "") +
+           "NVIDIA DLSS Frame Generation and NVIDIA Reflex, through NVIDIA Streamline. NVIDIA, DLSS and Reflex are "
+           "trademarks and/or registered trademarks of NVIDIA Corporation in the U.S. and other countries.";
+}
+
+// The row's value: what is in use, in a few words (the sentence with the marks is its help).
+std::string nvidia_mark_short() {
+    const bool up = nvidia_upscaler(), fg = nvidia_fg();
+    return fg ? (up ? "DLSS, DLSS Frame Generation and Reflex" : "DLSS Frame Generation and Reflex") : "DLSS";
+}
+
+bool amd_upscaler() { return s::in_use("RSX_AA") == "4"; }
+bool amd_fg() { return s::in_use("RSX_FG") == "1"; }
+bool amd_marks() { return amd_upscaler() || amd_fg(); }
+
+std::string amd_mark_short() {
+    const bool up = amd_upscaler(), fg = amd_fg();
+    return fg ? (up ? "FSR 3.1 and its frame generation" : "FSR 3.1 frame generation") : "FSR 3.1";
+}
+
+std::string amd_mark_line() {
+    const bool up = amd_upscaler(), fg = amd_fg();
+    if (!up && !fg)  // (not shown then; the legend alone)
+        return "AMD, FidelityFX, FSR and combinations thereof are trademarks of Advanced Micro Devices, Inc.";
+    return std::string("This game uses AMD FidelityFX Super Resolution 3.1 (FSR 3.1)") +
+           (fg ? (up ? " and its frame generation" : " frame generation") : "") +
+           ". AMD, FidelityFX, FSR and combinations thereof are trademarks of Advanced Micro Devices, Inc.";
+}
+#endif
 
 // ---- Network ----
 
@@ -176,6 +376,11 @@ constexpr Credit kCredits[] = {
      "are not shipped: they are downloaded from AMD on request and are under AMD's licence, which permits no reverse "
      "engineering, decompilation or disassembly; provided as is, without warranty.",
      "MIT (headers), AMD's licence (DLLs)", "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK"},
+    {"NVIDIA Streamline",
+     "The DLSS frame generation choice. Copyright (C) NVIDIA Corporation. Streamline is MIT; the files are not shipped: "
+     "they are downloaded from NVIDIA on request, after you accept NVIDIA's licences (DLSS, Reflex and Streamline), and "
+     "a small part is built from them on this PC.",
+     "MIT, NVIDIA's licences", "https://github.com/NVIDIA-RTX/Streamline"},
     {"NVIDIA DLSS",
      "The DLSS upscaler choice. Copyright (C) NVIDIA Corporation. The files are not shipped: they are downloaded "
      "from NVIDIA on request, after you accept NVIDIA's licence, and a small part is built from them on this PC.",
@@ -278,10 +483,10 @@ std::vector<TabDesc> make_tabs() {
                     .custom = ChoiceRow::Custom{"Custom", [] { return std::to_string(s::fps_custom()); }}},
                 .help = "The game's frame rate. 30 fps (original) is the PS3's. \"Real frame time\" is also 30 but "
                         "copes better when a frame runs late. Unlocked has no cap. Above 60 fps is less tested."},
-            {.label = "Custom frame rate", .key = "DES_FPS",
+            sub({.label = "Custom frame rate", .key = "DES_FPS",
                 .kind = NumberRow{.min = s::kFpsMin, .max = s::kFpsMax, .suffix = " fps", .get = s::fps_custom,
                     .set = s::set_fps_custom, .modified = s::fps_is_custom},
-                .help = "Your own frame rate, 30 to 500. Setting it picks Custom in Frame rate."},
+                .help = "Your own frame rate, 30 to 500. Setting it picks Custom in Frame rate."}),
             choice("Cutscene frame rate", "DES_CUTFPS", {{"0", "30 fps", true}, {"1", "Same as Frame rate"}},
                 "By default cutscenes play at your frame rate, with their camera smoothed between its 30 fps steps, "
                 "so they don't judder. 30 fps plays them as in the original."),
@@ -359,7 +564,7 @@ std::vector<TabDesc> make_tabs() {
                     .again = hooks::aa_again},
                 .help = "What smooths the edges and scales the 3D picture up to the window, in place of "
                         "Anti-aliasing. TAA blends several frames, so thin railings and branches stop shimmering. FSR "
-                        "3.1 (AMD) is steadier on fine edges; it downloads AMD's files (58 MB) the first time. DLSS "
+                        "3.1 (AMD) is steadier on fine edges; it downloads AMD's files (87 MB, with the one frame generation uses) the first time. DLSS "
                         "(NVIDIA RTX cards) is the sharpest; it downloads NVIDIA's files (63 MB) the first time and "
                         "builds a small part on this PC.",
                 .notes = [] {  // (the text changes as the files come: a note, not a LiveNote)
@@ -401,7 +606,7 @@ std::vector<TabDesc> make_tabs() {
                         "Anti-aliasing. TAA blends several frames, so thin railings and branches stop shimmering."}),
 #endif
             // Smallest to full size, as upscalers name their modes; Native is DLAA with DLSS.
-            only(upscaler_on, preview({.label = "Quality", .key = "RSX_UPSCALE",
+            only(upscaler_on, sub(preview({.label = "Quality", .key = "RSX_UPSCALE",
                 .kind = ChoiceRow{.live = [](const std::string&) {
                     std::vector<Choice> list = {{"33", "Ultra Performance (33%)"}, {"50", "Performance (50%)"},
                         {"58", "Balanced (58%)"}, {"67", "Quality (67%)"}, {"0", "Native (100%)", true}};
@@ -416,15 +621,54 @@ std::vector<TabDesc> make_tabs() {
                     if (quality_sets_size())
                         out.push_back({Note::Kind::Info, "Render resolution and HUD and menus follow the window."});
                     return out;
-                }})),
+                }}))),
             // The model DLSS runs (the renderer reads RSX_DLSS_PRESET live and remakes DLSS about 30 frames after a change).
-            only(dlss_chosen, preview({.label = "DLSS model", .key = "RSX_DLSS_PRESET",
+            only(dlss_chosen, sub(preview({.label = "DLSS model", .key = "RSX_DLSS_PRESET",
                 .kind = ChoiceRow{.choices = {{"", "Auto"}, {"K", "Transformer (K)"}, {"M", "Transformer 2 (M)"},
                     {"E", "CNN (E)"}, {"default", "NVIDIA's default"}}},
                 .help = "Which DLSS model runs. Auto: the transformer model, or the lighter CNN model on graphics cards "
                         "with under 7 GB of video memory. A change shows after about a second. The NVIDIA app's DLSS "
-                        "override, when set, wins over this."})),
-            // (a Frame generation row, FSR 3.1 / DLSS, goes here, after the Upscaler and its Quality)
+                        "override, when set, wins over this."}))),
+#ifdef _WIN32
+            // Frame generation: Off / FSR 3.1 / DLSS. The engines that cannot run here are not listed; a saved one keeps its
+            // name, and the note says why it makes no frames.
+            {.label = "Frame generation", .key = "RSX_FG",
+                .kind = ChoiceRow{
+                    .live = [](const std::string& current) {
+                        hooks::fg_seen(current);
+                        std::vector<Choice> list = {{"0", "Off", true}};
+                        if (current == "1" || hooks::renderer_is_d3d12()) list.push_back({"1", "FSR 3.1"});
+                        if (current == "2" || (hooks::renderer_is_d3d12() && hooks::fg_gpu()))
+                            list.push_back({"2", "DLSS"});
+                        return list;
+                    },
+                    .changed = hooks::fg_changed,
+                    .again = hooks::fg_again},
+                .help = "Makes extra frames between the game's own, so motion looks smoother. FSR 3.1 needs TAA, FSR 3.1 "
+                        "or DLSS as the Upscaler; DLSS needs FSR 3.1 or DLSS. FSR 3.1 (AMD) runs on any graphics card; "
+                        "it downloads one file from AMD (30 MB) the first time. DLSS (NVIDIA RTX 40 series and newer) downloads NVIDIA's files (9 MB) the first time "
+                        "and builds a small part on this PC. Works with HDR.",
+                .notes = fg_notes},
+            only(fg_on, sub({.label = "Amount", .key = "RSX_FG_MULT",
+                .kind = ChoiceRow{.live = [](const std::string& current) {
+                    std::vector<Choice> list = {{"0", "Auto"}, {"2", "2x"}};
+                    if (fg_most() >= 3) list.push_back({"3", "3x"});
+                    if (fg_most() >= 4) list.push_back({"4", "4x"});
+                    const bool listed =
+                        std::any_of(list.begin(), list.end(), [&](const Choice& c) { return c.value == current; });
+                    if (!listed && !current.empty()) list.push_back({current, current + "x"});  // (a saved amount keeps its name)
+                    return list;
+                }},
+                .help = "How many frames are shown for each frame the game draws. Auto picks the most that fit your "
+                        "display at the game's frame rate: 2x at 60 fps on a 120 Hz display, and none when 2x would pass "
+                        "the display's refresh rate. It makes 3x or 4x only when the game draws 45 fps or more; below "
+                        "that it stays at 2x. With the frame rate unlocked Auto makes 2x on a display of 120 Hz or more. "
+                        "For more frames than the display shows, pick an amount and turn V-sync off; with V-sync on, the "
+                        "frames shown are held just under its refresh rate. FSR 3.1 makes 2x; DLSS up to what "
+                        "the card makes (2x on an RTX 40 series). Frame generation pauses while this menu is open.",
+                .notes = fg_amount_notes})),
+            reflex_row(),
+#endif
         }},
         {"Textures", {
             preview(choice("Texture filtering", "RSX_TEXFILTER",
@@ -470,10 +714,10 @@ std::vector<TabDesc> make_tabs() {
                 "Soft shade in corners, creases and where things meet the ground. On leaves lit surfaces as they "
                 "are; full strength darkens more. Costs some frame rate, more on integrated graphics.")),
             only([] { return s::get_int("RSX_AO") != 0; },
-                preview(choice("Ambient occlusion quality", "RSX_AO_QUALITY",
+                sub(preview(choice("Ambient occlusion quality", "RSX_AO_QUALITY",
                     {{"1", "Low"}, {"2", "Medium", true}, {"3", "High"}, {"4", "Ultra"}},
                     "How finely the shade is worked out. Low and Medium work at half size, High and Ultra at full "
-                    "size; higher is smoother and costs more frame rate, most at high render resolutions."))),
+                    "size; higher is smoother and costs more frame rate, most at high render resolutions.")))),
             preview(choice("Contact shadows", "RSX_CS", {{"0", "Off", true}, {"1", "On"}},
                 "Small sharp shadows where feet, props and folds meet the surface, toward the sun's direction, "
                 "where the game's shadows are too coarse to show them. Costs a little frame rate.")),
@@ -712,7 +956,7 @@ std::vector<TabDesc> make_tabs() {
                         if (s::get("DES_NET_SERVER") == s::kNetCustomKey) s::choose_custom_and_say();
                     }},
                 .help = server_help()},
-            {.label = "Custom server", .key = "DES_NET_CUSTOM", .kind = TextRow{253, s::set_custom_server},
+            sub({.label = "Custom server", .key = "DES_NET_CUSTOM", .kind = TextRow{253, s::set_custom_server},
                 .help = "A server not in the list: an IP address or a host name. Typing one picks Custom.",
                 .notes = [warning] {
                     std::vector<Note> out;
@@ -724,7 +968,7 @@ std::vector<TabDesc> make_tabs() {
                         out.push_back(warning("This address came in a copied settings file, so you stay offline. To "
                                               "play on it, press Custom in Server again."));
                     return out;
-                }},
+                }}),
 #else
             {.label = "Server", .key = "DES_NET_SERVER", .kind = ChoiceRow{.choices = server_choices()},
                 .help = server_help()},
@@ -809,12 +1053,12 @@ std::vector<TabDesc> make_tabs() {
                 .help = "The colour of your phantom glow while you are in a host's world. The other players see it, "
                         "and so do you. Each player picks its own. A change counts at once.",
                 .swatch = s::glow_swatch},
-            {.label = "Custom glow colour", .key = "DES_SEAMLESS_GLOW_COLOR",
+            sub({.label = "Custom glow colour", .key = "DES_SEAMLESS_GLOW_COLOR",
                 .kind = NumberRow{.min = 0, .max = 350, .step = 10, .get = s::glow_hue, .set = s::set_glow_hue,
                     .format = [](int v) { return "Hue " + std::to_string(v); }, .modified = s::glow_is_custom},
                 .help = "Your own glow colour, by hue: 0 red, 60 yellow, 120 green, 180 cyan, 240 blue, 300 magenta. "
                         "Setting it picks Custom in Your glow colour.",
-                .swatch = [](const std::string&) { return s::hue_hex(s::glow_hue()); }},
+                .swatch = [](const std::string&) { return s::hue_hex(s::glow_hue()); }}),
         }},
         {std::string(kCoopHeading) + kCoopScreen, {
             own_setting(toggle("Co-op notices", "coop_notices",
@@ -1012,6 +1256,12 @@ std::vector<TabDesc> make_tabs() {
                 }),
         }},
         {"Made with", std::move(made)},
+#ifdef _WIN32
+        {"Trademarks", {
+            only(nvidia_marks, {.label = "NVIDIA", .kind = InfoRow{nvidia_mark_short, true}, .help = nvidia_mark_line}),
+            only(amd_marks, {.label = "AMD", .kind = InfoRow{amd_mark_short, true}, .help = amd_mark_line}),
+        }, [] { return nvidia_marks() || amd_marks(); }},
+#endif
     }});
     return tabs;
 }

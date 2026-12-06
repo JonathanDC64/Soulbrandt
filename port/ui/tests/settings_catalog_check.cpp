@@ -92,6 +92,13 @@ void held(const std::string&) {}
 
 namespace {
 int g_region = 0;
+bool g_d3d12 = true;
+bool g_fgGpu = true;
+bool g_nvidiaGpu = true;
+std::string g_fgFailure;                       // the last try's plain failure sentence
+ui::catalog::hooks::FgFiles g_fgFiles = ui::catalog::hooks::FgFiles::Missing;
+int g_fgMost = 2;
+ui::catalog::hooks::FgAuto g_fgAuto;
 }  // namespace
 
 // settings_hooks.hpp, made up: two pads (one that can't say what it is), two swords, no updates.
@@ -130,7 +137,7 @@ void open_update_notes() {}
 std::string update_kept_version() { return "0.1.0"; }
 void ask_go_back(const std::string&) {}
 bool data_dir_known() { return false; }
-bool renderer_is_d3d12() { return true; }
+bool renderer_is_d3d12() { return g_d3d12; }
 FsrFiles fsr_files() { return FsrFiles::Missing; }
 std::string fsr_progress() { return "23 of 58 MB"; }
 DlaaFiles dlaa_files() { return DlaaFiles::Missing; }
@@ -140,8 +147,18 @@ void aa_seen(const std::string&) {}
 void aa_changed() {}
 void aa_again() {}
 void aa_row_again() {}
-bool nvidia_gpu() { return true; }
+bool nvidia_gpu() { return g_nvidiaGpu; }
 bool dlaa_dir_given() { return false; }
+FgFiles fg_files(bool) { return g_fgFiles; }
+std::string fg_progress(bool) { return "23 of 87 MB"; }
+std::string fg_failure(bool) { return g_fgFailure; }
+bool fg_gpu() { return g_fgGpu; }
+bool fg_dir_given() { return false; }
+void fg_seen(const std::string&) {}
+void fg_changed() {}
+void fg_again() {}
+int fg_dlss_most() { return g_fgMost; }
+FgAuto fg_auto() { return g_fgAuto; }
 void aa_poll() {}
 bool aa_notice_pending() { return false; }
 void aa_notice_drain() {}
@@ -341,6 +358,319 @@ void check_aa_rows() {
     check(def && def->apply == settings::Apply::Live, "RSX_DLSS_PRESET is live (the renderer reads it each frame)");
 }
 
+// Frame generation: its rows follow RSX_FG (Off / FSR 3.1 / DLSS), the Amount's list follows the engine, and the notes
+// say what keeps frames from being made.
+void check_fg_rows() {
+    g_where = "Picture > Frame generation, Amount, NVIDIA Reflex";
+    const catalog::RowDesc* fg = nullptr;
+    const catalog::RowDesc* amount = nullptr;
+    const catalog::RowDesc* reflex = nullptr;
+    for (const catalog::TabDesc& tab : catalog::tabs())
+        for (const catalog::SectionDesc& s : tab.sections)
+            for (const catalog::RowDesc& r : s.rows) {
+                if (tab.title != "Picture") continue;
+                if (r.label == "Frame generation") fg = &r;
+                if (r.label == "Amount") amount = &r;
+                if (r.label == "NVIDIA Reflex") reflex = &r;
+            }
+#ifdef _WIN32
+    check(fg && amount && reflex && fg->key == "RSX_FG" && amount->key == "RSX_FG_MULT" && reflex->key == "RSX_FG_REFLEX",
+          "the three rows and their keys");
+    if (!fg || !amount || !reflex || !amount->when || !reflex->when) {
+        check(false, "no when on Amount or Reflex");
+        return;
+    }
+    const auto values = [](const catalog::RowDesc* row, const std::string& current) {
+        std::string out;
+        const auto* kind = std::get_if<catalog::ChoiceRow>(&row->kind);
+        if (kind)
+            for (const catalog::Choice& c : kind->live ? kind->live(current) : kind->choices)
+                out += (out.empty() ? "" : ",") + c.value;
+        return out;
+    };
+    const auto notes = [](const catalog::RowDesc* row) {
+        std::string out;
+        if (row->notes)
+            for (const catalog::Note& n : row->notes()) out += n.text + "|";
+        return out;
+    };
+    const auto has = [](const std::string& text, const char* part) { return text.find(part) != std::string::npos; };
+
+    check(settings::get("RSX_FG_REFLEX") == "0", "Reflex defaults to Off: " + settings::get("RSX_FG_REFLEX"));
+
+    // Which choices the Frame generation row lists: FSR 3.1 and DLSS on D3D12 with a card that can; a saved one stays.
+    check(values(fg, "0") == "0,1,2", "Frame generation lists Off, FSR 3.1, DLSS: " + values(fg, "0"));
+    g_fgGpu = false;
+    check(values(fg, "0") == "0,1", "no DLSS without an RTX 40: " + values(fg, "0"));
+    check(values(fg, "2") == "0,1,2", "a saved DLSS stays listed: " + values(fg, "2"));
+    g_fgGpu = true;
+    g_d3d12 = false;
+    check(values(fg, "0") == "0", "only Off off D3D12: " + values(fg, "0"));
+    check(values(fg, "1") == "0,1", "a saved FSR 3.1 stays listed: " + values(fg, "1"));
+    g_d3d12 = true;
+
+    // Amount shows only while an engine is chosen. Reflex is its own row, not gated on the engine: it shows with D3D12
+    // and an NVIDIA card (any RSX_FG), or where a saved choice is not Off.
+    for (const char* v : {"0", "1", "2"}) {
+        settings::set("RSX_FG", v);
+        const bool on = std::string(v) != "0";
+        check(amount->when() == on, std::string("Amount's shown state for RSX_FG=") + v);
+        check(reflex->when(), std::string("Reflex shows with D3D12 and an NVIDIA card, RSX_FG=") + v);
+    }
+    settings::set("RSX_FG", "0");
+    g_nvidiaGpu = false;
+    check(!reflex->when(), "Reflex hidden without an NVIDIA card");
+    g_d3d12 = false;
+    g_nvidiaGpu = true;
+    check(!reflex->when(), "Reflex hidden off D3D12");
+    settings::set("RSX_FG_REFLEX", "2");
+    check(reflex->when(), "a saved Reflex choice keeps showing off D3D12");
+    g_nvidiaGpu = false;
+    check(reflex->when(), "a saved Reflex choice keeps showing without an NVIDIA card");
+    settings::set("RSX_FG_REFLEX", "0");
+    g_nvidiaGpu = true;
+    g_d3d12 = true;
+    settings::set("RSX_FG", "1");
+    check(values(amount, "0") == "0,2", "FSR 3.1 makes 2x: " + values(amount, "0"));
+    settings::set("RSX_FG", "2");
+    g_fgMost = 0;
+    check(values(amount, "0") == "0,2,3,4", "DLSS unknown: Auto to 4x: " + values(amount, "0"));
+    g_fgMost = 2;
+    check(values(amount, "0") == "0,2", "an RTX 40 makes 2x: " + values(amount, "0"));
+    check(values(amount, "4") == "0,2,4", "a saved 4x keeps its name: " + values(amount, "4"));
+    g_fgMost = 6;
+    check(values(amount, "0") == "0,2,3,4", "the list stops at 4x: " + values(amount, "0"));
+    check(values(reflex, "0") == "0,1,2", "Reflex: Off, On, On + Boost: " + values(reflex, "0"));
+    check(!(reflex->flags & catalog::kSub), "Reflex is not a sub-row");
+    check(reflex->help().find("RTX 40 series and newer") != std::string::npos, "Reflex's help names the cards");
+
+    // Reflex sits right after Amount in the same section, and is locked without an RTX 40.
+    for (const catalog::TabDesc& tab : catalog::tabs())
+        for (const catalog::SectionDesc& s : tab.sections)
+            for (size_t i = 0; i + 1 < s.rows.size(); i++)
+                if (&s.rows[i] == amount) check(&s.rows[i + 1] == reflex, "Reflex is not right after Amount");
+    check(reflex->locked && reflex->lockedValue() == "Off: needs DLSS frame generation", "Reflex has no locked value");
+    if (reflex->locked) {
+        check(!reflex->locked(), "Reflex locked with an RTX 40 in the PC");
+        g_fgGpu = false;
+        check(reflex->locked(), "Reflex not locked without an RTX 40");
+        g_fgGpu = true;
+    }
+
+    // Reflex's notes: DLSS keeps it on (Off is On there); with another engine it acts later; none without an RTX 40.
+    settings::set("RSX_FG", "2");
+    settings::set("RSX_FG_REFLEX", "0");
+    check(has(notes(reflex), "DLSS frame generation keeps Reflex on: Off is On here."), "Reflex Off with DLSS: " + notes(reflex));
+    settings::set("RSX_FG_REFLEX", "1");
+    check(notes(reflex).empty(), "Reflex On with DLSS: no note: " + notes(reflex));
+    settings::set("RSX_FG_REFLEX", "2");
+    check(notes(reflex).empty(), "Reflex On + Boost with DLSS: no note: " + notes(reflex));
+    for (const char* v : {"0", "1"}) {
+        settings::set("RSX_FG", v);
+        check(has(notes(reflex), "Acts while Frame generation is DLSS"), std::string("Reflex note with RSX_FG=") + v);
+    }
+    g_fgGpu = false;
+    check(notes(reflex).empty(), "no Reflex note without an RTX 40: " + notes(reflex));
+    g_fgGpu = true;
+    settings::set("RSX_FG_REFLEX", "0");
+    settings::set("RSX_FG", "2");
+
+    // Notes: files, the Upscaler, HDR; and Auto's pick.
+    settings::set("RSX_AA", "0");
+    std::string n = notes(fg);
+    check(has(n, "NVIDIA's files are missing") && has(n, "FSR 3.1 or DLSS as the Upscaler"), "DLSS notes: " + n);
+    settings::set("RSX_AA", "5");
+    check(!has(notes(fg), "as the Upscaler"), "DLSS with the DLSS upscaler: no Upscaler note");
+    for (const char* aa : {"1", "2", "3"}) {  // (FXAA, SMAA and TAA: DLSS's engine takes FSR 3.1 or DLSS only)
+        settings::set("RSX_AA", aa);
+        check(has(notes(fg), "FSR 3.1 or DLSS as the Upscaler"),
+              std::string("DLSS frame generation with RSX_AA=") + aa + ": " + notes(fg));
+    }
+    settings::set("RSX_FG", "1");
+    settings::set("RSX_AA", "0");
+    check(has(notes(fg), "needs an Upscaler (TAA, FSR 3.1 or DLSS)"), "FSR 3.1 frame generation wants an Upscaler: " + notes(fg));
+    for (const char* aa : {"3", "5"}) {  // (TAA and DLSS give it its vectors too)
+        settings::set("RSX_AA", aa);
+        check(!has(notes(fg), "Upscaler"), std::string("FSR 3.1 frame generation with RSX_AA=") + aa + ": no Upscaler note");
+    }
+    for (const char* aa : {"1", "2"}) {  // (FXAA, SMAA: no vectors)
+        settings::set("RSX_AA", aa);
+        check(has(notes(fg), "needs an Upscaler"), std::string("FSR 3.1 frame generation with RSX_AA=") + aa + ": " + notes(fg));
+    }
+    settings::set("RSX_AA", "4");
+    check(!has(notes(fg), "Upscaler") && has(notes(fg), "frame generation file is missing"), "FSR notes: " + notes(fg));
+    settings::set("RSX_HDR", "1");
+    check(!has(notes(fg), "HDR"), "HDR alone is no note for FSR 3.1 frame generation: " + notes(fg));
+    ps3_setenv("RSX_FG_HDR", "0");  // (pinned from outside: the renderer keeps frames off with HDR)
+    check(has(notes(fg), "RSX_FG_HDR=0 is set: no frames are made while HDR is on"), "HDR knob note: " + notes(fg));
+    ps3_setenv("RSX_FG_HDR", "");
+    check(!has(notes(fg), "HDR"), "the knob unset: no HDR note: " + notes(fg));
+    settings::set("RSX_FG", "2");  // (DLSS: HDR10 on the swap chain; only the display refusing it keeps frames off)
+    settings::set("RSX_AA", "5");
+    g_fgFiles = ui::catalog::hooks::FgFiles::Ready;
+    g_fgAuto = {true, 0, 2, "off (HDR)", 0};
+    check(has(notes(fg), "refused the HDR10 picture"), "DLSS HDR10 refused note: " + notes(fg));
+    g_fgAuto = {true, 0, 0, "", 0};
+    check(!has(notes(fg), "HDR"), "DLSS with HDR and frames made: no HDR note: " + notes(fg));
+    g_fgAuto = {};
+    g_fgFiles = ui::catalog::hooks::FgFiles::Missing;
+    settings::set("RSX_FG", "1");
+    settings::set("RSX_AA", "4");
+    settings::set("RSX_HDR", "0");
+    g_d3d12 = false;
+    check(has(notes(fg), "needs D3D12"), "D3D12 note: " + notes(fg));
+    g_d3d12 = true;
+    settings::set("RSX_FG", "0");
+    check(notes(fg).empty() && notes(amount).empty(), "no notes with frame generation off");
+
+    // The "why not" notes: the card, the files (and why the last try failed), the engine that did not start.
+    settings::set("RSX_FG", "2");
+    settings::set("RSX_AA", "5");
+    g_fgGpu = false;
+    check(has(notes(fg), "RTX 40 series or newer"), "card note: " + notes(fg));
+    g_fgGpu = true;
+    g_fgFiles = ui::catalog::hooks::FgFiles::Missing;
+    check(has(notes(fg), "NVIDIA's files are missing") && !has(notes(fg), "The last try failed"),
+          "files note without a failure: " + notes(fg));
+    g_fgFailure = "The server could not be reached. Check your internet connection, then try again.";
+    check(has(notes(fg), "The last try failed: The server could not be reached."), "files note with the failure: " + notes(fg));
+    g_fgFailure.clear();
+    g_fgFiles = ui::catalog::hooks::FgFiles::Ready;
+    g_fgAuto = {true, 0, 5, "", 0};
+    check(has(notes(fg), "DLSS frame generation could not start here") && has(notes(fg), "update it"),
+          "DLSS engine-did-not-start note: " + notes(fg));
+    settings::set("RSX_FG", "1");
+    settings::set("RSX_AA", "4");
+    check(has(notes(fg), "could not start here") && !has(notes(fg), "update it"), "FSR engine-did-not-start note: " + notes(fg));
+    g_fgAuto = {true, 0, 1, "", 0};
+    check(!has(notes(fg), "could not start here"), "a different reason: no engine note: " + notes(fg));
+    g_fgAuto = {};
+    g_fgFiles = ui::catalog::hooks::FgFiles::Missing;
+    settings::set("RSX_FG", "0");
+
+    settings::set("RSX_FG", "2");
+    settings::set("RSX_FG_MULT", "0");
+    g_fgAuto = {true, 2, 0, "", 59940};
+    n = notes(amount);
+    check(has(n, "Auto: 2x (59.94 fps x 2 = 119.88 fps shown)"), "Auto's pick: " + n);
+    g_fgAuto = {true, 0, 1, "the frame rate times two is past the display's refresh", 165000};
+    n = notes(amount);
+    check(has(n, "Auto: none, the frame rate times two is past the display's refresh"), "Auto's none: " + n);
+    g_fgAuto = {true, 0, 6, "the F1 menu is open", 0};
+    check(notes(amount).empty(), "no note for the menu being open (it comes and goes)");
+    g_fgAuto = {true, 2, 0, "", 0};
+    n = notes(amount);
+    check(has(n, "Auto: 2x (the frame rate is unlocked)"), "Auto's pick with no cap: " + n);
+    g_fgAuto = {true, 0, 5, "frame generation could not start here", 0};
+    n = notes(amount);
+    check(has(n, "Auto: none, frame generation could not start here"), "Auto's none (the engine does not run): " + n);
+    g_fgAuto = {true, 0, 4, "no game picture", 60000};
+    check(notes(amount).empty(), "no note for a menu's 'no inputs'");
+    g_fgAuto = {false, 0, 0, "", 60000};
+    check(notes(amount).empty(), "no Auto note before the game started with it");
+    settings::set("RSX_FG_MULT", "4");
+    g_fgMost = 2;
+    check(has(notes(amount), "2x at most here"), "a fixed amount past the card's most: " + notes(amount));
+    settings::set("RSX_FG_MULT", "0");
+    settings::set("RSX_FG", "0");
+    g_fgMost = 2;
+    g_fgAuto = {};
+#else
+    check(!fg && !amount && !reflex, "no frame generation rows off Windows");
+#endif
+}
+
+// About > Trademarks: NVIDIA's and AMD's marks show only while that engine is in use (RSX_AA 5 / RSX_FG 2: DLSS; RSX_AA 4 /
+// RSX_FG 1: FSR 3.1), the engines first and then the legend.
+void check_trademarks() {
+    g_where = "About > Trademarks";
+    const catalog::SectionDesc* marks = nullptr;
+    for (const catalog::TabDesc& tab : catalog::tabs())
+        for (const catalog::SectionDesc& s : tab.sections)
+            if (tab.title == "About" && s.title == "Trademarks") marks = &s;
+#ifdef _WIN32
+    check(marks && marks->when && marks->rows.size() == 2, "a Trademarks section with a heading test and two rows");
+    if (!marks || !marks->when || marks->rows.size() != 2) return;
+    const catalog::RowDesc& nv = marks->rows[0];
+    const catalog::RowDesc& amd = marks->rows[1];
+    check(nv.label == "NVIDIA" && amd.label == "AMD", "the rows are NVIDIA and AMD");
+    check(std::holds_alternative<catalog::InfoRow>(nv.kind) && std::holds_alternative<catalog::InfoRow>(amd.kind) &&
+              !nv.buttons && !amd.buttons && nv.key.empty() && amd.key.empty(),
+          "the rows are read-only info rows");
+    const auto has = [](const std::string& text, const char* part) { return text.find(part) != std::string::npos; };
+    const auto nvShown = [&] { return !nv.when || nv.when(); };
+    const auto amdShown = [&] { return !amd.when || amd.when(); };
+    const char* const kNvLegendFg = " NVIDIA, DLSS and Reflex are trademarks and/or registered trademarks of NVIDIA Corporation "
+                                    "in the U.S. and other countries.";
+    const char* const kNvLegendUp = " NVIDIA and DLSS are trademarks and/or registered trademarks of NVIDIA Corporation in "
+                                    "the U.S. and other countries.";
+    const char* const kAmdLegend = ". AMD, FidelityFX, FSR and combinations thereof are trademarks of Advanced Micro Devices, "
+                                   "Inc.";
+
+    // No engine in use: the heading and both rows are hidden.
+    for (const char* aa : {"0", "1", "2", "3"}) {  // (none, FXAA, SMAA, TAA)
+        settings::set("RSX_AA", aa);
+        check(!marks->when() && !nvShown() && !amdShown(), std::string("marks shown with RSX_AA=") + aa + " and no frame generation");
+    }
+    settings::set("RSX_AA", "0");
+    settings::set("RSX_FG", "0");
+    check(!marks->when() && !nvShown() && !amdShown(), "marks shown with no engine in use");
+
+    // DLSS upscaler only.
+    settings::set("RSX_AA", "5");
+    check(marks->when() && nvShown() && !amdShown(), "DLSS upscaler: only NVIDIA's row");
+    std::string line = nv.help();
+    check(line == std::string("This game uses NVIDIA DLSS.") + kNvLegendUp, "DLSS upscaler line: " + line);
+    check(std::get<catalog::InfoRow>(nv.kind).value() == "DLSS", "DLSS upscaler value: " + std::get<catalog::InfoRow>(nv.kind).value());
+    check(std::get<catalog::InfoRow>(nv.kind).everyFrame && std::get<catalog::InfoRow>(amd.kind).everyFrame, "the values are read each frame");
+
+    // DLSS frame generation only.
+    settings::set("RSX_AA", "0");
+    settings::set("RSX_FG", "2");
+    check(marks->when() && nvShown() && !amdShown(), "DLSS frame generation: only NVIDIA's row");
+    line = nv.help();
+    check(line == std::string("This game uses NVIDIA DLSS Frame Generation and NVIDIA Reflex, through NVIDIA Streamline.") +
+                      kNvLegendFg,
+          "DLSS frame generation line: " + line);
+    check(std::get<catalog::InfoRow>(nv.kind).value() == "DLSS Frame Generation and Reflex", "DLSS frame generation value");
+
+    // Both.
+    settings::set("RSX_AA", "5");
+    line = nv.help();
+    check(line == std::string("This game uses NVIDIA DLSS, NVIDIA DLSS Frame Generation and NVIDIA Reflex, through NVIDIA "
+                              "Streamline.") + kNvLegendFg,
+          "DLSS and DLSS frame generation line: " + line);
+
+    // FSR 3.1 upscaler only, frame generation only, both: AMD's row.
+    settings::set("RSX_AA", "4");
+    settings::set("RSX_FG", "0");
+    check(marks->when() && !nvShown() && amdShown(), "FSR 3.1 upscaler: only AMD's row");
+    line = amd.help();
+    check(line == std::string("This game uses AMD FidelityFX Super Resolution 3.1 (FSR 3.1)") + kAmdLegend,
+          "FSR 3.1 upscaler line: " + line);
+    settings::set("RSX_AA", "0");
+    settings::set("RSX_FG", "1");
+    check(marks->when() && !nvShown() && amdShown(), "FSR 3.1 frame generation: only AMD's row");
+    line = amd.help();
+    check(line == std::string("This game uses AMD FidelityFX Super Resolution 3.1 (FSR 3.1) frame generation") + kAmdLegend,
+          "FSR 3.1 frame generation line: " + line);
+    settings::set("RSX_AA", "4");
+    line = amd.help();
+    check(line == std::string("This game uses AMD FidelityFX Super Resolution 3.1 (FSR 3.1) and its frame generation") +
+                      kAmdLegend,
+          "FSR 3.1 and its frame generation line: " + line);
+
+    // One of each (DLSS upscaler with FSR 3.1 frame generation): both rows.
+    settings::set("RSX_AA", "5");
+    check(marks->when() && nvShown() && amdShown(), "DLSS upscaler with FSR 3.1 frame generation: both rows");
+    check(has(nv.help(), "This game uses NVIDIA DLSS.") && has(amd.help(), "frame generation. AMD"), "one line each: " + amd.help());
+    settings::set("RSX_AA", "0");
+    settings::set("RSX_FG", "0");
+#else
+    check(!marks, "no Trademarks section off Windows");
+#endif
+}
+
 void check_coop_tab() {
     g_where = "coop_tabs";
     const std::vector<catalog::TabDesc>& coop = catalog::coop_tabs();
@@ -395,6 +725,40 @@ void check_region(int r, int rows, bool heading) {
     check(false, "no Language section");
 }
 
+// A sub-option (kSub) is drawn with an arrow before its label and keeps its plain label everywhere else: no row
+// starts a section as one (it has no row above to depend on), none repeats the arrow in its label, and the rows that
+// depend on another row's value are marked.
+void check_sub_rows() {
+    g_where = "sub-options";
+    int marked = 0;
+    for (const catalog::TabDesc& tab : catalog::tabs())
+        for (const catalog::SectionDesc& s : tab.sections)
+            for (size_t i = 0; i < s.rows.size(); i++) {
+                const catalog::RowDesc& r = s.rows[i];
+                if (!(r.flags & catalog::kSub)) continue;
+                marked++;
+                check(i > 0, r.label + " starts its section but sits under a row");
+                check(r.label.find("↳") == std::string::npos, r.label + " has the arrow in its label");
+            }
+    const auto marks = [&](const char* label) {
+        for (const catalog::TabDesc& tab : catalog::tabs())
+            for (const catalog::SectionDesc& s : tab.sections)
+                for (const catalog::RowDesc& r : s.rows)
+                    if (r.label == label) return (r.flags & catalog::kSub) != 0;
+        return false;
+    };
+    check(marks("Quality"), "Quality is not marked");
+    check(marks("Custom frame rate"), "Custom frame rate is not marked");
+    check(marks("Ambient occlusion quality"), "Ambient occlusion quality is not marked");
+    check(marks("Custom glow colour"), "Custom glow colour is not marked");
+#ifdef _WIN32
+    check(marks("Amount"), "Amount is not marked");
+    check(!marks("NVIDIA Reflex"), "NVIDIA Reflex is marked as a sub-option");
+#endif
+    check(!marks("Upscaler") && !marks("Frame generation"), "a parent row is marked");
+    check(marked >= 4, "too few sub-options");
+}
+
 }  // namespace
 
 int main() {
@@ -425,6 +789,9 @@ int main() {
     check_restart_names();
     check_coop_tab();
     check_aa_rows();
+    check_fg_rows();
+    check_trademarks();
+    check_sub_rows();
     check_region(0, 1, true);
     check_region(1, 1, true);
     check_region(2, 0, false);

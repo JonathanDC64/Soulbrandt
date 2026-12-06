@@ -20,8 +20,9 @@ bool renderer_is_d3d12();  // the renderer running, or the Renderer setting befo
 enum class FsrFiles { Ready, Missing, Downloading };
 FsrFiles fsr_files();
 std::string fsr_progress();                // "23 of 58 MB", while they download
-// DLSS (RSX_AA=5) needs NVIDIA's files and a bridge built on this PC (dlss_files.hpp): the licence page, then setup's
-// `dlss` job, started when the player picks it.
+// DLSS (RSX_AA=5) needs NVIDIA's files and a bridge built on this PC (dlss_files.hpp): NVIDIA's licence screen (one for
+// DLSS and its frame generation: nvidia_licence.hpp), then setup's `dlss` job, started when the player picks it. While it
+// runs a window shows the progress with Hide and Cancel (get_files_window.hpp).
 enum class DlaaFiles { Ready, Missing, Working };
 DlaaFiles dlaa_files();
 bool nvidia_gpu();                         // an NVIDIA graphics adapter is in this PC (DLSS is not listed without one)
@@ -33,6 +34,29 @@ void aa_seen(const std::string& value);    // RSX_AA is this now: Cancel goes ba
 void aa_changed();                         // an Upscaler choice was set: asks about FSR 3.1's download, or starts DLSS's job
 void aa_again();                           // the choice in use pressed again: asks again while its files are missing
 void aa_row_again();                       // Anti-aliasing's Off pressed while an Upscaler is on (it shows Off): turns it off
+// Frame generation (RSX_FG): FSR 3.1's file comes with AMD's download (ffx_files.hpp), DLSS's files from setup's `dlssg`
+// job after NVIDIA's licences (dlssg_files.hpp). Both take effect at once (the core makes the swap chain again).
+enum class FgFiles { Ready, Missing, Working };
+FgFiles fg_files(bool dlss);                // FSR 3.1's file (false) or DLSS's files (true)
+std::string fg_progress(bool dlss);         // "23 of 87 MB", then for DLSS "building a small part on this PC"
+std::string fg_failure(bool dlss);          // the plain sentence for why the last try to get its files failed; "" none
+bool fg_gpu();                              // an NVIDIA RTX 40 or newer is in this PC (DLSS frame generation is not listed without)
+bool fg_dir_given();                        // the player named the folder of DLSS frame generation's files (RSX_SL_DIR)
+void fg_seen(const std::string& value);     // RSX_FG is this now: Cancel and Decline go back to the last one whose files are in place
+void fg_changed();                          // a Frame generation choice was set: asks about FSR's file, or starts DLSS's job
+void fg_again();                            // the choice in use pressed again: asks again while its files are missing
+int fg_dlss_most();                         // the most DLSS frame generation makes here, as a multiplier; 0 while not known (not running)
+// What Auto picked in the running game (the renderer's getters), for the Amount row's note. engine: frame generation runs
+// (the game started with it on and it started). pick: the multiplier in force, 0 none. why: the renderer's words for why
+// none ("" none to say). capMhz: the game's frame rate cap in mHz, 0 uncapped.
+struct FgAuto {
+    bool engine = false;
+    int pick = 0;
+    int whyCode = 0;
+    std::string why;
+    int capMhz = 0;
+};
+FgAuto fg_auto();
 // The frame hook (des_ui.cpp): the end of a download or job is acted on there, and told in a toast once the UI is awake.
 void aa_poll();
 bool aa_notice_pending();
