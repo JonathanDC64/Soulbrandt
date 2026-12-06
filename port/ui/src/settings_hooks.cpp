@@ -49,6 +49,12 @@ extern "C" int rsxc_fg_auto_pick(void);
 extern "C" int rsxc_fg_why(void);
 extern "C" const char* rsxc_fg_why_text(int why);
 #endif
+#if defined(_WIN32) && defined(PS3RECOMP_RSX_HAL)
+// What drew the last 3D scene (rsxc_up.inc, the D3D12 renderer): 0 none, 1 FXAA, 2 SMAA, 3 TAA, 4 FSR 3.1, 5 DLSS; the
+// render size, the output size and the render size as a percent of the output. Only a PS3RECOMP_RSX_HAL runtime has
+// it (port/CMakeLists.txt gives this file that define with the others'): without it the footer is not shown.
+extern "C" int rsxc_up_drawing(unsigned* rw, unsigned* rh, unsigned* ow, unsigned* oh, unsigned* pct);
+#endif
 
 namespace ui::catalog::hooks {
 
@@ -642,6 +648,16 @@ bool nvidia_gpu() {
 
 bool dlaa_dir_given() {
     return settings::dlss_dir_given();
+}
+
+bool up_drawing(UpDrawing& out) {
+#if defined(_WIN32) && defined(PS3RECOMP_RSX_HAL)
+    out.engine = rsxc_up_drawing(&out.rw, &out.rh, &out.ow, &out.oh, &out.pct);
+    return true;
+#else
+    (void)out;
+    return false;
+#endif
 }
 
 DlaaFiles dlaa_files() {

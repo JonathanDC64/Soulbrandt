@@ -28,6 +28,14 @@ DlaaFiles dlaa_files();
 bool nvidia_gpu();                         // an NVIDIA graphics adapter is in this PC (DLSS is not listed without one)
 bool dlaa_dir_given();                     // the player named the folder of the files (RSX_DLSS_DIR): none is fetched
 std::string dlaa_progress();               // "23 of 63 MB", then "building a small part on this PC"
+// What drew the last 3D scene, from the D3D12 renderer (rsxc_up_drawing): engine 0 none (no scene in the last 2 s),
+// 1 FXAA, 2 SMAA, 3 TAA, 4 FSR 3.1, 5 DLSS; the render size, the output size (equal: native) and the render size as a
+// percent of the output.
+struct UpDrawing {
+    int engine = 0;
+    unsigned rw = 0, rh = 0, ow = 0, oh = 0, pct = 0;
+};
+bool up_drawing(UpDrawing& out);           // false: no renderer here to ask (not Windows, or no D3D12 runtime): no footer
 // Why the picture is SDR while the HDR row is On, for its note; empty when it is HDR, or before the game's first frame.
 std::string hdr_why();
 void aa_seen(const std::string& value);    // RSX_AA is this now: Cancel goes back to the last one but FSR 3.1 or DLSS; the Upscaler's Off, to the last of Anti-aliasing's own
