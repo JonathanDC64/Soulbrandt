@@ -15,6 +15,7 @@
   python -m des_setup update-back --app VERSION --install DIR [--data DIR]
   python -m des_setup eboot-mods [MOD]... [--mods DIR] [--game DIR] [--rpcs3 PATH] [--data DIR]
   python -m des_setup dlss [--data DIR] (--licence | --accept SHA256) [--bridge DIR] [--cc CLANG-CL --ld LLD-LINK]
+  python -m des_setup dlssg [--data DIR] (--licence | --accept SHA256) [--bridge DIR] [--cc CLANG-CL --ld LLD-LINK]
 
 Run from tools/setup (or with it on PYTHONPATH; the host runs run_setup.py,
 docs/88). GAME is the folder of the disc dump that holds PS3_GAME. `run` does
@@ -66,7 +67,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import compile as compile_step, dlss, eboot_mods, fetch, gamefiles, journal, lift
+from . import compile as compile_step, dlss, dlssg, eboot_mods, fetch, gamefiles, journal, lift
 from . import pipeline, protocol, rpcs3, rpcs3_import, rpcs3_library, update
 from .pipeline import stage  # noqa: F401 (the copy step; the tests import it from here)
 
@@ -449,6 +450,68 @@ def cmd_dlss(a) -> int:
     return 1
 
 
+def cmd_dlssg(a) -> int:
+    """DLSS frame generation's files on this PC (dlssg.py): with --licence, only NVIDIA's licence texts are fetched and
+    put together (the one file's path is the @file line, its SHA-256 what --accept takes). With --accept: NVIDIA's
+    pinned Streamline files are fetched, the bridge DLL is built with the pinned LLVM and all go to <data>/streamline.
+    The setup screens' protocol, one phase ("dlssg")."""
+    data = Path(a.data)
+    emit = protocol.Emitter()
+    held = pipeline.lock(data / "setup" / "run.lock")
+    if held is None:
+        emit.setup()
+        emit.error("busy", "-", "Setup is already running.")
+        emit.done("failed")
+        return 1
+    try:
+        emit.open_log(data / "setup" / "logs" / "dlssg.log")
+        emit.setup()
+        pipeline.quiet_and_awake(emit)
+        emit.plan(["dlssg"])
+        emit.step("dlssg", "start")
+
+        def prog(f):
+            emit.progress("dlssg", round(f * 1000), 1000)
+            emit.overall(f)
+        bridge = os.path.abspath(a.bridge) if a.bridge else None
+        res = dlssg.run(data, a.accept, a.licence, bridge, a.cc, a.ld, progress=prog, note=emit.text)
+        if res.state == "licence":
+            emit.file("licence", res.path)
+            emit.text(f"ok   NVIDIA's licences for DLSS frame generation: {res.path} "
+                      f"(SHA-256 {dlssg.licence_sha(dlssg.load_pins())}: pass it as --accept once the player has "
+                      "accepted it)")
+            emit.step("dlssg", "done")
+        elif res.state == "skip":
+            emit.text(f"ok   the DLSS frame generation files are up to date: {res.path}")
+            emit.step("dlssg", "skip")
+        else:
+            emit.text(f"ok   the DLSS frame generation files: {res.path}")
+            emit.step("dlssg", "done")
+        emit.overall(1.0)
+        emit.done("ok")
+        return 0
+    except dlssg.Refused as e:
+        emit.text(f"FIX  {e}")
+        emit.error("step", "dlssg", str(e))
+    except fetch.FetchError as e:
+        emit.text(f"FIX  {e}")
+        emit.error("download", "dlssg", str(e))
+    except journal.StepFailed as e:
+        emit.text(f"FIX  {e}")
+        if e.log:
+            emit.log_path(e.log)
+        emit.error("step", "dlssg", str(e))
+    except Exception:                                    # (the engine's own)
+        import traceback
+        emit.text(traceback.format_exc())
+        emit.error("internal", "dlssg", "Setup stopped on an unexpected error.")
+    finally:
+        emit.close()
+        held.close()
+    emit.done("failed")
+    return 1
+
+
 def import_items(text) -> list:
     """--import's comma list: save, trophies and/or settings."""
     items = [w.strip() for w in str(text).split(",") if w.strip()]
@@ -645,6 +708,18 @@ def main(argv=None) -> int:
                     "(developers)")
     toolchain_args(sp)
     sp.set_defaults(fn=cmd_dlss)
+    sp = sub.add_parser("dlssg", help="DLSS frame generation's files: NVIDIA's Streamline files (after their licences "
+                        "are accepted) and our bridge DLL built from them, into <data>/streamline (resumes; does "
+                        "nothing when up to date)")
+    data_arg(sp)
+    what = sp.add_mutually_exclusive_group(required=True)
+    what.add_argument("--licence", action="store_true", help="only fetch NVIDIA's licence texts (to show the player)")
+    what.add_argument("--accept", metavar="SHA256", help="the SHA-256 of those texts as one file, which the player "
+                      "accepted")
+    sp.add_argument("--bridge", metavar="DIR", help="the bridge's source folder instead of the source tree's "
+                    "(developers)")
+    toolchain_args(sp)
+    sp.set_defaults(fn=cmd_dlssg)
     sp = sub.add_parser("status", help="show the journal")
     data_arg(sp)
     sp.add_argument("--json", action="store_true", help="the state and the journal as JSON (docs/88)")

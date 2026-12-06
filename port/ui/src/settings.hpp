@@ -99,6 +99,8 @@ std::string keys_with_layout(const std::string& changes);
 // RSX_DLSS_DIR came from the environment before the game started (the player's own folder of DLSS's files), not from
 // apply_dlss_dir: DLSS's job then never runs, and the value is never overwritten.
 bool dlss_dir_given();
+// The same for RSX_SL_DIR, the folder of DLSS frame generation's files.
+bool sl_dir_given();
 
 // True for a test harness run (PS3_PIDFILE set by tools/des, and not a play.sh session) and for any run whose input
 // is scripted (DES_AUTO_CONTINUE, PAD_FILE, EXIT_AFTER_MS): no start screen there.
