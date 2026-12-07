@@ -53,9 +53,18 @@ FetchContent_Declare(stb
   GIT_TAG a7d4c2175630e1ea5b6f8dd00ab96fed0b97b96d)
 FetchContent_MakeAvailable(stb)
 
+# ---- Recomp Achievements (RecompLauncher's achievements; Recomp Achievements License 1.0, rcheevos and cJSON MIT) ----
+# A small C library that reports the game's trophy unlocks to RecompLauncher (trophy_toasts.cpp). Started any other
+# way (no RL_SESSION in the environment) every call does nothing. A commit, as it has no releases.
+FetchContent_Declare(rl_achievements
+  GIT_REPOSITORY https://github.com/elripalda/RecompAchievements.git
+  GIT_TAG 5e27cd2df3c25eed27f1e57c5579a37ea4f01270
+  SOURCE_SUBDIR sdk)
+FetchContent_MakeAvailable(rl_achievements)
+
 # Third-party code: no warnings, optimised (the port configures with an empty
 # build type, which has no optimisation flags of its own).
-foreach(t freetype rmlui_core rmlui_debugger des_rmlui_backend)
+foreach(t freetype rmlui_core rmlui_debugger des_rmlui_backend rl_achievements)
   if(TARGET ${t} AND MSVC)
     target_compile_options(${t} PRIVATE /w /O2)
   elseif(TARGET ${t})
@@ -110,6 +119,7 @@ foreach(f ${DES_UI_OTHER})
   list(REMOVE_ITEM DES_UI_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/${f}.cpp)
 endforeach()
 add_library(des_ui STATIC ${DES_UI_SOURCES} ${DES_UI_ASSETS})
+target_link_libraries(des_ui PRIVATE rl_achievements)   # (trophy_toasts.cpp reports unlocks to RecompLauncher)
 target_include_directories(des_ui PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src
   ${CMAKE_CURRENT_SOURCE_DIR}/include

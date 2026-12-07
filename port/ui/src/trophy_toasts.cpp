@@ -10,6 +10,9 @@
 #include "sound.hpp"
 #include "text_fonts.hpp"
 #include "ui.hpp"
+#include "version.hpp"
+
+#include <rl_achievements.h>
 
 #include <atomic>
 #include <chrono>
@@ -73,6 +76,11 @@ std::atomic<unsigned> sUnlocks{0};
 void on_unlock(const sceNpTrophyUnlockEvent* ev, void*) {
     if (!ev) return;
     sUnlocks.fetch_add(1, std::memory_order_release);
+    // RecompLauncher's achievements: the trophy's id, as the disc's trophy set has it. Not the platinum (id 0): finishing
+    // the list is what earns "Mastered" there. Does nothing when the game was not started by RecompLauncher. The
+    // launcher then shows its own pop-up, and asks for ours to be hidden (rl_ach_quiet_toasts).
+    if (!ev->platinum && ev->trophyId > 0) rl_ach_native(static_cast<uint32_t>(ev->trophyId));
+    if (rl_ach_quiet_toasts()) return;
     Unlock u{ev->trophyId, ev->grade, std::string(ev->name, strnlen(ev->name, sizeof ev->name))};
     std::lock_guard<std::mutex> lock(sLock);
     if (sQueue.size() >= kMaxQueued) return;
@@ -143,6 +151,10 @@ std::string icon_source(int id) {
 }
 
 void install() {
+    // RecompLauncher's achievements (once; a no-op unless the launcher started the game). Its catalog id and this build's
+    // version, so it can match the list it hosts for the game. PS3 trophies have no console memory to read.
+    rl_ach_set_info("soulbrandt", ui::kVersion);
+    rl_ach_init("ps3", nullptr, nullptr);
     sceNpTrophy_set_unlock_hook(on_unlock, nullptr);
 }
 
@@ -151,6 +163,7 @@ bool pending() {
 }
 
 void drain() {
+    rl_ach_frame();  // the launcher link, once per UI frame (it reads the launcher's messages and sends the queued ones)
     if (!pending()) return;
     std::deque<Unlock> items;
     {
