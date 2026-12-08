@@ -1601,6 +1601,15 @@ int edit_area(std::string& t, bool nexus)
         return n;
     }
     boss_fight();
+    // A world's clear (8010-8014: the Nexus opens the way down only when all five are set). 2-3's (8014, a second
+    // after the Dragon God's kill) and 5-3's (8013) are set only for a player alive or in soul form. In a session the
+    // host may be dead at the kill (it waits for the kill before it respawns) and a friend is a phantom, so no game set
+    // it, and with the boss dead for good the way down never opened (a report, 12-08). The host now gets it whatever
+    // its state, and a friend too (a boss kill's progress, kept for its own world).
+    sub(std::regex("if\\s+proxy:IsLivePlayer\\(\\)\\s*==\\s*true\\s+or\\s+proxy:IsGreyGhost\\(\\)\\s*==\\s*true\\s+then"
+                   "([^\\n]*\\r?\\n\\s*proxy:SetEventFlag\\(\\s*801[0-4]\\s*,)"),
+        "if proxy:IsLivePlayer() == true or proxy:IsGreyGhost() == true or proxy:IsClient() == false or "
+        "proxy:IsWhiteGhost() == true then --SEAMLESS: a dead host and a friend too$1");
     // The wandering ghosts' sightings: each player's own (local_wander_loops)
     n += local_wander_loops(t);
     // The light walls: one a player walks through is gone in every player's game (walls_for_watchers)
