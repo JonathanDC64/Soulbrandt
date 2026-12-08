@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -27,9 +28,17 @@ namespace {
 
 namespace fs = std::filesystem;
 
+#ifdef _WIN32
 constexpr char kBridge[] = "des_dlss_bridge.dll";
 constexpr char kModel[] = "nvngx_dlss.dll";
 constexpr char kFgModel[] = "nvngx_dlssg.dll";   // (the Vulkan renderer's DLSS frame generation: dlss.py puts it there too)
+#else
+// Linux: the bridge's Vulkan half, and NVIDIA's models under NVIDIA's own names, which end in the SDK's version
+// (libnvidia-ngx-dlss.so.310.9.16: dlss.py's model_linux and model_fg_linux): these are the names before it.
+constexpr char kBridge[] = "des_dlss_bridge.so";
+constexpr char kModel[] = "libnvidia-ngx-dlss.so.";
+constexpr char kFgModel[] = "libnvidia-ngx-dlssg.so.";
+#endif
 
 fs::path from_utf8(const std::string& s) {
     return fs::path(std::u8string(s.begin(), s.end()));
@@ -39,6 +48,25 @@ bool is_file(const fs::path& p) {
     std::error_code ec;
     return fs::is_regular_file(p, ec);
 }
+
+#if defined(_WIN32) || defined(__linux__)
+// A model is in `folder`: on Windows its one name; on Linux kModel or kFgModel and a version (digits and dots), so a
+// copy dlss.py is putting in place (<name>.part) or has moved aside (<name>.old) is not taken for it.
+bool has_model(const fs::path& folder, const char* name) {
+#ifdef _WIN32
+    return is_file(folder / name);
+#else
+    const std::string_view start(name);
+    std::error_code ec;
+    for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string file = it->path().filename().string();
+        if (file.size() <= start.size() || file.compare(0, start.size(), start) != 0) continue;
+        if (file.find_first_not_of("0123456789.", start.size()) == std::string::npos && is_file(it->path())) return true;
+    }
+    return false;
+#endif
+}
+#endif
 
 struct Job {
     setup::Engine engine;  // (destroyed after nothing it reads: its end stops the process)
@@ -70,7 +98,7 @@ bool launch(Job& j, Step step, const std::vector<std::string>& args) {
 
 bool start(Step step, const std::vector<std::string>& what) {
     Job& j = job();
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__linux__)
     if (j.step != Step::Idle) return false;
     j.why.clear();
     j.status = {};
@@ -94,7 +122,7 @@ bool start(Step step, const std::vector<std::string>& what) {
 #else
     (void)step;
     (void)what;
-    j.why = "Windows only";
+    j.why = "Windows and Linux only";
     return false;
 #endif
 }
@@ -112,30 +140,50 @@ fs::path dir() {
     return built_dir();
 }
 
-bool nvidia_gpu() {
+bool nvidia_adapter(unsigned min_device) {
+    constexpr unsigned kNvidia = 0x10DE;
+    if (const char* id = std::getenv("DES_RENDERER_GPU_ID"); id && *id) {  // (settings.cpp's test stand-in)
+        unsigned vendor = 0, device = 0;
+        return std::sscanf(id, "%x:%x", &vendor, &device) == 2 && vendor == kNvidia && device >= min_device;
+    }
 #ifdef _WIN32
-    static const bool found = [] {
-        if (const char* id = std::getenv("DES_RENDERER_GPU_ID"); id && *id) {  // (settings.cpp's test stand-in)
-            unsigned vendor = 0, device = 0;
-            return std::sscanf(id, "%x:%x", &vendor, &device) == 2 && vendor == 0x10DE;
-        }
-        IDXGIFactory1* factory = nullptr;
-        if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) return false;
-        bool any = false;
-        IDXGIAdapter1* adapter = nullptr;
-        for (UINT i = 0; !any && factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; i++) {
-            DXGI_ADAPTER_DESC1 d{};
-            if (SUCCEEDED(adapter->GetDesc1(&d)) && !(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && d.VendorId == 0x10DE)
-                any = true;
-            adapter->Release();
-        }
-        factory->Release();
-        return any;
-    }();
-    return found;
-#else
+    IDXGIFactory1* factory = nullptr;
+    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) return false;
+    bool any = false;
+    IDXGIAdapter1* adapter = nullptr;
+    for (UINT i = 0; !any && factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; i++) {
+        DXGI_ADAPTER_DESC1 d{};
+        if (SUCCEEDED(adapter->GetDesc1(&d)) && !(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && d.VendorId == kNvidia &&
+            d.DeviceId >= min_device)
+            any = true;
+        adapter->Release();
+    }
+    factory->Release();
+    return any;
+#elif defined(__linux__)
+    // Each PCI function the kernel lists whose class is a display controller (0x03xxxx: VGA or 3D, as a laptop's second
+    // GPU is): its vendor and device IDs, which sysfs gives as hex ("0x10de"). No driver or Vulkan is asked.
+    std::error_code ec;
+    for (fs::directory_iterator it("/sys/bus/pci/devices", ec), end; !ec && it != end; it.increment(ec)) {
+        const auto hex = [&](const char* name) -> unsigned long {
+            std::FILE* f = std::fopen((it->path() / name).c_str(), "r");
+            if (!f) return 0;
+            unsigned long v = 0;
+            if (std::fscanf(f, "%lx", &v) != 1) v = 0;
+            std::fclose(f);
+            return v;
+        };
+        if ((hex("class") >> 16) == 0x03 && hex("vendor") == kNvidia && hex("device") >= min_device) return true;
+    }
     return false;
+#else
+    return false;  // (a Mac: no NVIDIA graphics card runs on one)
 #endif
+}
+
+bool nvidia_gpu() {
+    static const bool found = nvidia_adapter(0);
+    return found;
 }
 
 bool skipped() {
@@ -144,18 +192,18 @@ bool skipped() {
 }
 
 bool present() {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__linux__)
     const fs::path folder = dir();
-    return !folder.empty() && is_file(folder / kBridge) && is_file(folder / kModel);
+    return !folder.empty() && is_file(folder / kBridge) && has_model(folder, kModel);
 #else
     return false;
 #endif
 }
 
 bool fg_present() {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__linux__)
     const fs::path folder = dir();
-    return present() && is_file(folder / kFgModel);
+    return present() && has_model(folder, kFgModel);
 #else
     return false;
 #endif

@@ -162,8 +162,45 @@ RowDesc with_notes(RowDesc row, std::function<std::vector<Note>()> notes) {
     return row;
 }
 
-#ifdef _WIN32
-// ---- Picture: Frame generation, Amount and NVIDIA Reflex (Windows) ----
+#if defined(_WIN32) || DES_RSX_VK_UPSCALERS
+// ---- Picture: Upscaler, Frame generation, Amount and NVIDIA Reflex (Windows; Linux and a Mac on the Vulkan renderer) ----
+// (DES_RSX_VK_UPSCALERS: a runtime whose Vulkan renderer has them, port/CMakeLists.txt. DLSS runs on Windows and Linux.)
+
+// The rows' help: the sizes of the downloads are Windows' (AMD's and NVIDIA's own files); Linux's and a Mac's are our
+// builds of AMD's source and NVIDIA's Linux files. A Mac has no NVIDIA card.
+#if defined(_WIN32)
+constexpr const char* kUpscalerHelp =
+    "What smooths the edges and scales the 3D picture up to the window, in place of "
+    "Anti-aliasing. TAA blends several frames, so thin railings and branches stop shimmering. FSR "
+    "3.1 (AMD) is steadier on fine edges; it downloads AMD's files (73 to 87 MB, by renderer) the first time. DLSS "
+    "(NVIDIA RTX cards) is the sharpest; it downloads NVIDIA's files (72 MB) the first time and "
+    "builds a small part on this PC.";
+constexpr const char* kFgHelp =
+    "Makes extra frames between the game's own, so motion looks smoother. FSR 3.1 needs TAA, FSR 3.1 "
+    "or DLSS as the Upscaler; DLSS needs FSR 3.1 or DLSS. FSR 3.1 (AMD) runs on any graphics card; "
+    "it downloads one file from AMD (30 to 37 MB, by renderer) the first time. DLSS (NVIDIA RTX 40 series and newer) "
+    "downloads NVIDIA's files (9 to 72 MB, by renderer) the first time and builds a small part on this PC. "
+    "Works with HDR.";
+#elif defined(__APPLE__)
+constexpr const char* kUpscalerHelp =
+    "What smooths the edges and scales the 3D picture up to the window, in place of Anti-aliasing. TAA blends several "
+    "frames, so thin railings and branches stop shimmering. FSR 3.1 (AMD) is steadier on fine edges; it downloads its "
+    "files the first time. DLSS needs an NVIDIA graphics card.";
+constexpr const char* kFgHelp =
+    "Makes extra frames between the game's own, so motion looks smoother. It needs TAA or FSR 3.1 as the Upscaler. "
+    "FSR 3.1 (AMD) downloads its files the first time.";
+#else
+constexpr const char* kUpscalerHelp =
+    "What smooths the edges and scales the 3D picture up to the window, in place of Anti-aliasing. TAA blends several "
+    "frames, so thin railings and branches stop shimmering. FSR 3.1 (AMD) is steadier on fine edges; it downloads its "
+    "files the first time. DLSS (NVIDIA RTX cards) is the sharpest; it downloads NVIDIA's files (69 MB) the first time "
+    "and builds a small part on this PC.";
+constexpr const char* kFgHelp =
+    "Makes extra frames between the game's own, so motion looks smoother. FSR 3.1 needs TAA, FSR 3.1 or DLSS as the "
+    "Upscaler; DLSS needs FSR 3.1 or DLSS. FSR 3.1 (AMD) runs on any graphics card; it downloads its files the first "
+    "time. DLSS (NVIDIA RTX 40 series and newer) downloads NVIDIA's files (69 MB, DLSS's) the first time and builds a "
+    "small part on this PC. Works with HDR.";
+#endif
 
 // RSX_FG: 0 off, 1 FSR 3.1, 2 DLSS. Live: the core makes the swap chain again for the engine picked, between two frames
 // (a plain one for Off); the notes below say what keeps frames from being made.
@@ -313,7 +350,7 @@ RowDesc reflex_row() {
     return only(reflex_shown, std::move(row));
 }
 
-// ---- About: trademarks (Windows) ----
+// ---- About: trademarks (with the rows above) ----
 
 // NVIDIA's and AMD's marks are shown while that engine is the one in use (the SDKs' licences ask for it): the engines the
 // game uses, then the legend.
@@ -584,7 +621,7 @@ std::vector<TabDesc> make_tabs() {
                                                          "turns it off."});
                     return out;
                 }),
-#ifdef _WIN32
+#if defined(_WIN32) || DES_RSX_VK_UPSCALERS
             // FSR 3.1 and DLSS are always listed. One this PC can't run is locked, dimmed, with its reason beside it
             // (nobody who can't use DLSS is asked to accept NVIDIA's licence: a locked choice can't be picked).
             preview({.label = "Upscaler", .key = "RSX_AA",
@@ -600,11 +637,7 @@ std::vector<TabDesc> make_tabs() {
                     .counts_as = upscaler_row_value,
                     .changed = hooks::aa_changed,
                     .again = hooks::aa_again},
-                .help = "What smooths the edges and scales the 3D picture up to the window, in place of "
-                        "Anti-aliasing. TAA blends several frames, so thin railings and branches stop shimmering. FSR "
-                        "3.1 (AMD) is steadier on fine edges; it downloads AMD's files (73 to 87 MB, by renderer) the first time. DLSS "
-                        "(NVIDIA RTX cards) is the sharpest; it downloads NVIDIA's files (72 MB) the first time and "
-                        "builds a small part on this PC.",
+                .help = kUpscalerHelp,
                 .notes = [] {  // (the text changes as the files come: a note, not a LiveNote)
                     std::vector<Note> out;
                     // The renderer's own reason the chosen engine is not running (TAA runs in its place), once the
@@ -644,8 +677,9 @@ std::vector<TabDesc> make_tabs() {
                 }}),
 #else
             preview({.label = "Upscaler", .key = "RSX_AA",
-                .kind = ChoiceRow{.choices = {{"0", "Off", true}, {"3", "TAA"}, {"4", "FSR 3.1", false, "needs Windows"},
-                                      {"5", "DLSS", false, "needs Windows and an NVIDIA RTX card"}},
+                // (a runtime without the Vulkan renderer's upscalers: a build for testing, never a player's)
+                .kind = ChoiceRow{.choices = {{"0", "Off", true}, {"3", "TAA"}, {"4", "FSR 3.1", false, "not in this build"},
+                                      {"5", "DLSS", false, "not in this build"}},
                     .counts_as = upscaler_row_value,
                     .changed = hooks::aa_changed},
                 .help = "What smooths the edges and scales the 3D picture up to the window, in place of "
@@ -692,7 +726,7 @@ std::vector<TabDesc> make_tabs() {
                 {.label = "Drawing", .kind = InfoRow{up_footer, true},
                     .help = "What drew the last 3D picture, and at what size before it was scaled to the window. If the "
                             "Upscaler you chose is not running, it says what draws in its place."}),
-#ifdef _WIN32
+#if defined(_WIN32) || DES_RSX_VK_UPSCALERS
             // Frame generation: Off / FSR 3.1 / DLSS. The engines that cannot run here are not listed; a saved one keeps its
             // name, and the note says why it makes no frames.
             {.label = "Frame generation", .key = "RSX_FG",
@@ -706,11 +740,7 @@ std::vector<TabDesc> make_tabs() {
                     },
                     .changed = hooks::fg_changed,
                     .again = hooks::fg_again},
-                .help = "Makes extra frames between the game's own, so motion looks smoother. FSR 3.1 needs TAA, FSR 3.1 "
-                        "or DLSS as the Upscaler; DLSS needs FSR 3.1 or DLSS. FSR 3.1 (AMD) runs on any graphics card; "
-                        "it downloads one file from AMD (30 to 37 MB, by renderer) the first time. DLSS (NVIDIA RTX 40 series and newer) "
-                        "downloads NVIDIA's files (9 to 72 MB, by renderer) the first time and builds a small part on this PC. "
-                        "Works with HDR.",
+                .help = kFgHelp,
                 .notes = fg_notes},
             only(fg_on, sub({.label = "Amount", .key = "RSX_FG_MULT",
                 .kind = ChoiceRow{.live = [](const std::string& current) {
@@ -1319,7 +1349,7 @@ std::vector<TabDesc> make_tabs() {
                 }),
         }},
         {"Made with", std::move(made)},
-#ifdef _WIN32
+#if defined(_WIN32) || DES_RSX_VK_UPSCALERS
         {"Trademarks", {
             only(nvidia_marks, {.label = "NVIDIA", .kind = InfoRow{nvidia_mark_short, true}, .help = nvidia_mark_line}),
             only(amd_marks, {.label = "AMD", .kind = InfoRow{amd_mark_short, true}, .help = amd_mark_line}),

@@ -1,6 +1,7 @@
 // Written for Demon's Souls. See setup_vendor_window.hpp.
 #include "setup_vendor_window.hpp"
 
+#include "dlss_files.hpp"
 #include "ffx_files.hpp"
 #include "nvidia_licence.hpp"
 #include "nvidia_licence_window.hpp"
@@ -26,8 +27,8 @@ Words words_of(Kind kind) {
     switch (kind) {
     case Kind::Dlss:
         return {"DLSS and DLAA (NVIDIA)",
-                "Upscaling, and sharper, steadier edges, for NVIDIA RTX graphics cards. About 72 MB, and a small part is "
-                "built on this PC."};
+                "Upscaling, and sharper, steadier edges, for NVIDIA RTX graphics cards. About " +
+                    std::to_string(dlss::kDownloadMb) + " MB, and a small part is built on this PC."};
     case Kind::DlssFg:
     case Kind::DlssFgVk:   // (not listed: DLSS's files bring it on the Vulkan renderer)
         return {"DLSS Frame Generation (NVIDIA)",
@@ -45,7 +46,7 @@ Words words_of(Kind kind) {
 
 std::vector<Kind> SetupVendorWindow::listed() {
     std::vector<Kind> out;
-#ifdef _WIN32
+#if defined(_WIN32) || DES_RSX_VK_UPSCALERS  // (off Windows the Vulkan renderer's: port/CMakeLists.txt)
     namespace hooks = catalog::hooks;
     // (both renderers: on Vulkan DLSS's files bring its frame generation's too, so DLSS Frame Generation is listed on
     // D3D12 only, where it is Streamline's)

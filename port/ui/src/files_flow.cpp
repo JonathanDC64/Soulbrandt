@@ -14,7 +14,7 @@
 namespace ui::files {
 namespace {
 
-constexpr int kDlssMb = 72;       // NVIDIA's files, as the Upscaler row's help says (dlss.json's Windows sizes)
+constexpr int kDlssMb = dlss::kDownloadMb;  // NVIDIA's files, as the Upscaler row's help says
 constexpr int kDlssFgMb = 9;      // (dlssg.json's)
 constexpr int kFetched = 900;     // of the job's 1000: the downloads (dlss.py and dlssg.py SDK_PART); the build is the rest
 

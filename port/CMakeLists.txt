@@ -1089,3 +1089,35 @@ if(_des_hal_vk)
         TARGET_DIRECTORY des_ui APPEND PROPERTY COMPILE_DEFINITIONS DES_RSX_VULKAN=1)
 endif()
 message(STATUS "des_boot: Settings > Display > Renderer (the runtime's Vulkan route): ${_des_hal_vk}")
+
+# Settings > Picture's Upscaler and Frame generation rows off Windows (Linux, a Mac): they ask the Vulkan renderer
+# (ps3recomp's rsx_out.c getters, rsxc_fgvk.inc's rules), which a runtime with the route switch has when it is built
+# with PS3RECOMP_RSX_HAL_VULKAN. With every runtime linked here built so (their CMakeCache.txt files say), the UI's
+# files that hold the rows get DES_RSX_VK_UPSCALERS=1. On Windows the rows are always there.
+set(_des_vk_up OFF)
+if(_des_hal AND NOT WIN32 AND TARGET des_ui AND _des_hal_dirs)
+    set(_des_vk_up ON)
+    foreach(_d IN LISTS _des_hal_dirs)
+        set(_vk OFF)
+        if(EXISTS "${_d}/CMakeCache.txt")
+            file(STRINGS "${_d}/CMakeCache.txt" _l REGEX "^PS3RECOMP_RSX_HAL_VULKAN:[A-Z]+=(ON|1|TRUE|YES)$")
+            if(_l)
+                set(_vk ON)
+            endif()
+        endif()
+        if(NOT _vk)
+            set(_des_vk_up OFF)
+        endif()
+    endforeach()
+endif()
+if(_des_vk_up)
+    set_property(SOURCE
+        "${CMAKE_CURRENT_SOURCE_DIR}/ui/src/settings_catalog.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/ui/src/settings_hooks.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/ui/src/setup_vendor_window.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/ui/tests/settings_catalog_check.cpp"   # (its checks of the same rows)
+        TARGET_DIRECTORY des_ui APPEND PROPERTY COMPILE_DEFINITIONS DES_RSX_VK_UPSCALERS=1)
+endif()
+if(NOT WIN32)
+    message(STATUS "des_boot: Settings > Picture's Upscaler and Frame generation (the runtime's Vulkan renderer): ${_des_vk_up}")
+endif()

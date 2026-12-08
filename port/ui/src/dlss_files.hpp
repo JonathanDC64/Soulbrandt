@@ -19,22 +19,37 @@ namespace ui::dlss {
 // job puts them.
 std::filesystem::path dir();
 
-// Both files are in dir(). Windows only (false elsewhere). Two stat calls.
+// Both files are in dir(): on Linux des_dlss_bridge.so and NVIDIA's libnvidia-ngx-dlss.so.<version>. Windows and Linux
+// (false on a Mac). A few stat calls.
 bool present();
 
 // The Vulkan renderer's DLSS frame generation can load its files: present(), and NVIDIA's frame generation model
-// (nvngx_dlssg.dll) beside them, which the same job puts there. Windows only (false elsewhere).
+// (nvngx_dlssg.dll; libnvidia-ngx-dlssg.so.<version> on Linux) beside them, which the same job puts there. Windows and
+// Linux (false on a Mac).
 bool fg_present();
 
-// The PC has an NVIDIA graphics adapter (a hardware one of DXGI's: vendor 0x10DE; DES_RENDERER_GPU_ID=<vendor>:<device>
-// in hex stands in for it, in tests). Not whether it is an RTX: the renderer falls back to TAA with a log line on a
-// card without DLSS. Windows only (false elsewhere); asked once.
+// An NVIDIA graphics adapter (vendor 0x10DE) with a PCI device ID of at least min_device is in this PC: a hardware
+// adapter of DXGI's on Windows, a display controller on Linux's PCI bus (/sys/bus/pci/devices); never on a Mac.
+// DES_RENDERER_GPU_ID=<vendor>:<device> in hex stands in for it, in tests. Asked each call (nvidia_gpu() and
+// dlssg::capable_gpu() keep their answers).
+bool nvidia_adapter(unsigned min_device);
+
+// The PC has an NVIDIA graphics adapter (nvidia_adapter(0)). Not whether it is an RTX: the renderer falls back to TAA
+// with a log line on a card without DLSS. Asked once.
 bool nvidia_gpu();
+
+// The job's downloads, in MB, as the rows' help and setup's window say them: dlss.json's sizes for this platform, with
+// the Vulkan headers the bridge is built with.
+#ifdef _WIN32
+inline constexpr int kDownloadMb = 72;
+#else
+inline constexpr int kDownloadMb = 69;
+#endif
 
 enum class Step { Idle, Build };
 
 // Starts the job that fetches the files and builds the bridge, once `licence` (the pinned text's SHA-256) is accepted.
-// The job refuses a sum that is not the pinned text's. False, with why(), when it cannot start (not Windows, setup's
+// The job refuses a sum that is not the pinned text's. False, with why(), when it cannot start (a Mac, setup's
 // files or Python missing, a job running already). A job that finds setup's engine taken by the other job waits for it.
 bool build(const std::string& licence);
 

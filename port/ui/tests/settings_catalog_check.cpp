@@ -434,7 +434,7 @@ void check_fg_rows() {
                 if (r.label == "Amount") amount = &r;
                 if (r.label == "NVIDIA Reflex") reflex = &r;
             }
-#ifdef _WIN32
+#if defined(_WIN32) || DES_RSX_VK_UPSCALERS  // (off Windows the Vulkan renderer's: port/CMakeLists.txt)
     check(fg && amount && reflex && fg->key == "RSX_FG" && amount->key == "RSX_FG_MULT" && reflex->key == "RSX_FG_REFLEX",
           "the three rows and their keys");
     if (!fg || !amount || !reflex || !amount->when || !reflex->when) {
@@ -639,7 +639,7 @@ void check_fg_rows() {
     g_fgMost = 2;
     g_fgAuto = {};
 #else
-    check(!fg && !amount && !reflex, "no frame generation rows off Windows");
+    check(!fg && !amount && !reflex, "no frame generation rows without the renderer's");
 #endif
 }
 
@@ -651,7 +651,7 @@ void check_trademarks() {
     for (const catalog::TabDesc& tab : catalog::tabs())
         for (const catalog::SectionDesc& s : tab.sections)
             if (tab.title == "About" && s.title == "Trademarks") marks = &s;
-#ifdef _WIN32
+#if defined(_WIN32) || DES_RSX_VK_UPSCALERS
     check(marks && marks->when && marks->rows.size() == 2, "a Trademarks section with a heading test and two rows");
     if (!marks || !marks->when || marks->rows.size() != 2) return;
     const catalog::RowDesc& nv = marks->rows[0];
@@ -740,7 +740,7 @@ void check_trademarks() {
     settings::set("RSX_AA", "0");
     settings::set("RSX_FG", "0");
 #else
-    check(!marks, "no Trademarks section off Windows");
+    check(!marks, "no Trademarks section without the renderer's upscalers");
 #endif
 }
 
@@ -764,10 +764,11 @@ void check_upscaler_locks() {
     const catalog::RowDesc* up = find_row("Picture", "Upscaler");
     if (!up) return check(false, "no Upscaler row");
     if (!std::get<catalog::ChoiceRow>(up->kind).live) {
-        // (off Windows the row is a fixed list: FSR 3.1 and DLSS are listed and locked, and never taken)
+        // (without the renderer's upscalers the row is a fixed list: FSR 3.1 and DLSS are listed and locked, and never
+        // taken)
         int locked = 0;
         for (const catalog::Choice& c : std::get<catalog::ChoiceRow>(up->kind).choices) locked += !c.locked.empty();
-        check(locked == 2, "FSR 3.1 and DLSS are not both locked off Windows");
+        check(locked == 2, "FSR 3.1 and DLSS are not both locked without the renderer's upscalers");
         check(!ui::rows::pick(*up, 2) && !ui::rows::pick(*up, 3), "a locked choice was picked");
         check(settings::get("RSX_AA") == "0", "picking a locked choice changed RSX_AA");
         return;
@@ -948,7 +949,7 @@ void check_sub_rows() {
     check(marks("Custom frame rate"), "Custom frame rate is not marked");
     check(marks("Ambient occlusion quality"), "Ambient occlusion quality is not marked");
     check(marks("Custom glow colour"), "Custom glow colour is not marked");
-#ifdef _WIN32
+#if defined(_WIN32) || DES_RSX_VK_UPSCALERS
     check(marks("Amount"), "Amount is not marked");
     check(!marks("NVIDIA Reflex"), "NVIDIA Reflex is marked as a sub-option");
 #endif
