@@ -1,6 +1,7 @@
 // Written for Demon's Souls (dlssg_files.hpp).
 #include "dlssg_files.hpp"
 
+#include "dlss_files.hpp"
 #include "path_utf8.hpp"
 #include "setup_engine.hpp"
 #include "settings.hpp"
@@ -12,15 +13,6 @@
 #include <string>
 #include <system_error>
 #include <vector>
-
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-// (after windows.h)
-#include <dxgi.h>
-#endif
 
 namespace ui::dlssg {
 namespace {
@@ -113,32 +105,9 @@ fs::path dir() {
 }
 
 bool capable_gpu() {
-#ifdef _WIN32
-    constexpr unsigned kNvidia = 0x10DE;
     constexpr unsigned kFirstRtx40 = 0x2680;  // AD102, the first Ada chip; Ampere's are all below it
-    static const bool found = [] {
-        if (const char* id = std::getenv("DES_RENDERER_GPU_ID"); id && *id) {  // (settings.cpp's test stand-in)
-            unsigned vendor = 0, device = 0;
-            return std::sscanf(id, "%x:%x", &vendor, &device) == 2 && vendor == kNvidia && device >= kFirstRtx40;
-        }
-        IDXGIFactory1* factory = nullptr;
-        if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) return false;
-        bool any = false;
-        IDXGIAdapter1* adapter = nullptr;
-        for (UINT i = 0; !any && factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; i++) {
-            DXGI_ADAPTER_DESC1 d{};
-            if (SUCCEEDED(adapter->GetDesc1(&d)) && !(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && d.VendorId == kNvidia &&
-                d.DeviceId >= kFirstRtx40)
-                any = true;
-            adapter->Release();
-        }
-        factory->Release();
-        return any;
-    }();
+    static const bool found = dlss::nvidia_adapter(kFirstRtx40);
     return found;
-#else
-    return false;
-#endif
 }
 
 bool skipped() {

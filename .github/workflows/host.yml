@@ -979,6 +979,8 @@ jobs:
             -DDES_SPLIT_FREESTANDING=ON -DDES_HOST_ONLY=ON -DDES_VKD3D=ON -DDES_REQUIRE_PIN=ON -DDES_DEV=OFF "${src[@]}" \
             | tee host_cfg.log
           grep -q "renderer calls through the route switch (DES_RSX_HAL=AUTO): ON" host_cfg.log
+          # (and Settings > Picture has the Vulkan renderer's Upscaler and Frame generation rows)
+          grep -q "Upscaler and Frame generation (the runtime's Vulkan renderer): ON" host_cfg.log
 
       - name: Keep the wrapper UI's sources for the cache
         if: steps.ui-src.outputs.cache-hit != 'true' && steps.host_cfg.outcome == 'success'

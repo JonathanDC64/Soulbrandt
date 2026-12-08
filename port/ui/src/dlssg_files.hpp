@@ -25,7 +25,8 @@ bool present();
 
 // The PC has an NVIDIA graphics adapter that makes frames with DLSS: an RTX 40 or newer (Ada's first chip has device ID
 // 0x2680 and every later one is above it; DES_RENDERER_GPU_ID=<vendor>:<device> in hex stands in for it, in tests). The
-// runtime asks Streamline too and falls back with a log line. Windows only (false elsewhere); asked once.
+// runtime asks Streamline too and falls back with a log line. Asked once (dlss::nvidia_adapter: Windows and Linux, never a
+// Mac). On Linux it says whether the Vulkan renderer's DLSS frame generation can run; Streamline is Windows only.
 bool capable_gpu();
 
 enum class Step { Idle, Build };

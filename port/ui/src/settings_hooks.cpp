@@ -43,25 +43,27 @@ extern "C" int cellPad_host_controller(int i, char* id, int idn, char* name, int
 extern "C" uint8_t g_des_region;  // des_region.h
 extern "C" void ps3_setenv(const char* name, const char* value);  // boot_main.cpp: through the getenv cache
 extern "C" int des_frame_target_mhz(void);                        // des_options.cpp: the frame rate its pacing aims at (mHz); 0: none
-#ifdef _WIN32
+#if defined(_WIN32) || DES_RSX_VK_UPSCALERS
 // The renderer's frame generation getters (rsx_out.c asks the renderer that runs: rsxc_fg.inc's D3D12 one,
-// rsxc_fgvk.inc's Vulkan one): 0 and "" while it is not running.
+// rsxc_fgvk.inc's Vulkan one): 0 and "" while it is not running. Off Windows only the Vulkan renderer has them
+// (DES_RSX_VK_UPSCALERS: port/CMakeLists.txt).
 extern "C" int rsxc_fg_dlss_most(void);
 extern "C" int rsxc_fg_auto_pick(void);
 extern "C" int rsxc_fg_why(void);
 extern "C" const char* rsxc_fg_why_text(int why);
 extern "C" int rsxc_up_rule_fg_why(int maker, int aa, int hdr);
 #endif
-#if defined(_WIN32) && defined(PS3RECOMP_RSX_HAL)
-// What drew the last 3D scene (rsxc_up.inc, the D3D12 renderer): 0 none, 1 FXAA, 2 SMAA, 3 TAA, 4 FSR 3.1, 5 DLSS; the
-// render size, the output size and the render size as a percent of the output. Only a PS3RECOMP_RSX_HAL runtime has
+#if (defined(_WIN32) && defined(PS3RECOMP_RSX_HAL)) || DES_RSX_VK_UPSCALERS
+// What drew the last 3D scene (rsxc_up.inc, the renderer that runs): 0 none, 1 FXAA, 2 SMAA, 3 TAA, 4 FSR 3.1, 5 DLSS;
+// the render size, the output size and the render size as a percent of the output. Only a PS3RECOMP_RSX_HAL runtime has
 // it (port/CMakeLists.txt gives this file that define with the others'): without it the footer is not shown.
 extern "C" int rsxc_up_drawing(unsigned* rw, unsigned* rh, unsigned* ow, unsigned* oh, unsigned* pct);
-// Why the Upscaler's FSR 3.1 or DLSS is not running (rsxc_dlss.inc, the D3D12 renderer): a code, 0 while it runs or
+// Why the Upscaler's FSR 3.1 or DLSS is not running (rsxc_dlss.inc, the renderer that runs): a code, 0 while it runs or
 // is not the choice, and its words. Only a PS3RECOMP_RSX_HAL runtime has them (port/CMakeLists.txt gives this file
 // that define with the others'): without the route switch they are not there to link to, and the note stays empty.
 extern "C" int rsxc_up_why(void);
 extern "C" const char* rsxc_up_why_text(int why);
+#define DES_UP_GETTERS 1
 #endif
 
 namespace ui::catalog::hooks {
@@ -541,12 +543,20 @@ bool fsr_receipt() {
     return settings::get("ffx_licence") == ffx::pinned_commit();
 }
 
+// Where the files come from, for the question (ffx_files.hpp): AMD's own on Windows, our builds of AMD's source elsewhere.
+#ifdef _WIN32
+constexpr const char* kFsrFrom = " They come from AMD's FidelityFX page on GitHub and are checked before use. They are AMD's, under the ";
+#else
+constexpr const char* kFsrFrom = " They are this project's builds of AMD's FidelityFX SDK, from its releases on GitHub, and are "
+                                 "checked before use. They are under the ";
+#endif
+
 // The download's question, with the licence by name and a link: Read the licence opens the page and asks again.
 void fsr_ask(const std::string& title, const std::string& what, const std::string& after, std::function<void()> download,
              std::function<void()> cancel) {
     const bool asked = ask(Question{
         .title = title,
-        .body = what + " They come from AMD's FidelityFX page on GitHub and are checked before use. They are AMD's, under the " +
+        .body = what + kFsrFrom +
                 ffx::licence_name() + ": Download means you agree to it, and Read the licence opens it in your browser. " +
                 after,
         .answers = {{"Download",
@@ -596,10 +606,14 @@ void fg_fsr_begin() {
     const auto go = [] { fsr_download("RSX_FG", sFgBefore, sFgFsrWatching); };
     if (fsr_receipt()) return go();
     const bool all = !ffx::present();
-    fsr_ask("Download AMD's frame generation file?",
-            std::string("FSR 3.1 frame generation needs ") +
-                (all ? "three files from AMD (" + ffx::megabytes(ffx::total()) + "; the Upscaler's two come with it)."
-                     : "one file from AMD (" + ffx::megabytes(ffx::frame_generation_size()) + ")."),
+#ifdef _WIN32
+    const std::string need = all ? "three files from AMD (" + ffx::megabytes(ffx::total()) + "; the Upscaler's two come with it)."
+                                 : "one file from AMD (" + ffx::megabytes(ffx::frame_generation_size()) + ").";
+#else
+    const std::string need = all ? "two files (" + ffx::megabytes(ffx::total()) + ", with the Upscaler's)."
+                                 : "one file (" + ffx::megabytes(ffx::frame_generation_size()) + ").";
+#endif
+    fsr_ask("Download AMD's frame generation file?", "FSR 3.1 frame generation needs " + need,
             "Frame generation switches on when the download is done.", go, [] { settings::set("RSX_FG", sFgBefore); });
 }
 
@@ -687,8 +701,12 @@ std::string hdr_why() {
 }
 
 bool renderer_is_d3d12() {
+#ifdef _WIN32
     if (const char* r = report::renderer_name(nullptr)) return std::string_view(r) == "d3d12";
     return settings::in_use("RSX_BACKEND") != "vulkan";  // (before the window: as the Renderer row says)
+#else
+    return false;  // (off Windows the upscalers and frame generation are the Vulkan renderer's: vkd3d's D3D12 has none)
+#endif
 }
 
 FsrFiles fsr_files() {
@@ -709,7 +727,7 @@ bool dlaa_dir_given() {
 }
 
 std::string upscaler_why() {
-#if defined(_WIN32) && defined(PS3RECOMP_RSX_HAL)
+#if DES_UP_GETTERS
     const int why = rsxc_up_why();
     const char* text = why ? rsxc_up_why_text(why) : nullptr;
     return text ? text : "";
@@ -719,7 +737,7 @@ std::string upscaler_why() {
 }
 
 bool up_drawing(UpDrawing& out) {
-#if defined(_WIN32) && defined(PS3RECOMP_RSX_HAL)
+#if DES_UP_GETTERS
     out.engine = rsxc_up_drawing(&out.rw, &out.rh, &out.ow, &out.oh, &out.pct);
     return true;
 #else
@@ -784,7 +802,7 @@ void fg_again() {
 }
 
 int fg_rule(bool dlss, const std::string& aa, bool hdr) {
-#ifdef _WIN32
+#if defined(_WIN32) || DES_RSX_VK_UPSCALERS
     return rsxc_up_rule_fg_why(dlss ? 2 : 1, std::atoi(aa.c_str()), hdr ? 1 : 0);
 #else
     (void)dlss, (void)aa, (void)hdr;
@@ -793,7 +811,7 @@ int fg_rule(bool dlss, const std::string& aa, bool hdr) {
 }
 
 int fg_dlss_most() {
-#ifdef _WIN32
+#if defined(_WIN32) || DES_RSX_VK_UPSCALERS
     return rsxc_fg_dlss_most();
 #else
     return 0;
@@ -802,7 +820,7 @@ int fg_dlss_most() {
 
 FgAuto fg_auto() {
     FgAuto a;
-#ifdef _WIN32
+#if defined(_WIN32) || DES_RSX_VK_UPSCALERS
     const std::string v = settings::in_use("RSX_FG");
     a.engine = v == "1" || v == "2";
     if (a.engine) {
@@ -833,8 +851,12 @@ void aa_changed() {
     const auto go = [] { fsr_download("RSX_AA", sAaBefore, sAaWatching); };
     if (fsr_receipt()) return go();
     fsr_ask("Download AMD's FSR files?",
+#ifdef _WIN32
             "FSR 3.1 needs three files from AMD (" + ffx::megabytes(ffx::total()) +
                 ": two for the Upscaler, one for frame generation).",
+#else
+            "FSR 3.1 needs two files (" + ffx::megabytes(ffx::total()) + ": one for the Upscaler, one for frame generation).",
+#endif
             "TAA runs until they are in place.", go, [] { settings::set("RSX_AA", sAaBefore); });
 }
 
