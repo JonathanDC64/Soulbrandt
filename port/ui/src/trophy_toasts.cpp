@@ -9,7 +9,11 @@
 #include "settings.hpp"
 #include "sound.hpp"
 #include "text_fonts.hpp"
+#include "trophy_set.hpp"
 #include "ui.hpp"
+#include "version.hpp"
+
+#include <rl_achievements.h>
 
 #include <atomic>
 #include <chrono>
@@ -19,6 +23,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -73,6 +78,11 @@ std::atomic<unsigned> sUnlocks{0};
 void on_unlock(const sceNpTrophyUnlockEvent* ev, void*) {
     if (!ev) return;
     sUnlocks.fetch_add(1, std::memory_order_release);
+    // RecompLauncher's achievements: the trophy's id, as the disc's trophy set has it. Not the platinum (id 0): finishing
+    // the list is what earns "Mastered" there. Does nothing when the game was not started by RecompLauncher. The
+    // launcher then shows its own pop-up, and asks for ours to be hidden (rl_ach_quiet_toasts).
+    if (!ev->platinum && ev->trophyId > 0) rl_ach_native(static_cast<uint32_t>(ev->trophyId));
+    if (rl_ach_quiet_toasts()) return;
     Unlock u{ev->trophyId, ev->grade, std::string(ev->name, strnlen(ev->name, sizeof ev->name))};
     std::lock_guard<std::mutex> lock(sLock);
     if (sQueue.size() >= kMaxQueued) return;
@@ -143,6 +153,10 @@ std::string icon_source(int id) {
 }
 
 void install() {
+    // RecompLauncher's achievements (once; a no-op unless the launcher started the game). Its catalog id and this build's
+    // version, so it can match the list it hosts for the game. PS3 trophies have no console memory to read.
+    rl_ach_set_info("soulbrandt", ui::kVersion);
+    rl_ach_init("ps3", nullptr, nullptr);
     sceNpTrophy_set_unlock_hook(on_unlock, nullptr);
 }
 
@@ -150,7 +164,29 @@ bool pending() {
     return sPending.load(std::memory_order_acquire);
 }
 
+// The trophy list for RecompLauncher, read from the player's own disc (the same set the Trophies window shows), so no
+// trophy text is kept in this repository. Sent once, as soon as the launcher is connected and the set can be read.
+// The platinum is left out (Mastered covers it). The launcher converts the "gamerscore" to its 5/10/25/50 points:
+// 10 gives 5 (bronze), 30 gives 10 (silver), 75 gives 25 (gold).
+void send_list_to_launcher() {
+    static bool sSent = false;
+    if (sSent || !rl_ach_connected()) return;
+    auto snap = std::make_unique<sceNpTrophySnapshot>();  // (148 KB: not the stack)
+    if (!trophy_set::read(*snap)) return;                // no set yet: try again next frame
+    for (unsigned i = 0; i < snap->count && i < 128; i++) {
+        const sceNpTrophySnapshotEntry& t = snap->trophies[i];
+        if (t.grade == 1 || t.trophyId <= 0) continue;
+        const std::string name = trophy_set::text_of(t.name, sizeof t.name);
+        const std::string detail = trophy_set::text_of(t.detail, sizeof t.detail);
+        const unsigned score = t.grade == 2 ? 75u : t.grade == 3 ? 30u : 10u;
+        rl_ach_native_define(static_cast<uint32_t>(t.trophyId), name.c_str(), detail.c_str(), score);
+    }
+    sSent = true;
+}
+
 void drain() {
+    rl_ach_frame();  // the launcher link, once per UI frame (it reads the launcher's messages and sends the queued ones)
+    send_list_to_launcher();
     if (!pending()) return;
     std::deque<Unlock> items;
     {

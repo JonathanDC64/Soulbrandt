@@ -131,6 +131,7 @@ Press **F1** (or **L3 + R3** on a controller, or Select + Start: Settings > Inte
 - A start screen with the project's logo, rising smoke and a soul flame. Each can be turned off in Settings > Interface.
 - In the menu, a sword from the game is the cursor: the Soulbrandt, or the Large Sword of Moonlight, the Demonbrandt, the Northern Regalia or the Storm Ruler (Settings > Interface > Cursor). A crystal lizard dances in the corner. Both can be turned off.
 - Trophies, with pop-ups and a tune from the game. Setup can bring your trophies and save across from RPCS3.
+- Trophies count as achievements in RecompLauncher (Recomp Achievements), when the game is started from it.
 - A Discord status: your profile shows that you're playing, the area you're in and whether you're online (Settings > Network).
 - **Report an issue** in the menu opens a GitHub issue with your PC's details filled in, and a zip to attach that includes your save, so the problem can be seen where it happened. It has no game files, and leaves out other players' internet addresses. If the game crashes or stops responding, a window offers to do the same.
 
