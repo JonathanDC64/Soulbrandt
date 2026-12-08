@@ -543,12 +543,20 @@ bool fsr_receipt() {
     return settings::get("ffx_licence") == ffx::pinned_commit();
 }
 
+// Where the files come from, for the question (ffx_files.hpp): AMD's own on Windows, our builds of AMD's source elsewhere.
+#ifdef _WIN32
+constexpr const char* kFsrFrom = " They come from AMD's FidelityFX page on GitHub and are checked before use. They are AMD's, under the ";
+#else
+constexpr const char* kFsrFrom = " They are this project's builds of AMD's FidelityFX SDK, from its releases on GitHub, and are "
+                                 "checked before use. They are under the ";
+#endif
+
 // The download's question, with the licence by name and a link: Read the licence opens the page and asks again.
 void fsr_ask(const std::string& title, const std::string& what, const std::string& after, std::function<void()> download,
              std::function<void()> cancel) {
     const bool asked = ask(Question{
         .title = title,
-        .body = what + " They come from AMD's FidelityFX page on GitHub and are checked before use. They are AMD's, under the " +
+        .body = what + kFsrFrom +
                 ffx::licence_name() + ": Download means you agree to it, and Read the licence opens it in your browser. " +
                 after,
         .answers = {{"Download",
@@ -598,10 +606,14 @@ void fg_fsr_begin() {
     const auto go = [] { fsr_download("RSX_FG", sFgBefore, sFgFsrWatching); };
     if (fsr_receipt()) return go();
     const bool all = !ffx::present();
-    fsr_ask("Download AMD's frame generation file?",
-            std::string("FSR 3.1 frame generation needs ") +
-                (all ? "three files from AMD (" + ffx::megabytes(ffx::total()) + "; the Upscaler's two come with it)."
-                     : "one file from AMD (" + ffx::megabytes(ffx::frame_generation_size()) + ")."),
+#ifdef _WIN32
+    const std::string need = all ? "three files from AMD (" + ffx::megabytes(ffx::total()) + "; the Upscaler's two come with it)."
+                                 : "one file from AMD (" + ffx::megabytes(ffx::frame_generation_size()) + ").";
+#else
+    const std::string need = all ? "two files (" + ffx::megabytes(ffx::total()) + ", with the Upscaler's)."
+                                 : "one file (" + ffx::megabytes(ffx::frame_generation_size()) + ").";
+#endif
+    fsr_ask("Download AMD's frame generation file?", "FSR 3.1 frame generation needs " + need,
             "Frame generation switches on when the download is done.", go, [] { settings::set("RSX_FG", sFgBefore); });
 }
 
@@ -839,8 +851,12 @@ void aa_changed() {
     const auto go = [] { fsr_download("RSX_AA", sAaBefore, sAaWatching); };
     if (fsr_receipt()) return go();
     fsr_ask("Download AMD's FSR files?",
+#ifdef _WIN32
             "FSR 3.1 needs three files from AMD (" + ffx::megabytes(ffx::total()) +
                 ": two for the Upscaler, one for frame generation).",
+#else
+            "FSR 3.1 needs two files (" + ffx::megabytes(ffx::total()) + ": one for the Upscaler, one for frame generation).",
+#endif
             "TAA runs until they are in place.", go, [] { settings::set("RSX_AA", sAaBefore); });
 }
 

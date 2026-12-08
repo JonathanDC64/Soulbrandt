@@ -19,8 +19,8 @@ namespace {
 
 namespace fs = std::filesystem;
 
-// AMD's FidelityFX SDK on GitHub, at the commit these were taken from: its signed binaries for the upscaler and for
-// frame generation (the last file; every download takes it too, so the player downloads once), one set per renderer.
+// AMD's FidelityFX SDK on GitHub, at the commit these were taken from (Windows) or built from (Linux and the Mac). Its
+// licence page lists both the source and the signed binaries.
 constexpr char kCommit[] = "7539ae8b6568ad29ed78a753404351daf3b5cca7";
 constexpr char kRepo[] = "GPUOpen-LibrariesAndSDKs/FidelityFX-SDK";
 struct File {
@@ -28,6 +28,10 @@ struct File {
     unsigned long long size;
     const char* sha256;
 };
+
+#ifdef _WIN32
+// AMD's signed binaries for the upscaler and for frame generation (the last file; every download takes it too, so
+// the player downloads once), one set per renderer.
 constexpr int kSetFiles = 3;
 using Set = File[kSetFiles];
 constexpr Set kD3d12 = {
@@ -52,6 +56,46 @@ const Set& files() {
     return settings::in_use("RSX_BACKEND") == "vulkan" ? kVulkan : kD3d12;
 }
 
+std::string url_of(const File& f) {
+    return std::string("https://raw.githubusercontent.com/") + kRepo + "/" + kCommit + "/Kits/FidelityFX/signedbin/" +
+           f.name;
+}
+#else
+// Linux and the Mac: our builds of that source, the Vulkan renderer's upscaler and frame generation (no loader: the
+// runtime opens them by name, rsxc_ffx.inc), on this project's release kTag. .github/workflows/ffx-archive.yml makes
+// them and the ffx-linux.json / ffx-macos.json the sizes and sums below are copied from.
+constexpr char kTag[] = "ffx-2.4.0-1";
+constexpr char kReleases[] = "https://github.com/JonathanDC64/Soulbrandt/releases/download/";
+constexpr int kSetFiles = 2;
+using Set = File[kSetFiles];
+#ifdef __APPLE__
+constexpr Set kOurs = {
+    {"libamd_fidelityfx_upscaler_vk.dylib", 2446960ull,
+        "7292bfac76d7eb2e533d7c276733255e45febbc7ad8898cbb706252b38a44b96"},
+    {"libamd_fidelityfx_framegeneration_vk.dylib", 559680ull,
+        "24ab52de11c8eae7ec9212f738733186a88fcce52aef3b1f221cb4ed34723ec1"},
+};
+#else
+constexpr Set kOurs = {
+    {"libamd_fidelityfx_upscaler_vk.so", 2373112ull,
+        "5a86bfb885219c55c261d57f68e3d44097dd7762f360283986c385227c3a7e1c"},
+    {"libamd_fidelityfx_framegeneration_vk.so", 528680ull,
+        "d3cc7f2e822cab827f13c9e6d9f7848c32e43c087d78b4c21b8f214a7266f855"},
+};
+#endif
+static_assert(kOurs[0].size != 0 && kOurs[1].size != 0 && kOurs[0].sha256[0] != '\0' && kOurs[1].sha256[0] != '\0',
+              "the FSR files' sizes and SHA-256s, from ffx-<target>.json");
+constexpr int kUpscalerFiles = 1;  // the first: what FSR 3.1 as the Upscaler needs
+
+const Set& files() {
+    return kOurs;
+}
+
+std::string url_of(const File& f) {
+    return std::string(kReleases) + kTag + "/" + f.name;
+}
+#endif
+
 unsigned long long size_of(const fs::path& p) {
     std::error_code ec;
     const auto n = fs::file_size(p, ec);
@@ -68,7 +112,6 @@ public:
     ~Job() { stop(); }
 
     void start() {
-#ifdef _WIN32
         if (mState.load() == State::Running) return;
         join();
         mBytes = 0;
@@ -76,10 +119,6 @@ public:
         set_why({});
         mState = State::Running;
         mThread = std::thread([this, folder = dir(), &set = files()] { run(folder, set); });
-#else
-        set_why("Windows only");
-        mState = State::Failed;
-#endif
     }
 
     void stop() {
@@ -137,8 +176,7 @@ private:
                 }
                 fs::remove(part, ec);
             }
-            const std::string url = std::string("https://raw.githubusercontent.com/") + kRepo + "/" + kCommit +
-                                    "/Kits/FidelityFX/signedbin/" + f.name;
+            const std::string url = url_of(f);
             const setup::HttpDownload::Result got = mHttp.get(
                 url.c_str(), part, [&] { mBytes = done + size_of(part); }, [this] { return mStopping.load(); });
             if (mStopping || got == setup::HttpDownload::Result::Stopped) {
@@ -193,16 +231,11 @@ fs::path dir() {
 }
 
 static bool present_first(int count) {
-#ifdef _WIN32
     const fs::path folder = dir();
     const Set& set = files();
     for (int i = 0; i < count; i++)
         if (size_of(folder / set[i].name) != set[i].size) return false;
     return true;
-#else
-    (void)count;
-    return false;
-#endif
 }
 
 bool present() {

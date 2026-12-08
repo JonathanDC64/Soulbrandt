@@ -37,7 +37,11 @@ Words words_of(Kind kind) {
     case Kind::Fsr:
         return {"FSR 3.1 (AMD)",
                 "Upscaling and frame generation. Runs on any graphics card. About " + ffx::megabytes(ffx::total()) +
+#ifdef _WIN32
                     " from AMD. Ticking it means you agree to the AMD licence below."};
+#else
+                    ", built from AMD's source. Ticking it means you agree to the AMD licence below."};
+#endif
     }
     return {"", ""};
 }

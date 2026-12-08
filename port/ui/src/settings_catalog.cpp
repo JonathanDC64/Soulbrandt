@@ -185,19 +185,19 @@ constexpr const char* kFgHelp =
 constexpr const char* kUpscalerHelp =
     "What smooths the edges and scales the 3D picture up to the window, in place of Anti-aliasing. TAA blends several "
     "frames, so thin railings and branches stop shimmering. FSR 3.1 (AMD) is steadier on fine edges; it downloads its "
-    "files the first time. DLSS needs an NVIDIA graphics card.";
+    "files (3 MB) the first time. DLSS needs an NVIDIA graphics card.";
 constexpr const char* kFgHelp =
     "Makes extra frames between the game's own, so motion looks smoother. It needs TAA or FSR 3.1 as the Upscaler. "
-    "FSR 3.1 (AMD) downloads its files the first time.";
+    "FSR 3.1 (AMD) downloads 1 to 3 MB the first time.";
 #else
 constexpr const char* kUpscalerHelp =
     "What smooths the edges and scales the 3D picture up to the window, in place of Anti-aliasing. TAA blends several "
     "frames, so thin railings and branches stop shimmering. FSR 3.1 (AMD) is steadier on fine edges; it downloads its "
-    "files the first time. DLSS (NVIDIA RTX cards) is the sharpest; it downloads NVIDIA's files (69 MB) the first time "
-    "and builds a small part on this PC.";
+    "files (3 MB) the first time. DLSS (NVIDIA RTX cards) is the sharpest; it downloads NVIDIA's files (69 MB) the first "
+    "time and builds a small part on this PC.";
 constexpr const char* kFgHelp =
     "Makes extra frames between the game's own, so motion looks smoother. FSR 3.1 needs TAA, FSR 3.1 or DLSS as the "
-    "Upscaler; DLSS needs FSR 3.1 or DLSS. FSR 3.1 (AMD) runs on any graphics card; it downloads its files the first "
+    "Upscaler; DLSS needs FSR 3.1 or DLSS. FSR 3.1 (AMD) runs on any graphics card; it downloads 1 to 3 MB the first "
     "time. DLSS (NVIDIA RTX 40 series and newer) downloads NVIDIA's files (69 MB, DLSS's) the first time and builds a "
     "small part on this PC. Works with HDR.";
 #endif
@@ -446,11 +446,17 @@ constexpr Credit kCredits[] = {
     {"SMAA", "The SMAA anti-aliasing setting. By Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro "
              "and Diego Gutierrez.",
      "MIT", "https://www.iryoku.com/smaa/"},
+#ifdef _WIN32
     {"AMD FidelityFX SDK (FSR 3.1)",
-     "The FSR 3.1 upscaler choice. Copyright (C) Advanced Micro Devices, Inc. The API headers are MIT. The DLLs "
-     "are not shipped: they are downloaded from AMD on request and are under AMD's licence, which permits no reverse "
-     "engineering, decompilation or disassembly; provided as is, without warranty.",
-     "MIT (headers), AMD's licence (DLLs)", "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK"},
+     "The FSR 3.1 upscaler and frame generation choices. Copyright (C) Advanced Micro Devices, Inc. The DLLs are "
+     "not shipped: they are downloaded from AMD's GitHub on request.",
+     "MIT", "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK"},
+#else
+    {"AMD FidelityFX SDK (FSR 3.1)",
+     "The FSR 3.1 upscaler and frame generation choices. Copyright (C) Advanced Micro Devices, Inc. The libraries are "
+     "not shipped: this project builds them from AMD's source, and they are downloaded from its releases on request.",
+     "MIT", "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK"},
+#endif
     {"NVIDIA Streamline",
      "The DLSS frame generation choice. Copyright (C) NVIDIA Corporation. Streamline is MIT; the files are not shipped: "
      "they are downloaded from NVIDIA on request, after you accept NVIDIA's licences (DLSS, Reflex and Streamline), and "
