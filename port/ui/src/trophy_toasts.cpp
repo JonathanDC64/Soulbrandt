@@ -9,6 +9,7 @@
 #include "settings.hpp"
 #include "sound.hpp"
 #include "text_fonts.hpp"
+#include "trophy_set.hpp"
 #include "ui.hpp"
 #include "version.hpp"
 
@@ -22,6 +23,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -162,8 +164,29 @@ bool pending() {
     return sPending.load(std::memory_order_acquire);
 }
 
+// The trophy list for RecompLauncher, read from the player's own disc (the same set the Trophies window shows), so no
+// trophy text is kept in this repository. Sent once, as soon as the launcher is connected and the set can be read.
+// The platinum is left out (Mastered covers it). The launcher converts the "gamerscore" to its 5/10/25/50 points:
+// 10 gives 5 (bronze), 30 gives 10 (silver), 75 gives 25 (gold).
+void send_list_to_launcher() {
+    static bool sSent = false;
+    if (sSent || !rl_ach_connected()) return;
+    auto snap = std::make_unique<sceNpTrophySnapshot>();  // (148 KB: not the stack)
+    if (!trophy_set::read(*snap)) return;                // no set yet: try again next frame
+    for (unsigned i = 0; i < snap->count && i < 128; i++) {
+        const sceNpTrophySnapshotEntry& t = snap->trophies[i];
+        if (t.grade == 1 || t.trophyId <= 0) continue;
+        const std::string name = trophy_set::text_of(t.name, sizeof t.name);
+        const std::string detail = trophy_set::text_of(t.detail, sizeof t.detail);
+        const unsigned score = t.grade == 2 ? 75u : t.grade == 3 ? 30u : 10u;
+        rl_ach_native_define(static_cast<uint32_t>(t.trophyId), name.c_str(), detail.c_str(), score);
+    }
+    sSent = true;
+}
+
 void drain() {
     rl_ach_frame();  // the launcher link, once per UI frame (it reads the launcher's messages and sends the queued ones)
+    send_list_to_launcher();
     if (!pending()) return;
     std::deque<Unlock> items;
     {
