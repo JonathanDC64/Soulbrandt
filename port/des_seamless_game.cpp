@@ -2666,6 +2666,43 @@ void repair_tale(ppu_context* ctx)
     }
 }
 
+// The worlds' clears, which the Nexus counts before it opens the way down: each world's last boss's kill (its flag)
+// and the clear its script sets with it. In the original game a world whose last boss is dead has its clear. Until the
+// 12-08 fix (des_seamless_scripts.cpp's edit_area) a session could kill the Dragon God (2-3) or Maiden Astraea (5-3)
+// with nobody's game setting the clear: the host dead at the kill, its friend a phantom. The boss stays dead, so the
+// way down never opened (a report, 12-08). Such a world is put right on each first frame in the world after a load
+// (the kill's own steps, a second after it, are done by then or went with the area): in play, through the game's own
+// setter (alone, or the host); in a guest's own world, kept apart while it plays in the host's.
+constexpr uint32_t kWorldClears[][2] = {{4480, 8010}, {4992, 8011}, {5380, 8012}, {5889, 8013}, {6400, 8014}};
+
+void repair_clears(ppu_context* ctx, co::Mode m, uint32_t st, bool world)
+{
+    static bool was_world = false;
+    const bool arrived = world && !was_world;
+    was_world = world;
+    if (!arrived) return;
+    const uint32_t fb = flag_base();
+    if (!guest_ok(fb)) return;
+    if (m == co::Mode::Join && st == kStateClient) {   // the host's flags in play: this player's own world
+        if (!own_kept()) return;
+        const uint32_t here = world_of(vm_read32(fb + kFlagsArea));
+        for (const auto& c : kWorldClears) {
+            if (own_flag(here, c[0]) != 1 || own_flag(here, c[1]) != 0 || !keep_flag(fb, here, c[1])) continue;
+            std::fprintf(stderr, "[coop] progress: flag %u (a world's clear) was missing with its last boss dead (%u); "
+                         "kept for this player's world\n", c[1], c[0]);
+        }
+        return;
+    }
+    if (st != 0 && st != kStateHost) return;   // joining or leaving: whose flags are in play may change
+    auto in_play = [&](uint32_t flag) { return ((vm_read8(fb + (flag >> 3)) >> (flag & 7)) & 1) != 0; };
+    for (const auto& c : kWorldClears) {
+        if (!in_play(c[0]) || in_play(c[1])) continue;
+        call_addr(ctx, DES_AT(0x005086F8u), {fb, c[1], 1});
+        std::fprintf(stderr, "[coop] progress: flag %u (a world's clear) was missing with its last boss dead (%u); "
+                     "set\n", c[1], c[0]);
+    }
+}
+
 // The host's death in a session. By default, while a friend stands, the host respawns alone at the area's start as a
 // friend does, its friends play on, and the enemies that are dead stay dead; in a boss fight it first waits until the
 // boss is dead, then comes back at its own bloodstain (host_to_stain). Only when no friend stands (a wipe) does
@@ -3758,6 +3795,7 @@ extern "C" void des_seamless_tick(ppu_context* ctx)
         if (!session) own_qwc_back();
         else if (world && !sGame.in_load) take_host_qwc("the host's changed");
     }
+    repair_clears(ctx, m, st, world);
     if (m == co::Mode::Host) host_tick(ctx, sm, gm, st, world);
     else guest_tick(ctx, sm, st, world);
     sync_hold_tick(ctx, sm, session);

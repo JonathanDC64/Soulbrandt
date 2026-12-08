@@ -266,6 +266,12 @@ set).
   and the others were taken along without it.
 - **Boletaria's clear counts in a friend's own world too** (1-4's flag 8010), so its own Nexus can open the way down
   once all five worlds are cleared there.
+- **Stonefang's and the Valley's clears count when the host died in the fight** (2-3's flag 8014, 5-3's 8013). Their
+  scripts set the clear only for a player alive or in soul form. A host dead at the Dragon God's or Maiden Astraea's
+  kill (it waits for the kill before it respawns) and its friend (a phantom) both failed that, so no world got the
+  clear, and the Nexus never opened the way down. The host's game now sets it whatever its state, and a friend's game
+  too, for its own world. A world whose last boss is dead without its clear (a save from before) gets the clear at the
+  next load.
 - **So are keys and the items only the host could take:** 3-1's prison keys, the items pulled from the ground or a
   corpse at a prompt (1-1's sword, the glowing corpse in 2-2, the sword after the final boss and the others like
   them), and the items the host's game alone made takeable in the moment (1-1's hanging corpse, 3-1's iron
