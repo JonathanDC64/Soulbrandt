@@ -221,6 +221,8 @@ jobs:
             -DDES_SPLIT=ON -DDES_SPLIT_FREESTANDING=ON -DDES_HOST_ONLY=ON -DDES_VKD3D=OFF -DDES_UI=ON \
             -DDES_REQUIRE_PIN=ON -DDES_DEV=OFF | tee host_cfg.log
           grep -q "renderer calls through the route switch (DES_RSX_HAL=AUTO): ON" host_cfg.log
+          # (and Settings > Picture has the Vulkan renderer's Upscaler and Frame generation rows)
+          grep -q "Upscaler and Frame generation (the runtime's Vulkan renderer): ON" host_cfg.log
 
       - name: Build des_host
         run: cmake --build build/host --target des_host -- -k 0
