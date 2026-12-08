@@ -2,6 +2,7 @@
 #include "ffx_files.hpp"
 
 #include "report.hpp"
+#include "settings_values.hpp"
 #include "setup_http.hpp"
 #include "sha256.hpp"
 
@@ -9,6 +10,7 @@
 #include <cstdlib>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 
@@ -17,8 +19,8 @@ namespace {
 
 namespace fs = std::filesystem;
 
-// AMD's FidelityFX SDK on GitHub, at the commit these were taken from: its signed binaries for the D3D12 upscaler and for
-// frame generation (the last file; every download takes it too, so the player downloads once).
+// AMD's FidelityFX SDK on GitHub, at the commit these were taken from: its signed binaries for the upscaler and for
+// frame generation (the last file; every download takes it too, so the player downloads once), one set per renderer.
 constexpr char kCommit[] = "7539ae8b6568ad29ed78a753404351daf3b5cca7";
 constexpr char kRepo[] = "GPUOpen-LibrariesAndSDKs/FidelityFX-SDK";
 struct File {
@@ -26,14 +28,29 @@ struct File {
     unsigned long long size;
     const char* sha256;
 };
-constexpr File kFiles[] = {
+constexpr int kSetFiles = 3;
+using Set = File[kSetFiles];
+constexpr Set kD3d12 = {
     {"amd_fidelityfx_loader_dx12.dll", 39184ull, "e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb"},
     {"amd_fidelityfx_upscaler_dx12.dll", 57664272ull,
         "aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace"},
     {"amd_fidelityfx_framegeneration_dx12.dll", 29679376ull,
         "e6843252f58b0341a0d80f6a20bc0d840643ee95bc48c22cac08745344577bb6"},
 };
+constexpr Set kVulkan = {
+    {"amd_fidelityfx_loader_vk.dll", 39184ull, "38a56a01fb3565c0757d9f5c1e4e69de4b65e5f2e5769b323b200dc1f142bab9"},
+    {"amd_fidelityfx_upscaler_vk.dll", 36135696ull,
+        "4a7e895af6e0b615d40a84d59eb8c2b1054ad91cdd0c739567940270d51bdab7"},
+    {"amd_fidelityfx_framegeneration_vk.dll", 36806928ull,
+        "d002dabff8c5e71eaa715fc99438cd4dc81230262a7897b16bc402efec3498b4"},
+};
 constexpr int kUpscalerFiles = 2;  // the first two: what FSR 3.1 as the Upscaler needs
+
+// The renderer's set: the one this process runs, else (before the window) the one the Renderer row has.
+const Set& files() {
+    if (const char* r = report::renderer_name(nullptr)) return std::string_view(r) == "vulkan" ? kVulkan : kD3d12;
+    return settings::in_use("RSX_BACKEND") == "vulkan" ? kVulkan : kD3d12;
+}
 
 unsigned long long size_of(const fs::path& p) {
     std::error_code ec;
@@ -58,7 +75,7 @@ public:
         mStopping = false;
         set_why({});
         mState = State::Running;
-        mThread = std::thread([this, folder = dir()] { run(folder); });
+        mThread = std::thread([this, folder = dir(), &set = files()] { run(folder, set); });
 #else
         set_why("Windows only");
         mState = State::Failed;
@@ -96,12 +113,12 @@ private:
 
     // Each file in turn: skipped when it is in place and right, else downloaded to <name>.part, checked against its
     // pin and renamed into place. A wrong .part is deleted, nothing else is.
-    void run(const fs::path& folder) {
+    void run(const fs::path& folder, const Set& set) {
         std::error_code ec;
         fs::create_directories(folder, ec);
         if (ec) return fail("the folder could not be made");
         unsigned long long done = 0;  // the files finished, in bytes
-        for (const File& f : kFiles) {
+        for (const File& f : set) {
             const fs::path file = folder / f.name;
             if (size_of(file) == f.size && sha256_file(file) == f.sha256) {
                 done += f.size;
@@ -178,8 +195,9 @@ fs::path dir() {
 static bool present_first(int count) {
 #ifdef _WIN32
     const fs::path folder = dir();
+    const Set& set = files();
     for (int i = 0; i < count; i++)
-        if (size_of(folder / kFiles[i].name) != kFiles[i].size) return false;
+        if (size_of(folder / set[i].name) != set[i].size) return false;
     return true;
 #else
     (void)count;
@@ -192,7 +210,7 @@ bool present() {
 }
 
 bool frame_generation_present() {
-    return present_first(static_cast<int>(sizeof kFiles / sizeof kFiles[0]));
+    return present_first(kSetFiles);
 }
 
 void start() {
@@ -209,8 +227,16 @@ unsigned long long progress() {
 
 unsigned long long total() {
     unsigned long long sum = 0;
-    for (const File& f : kFiles) sum += f.size;
+    for (const File& f : files()) sum += f.size;
     return sum;
+}
+
+unsigned long long frame_generation_size() {
+    return files()[kSetFiles - 1].size;
+}
+
+std::string megabytes(unsigned long long bytes) {
+    return std::to_string((bytes + 500000) / 1000000) + " MB";
 }
 
 std::string why() {

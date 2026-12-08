@@ -6,17 +6,23 @@
 //   python3 resume  the same with python3
 //   old wget        a wget that refuses its options (a script that exits 2) and python3: python3 takes over
 //   none            tar and gzip alone: the try ends at once, with the sentence that says what to install
+//   http curl, http wget, http python3
+//                   the host's own download (setup_http.hpp, the menu's pinned files) with only that tool: the
+//                   archive whole, then stopped at 2 MB from another thread and carried on
+//   http none       no downloader: a failure at once that says what to install
 //
 //   setup_fetch_linux_check <a new folder>
 //
 // Each case has its own data folder under it. Prints one line a case and "setup_fetch_linux_check: N passed, M
-// failed"; exit 1 on a failure. Needs tar, gzip, wget and python3 on the PC, and the network: it downloads the
-// pinned python-build-standalone archive (35 MB) five times. Built on demand: cmake --build <build> --target
+// failed"; exit 1 on a failure. Needs tar, gzip, curl, wget and python3 on the PC, and the network: it downloads the
+// pinned python-build-standalone archive (35 MB) eleven times. Built on demand: cmake --build <build> --target
 // setup_fetch_linux_check.
 #include "setup_engine.hpp"
 #include "setup_pc.hpp"
 #include "setup_python.hpp"
+#include "sha256.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -27,6 +33,7 @@
 #include <mutex>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -164,6 +171,50 @@ void cases(const fs::path& root, const char* downloader) {
     }
 }
 
+// The host's own download (setup_http.hpp HttpDownload, the menu's pinned files) with only `downloader` on PATH: the
+// pinned archive whole, then one stopped at 2 MB and carried on. Checked by its size and SHA-256.
+void http_cases(const fs::path& root, const char* downloader) {
+    const std::string name = std::string("http ") + downloader;
+    if (!only(root / ("bin-http-" + std::string(downloader)), {downloader})) {
+        result(name, false, "no folder of tools");
+        return;
+    }
+    const fs::path dir = root / ("http-" + std::string(downloader));
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    const fs::path part = dir / "file.part";
+    const auto whole = [&] {
+        return fs::file_size(part, ec) == ui::setup::kPythonSize && !ec &&
+               ui::sha256_file(part) == ui::setup::kPythonSha256;
+    };
+    ui::setup::HttpDownload http;
+    auto got = http.get(ui::setup::kPythonUrl, part, {}, [] { return false; });
+    const bool ok = got == ui::setup::HttpDownload::Result::Ok && whole();
+    result(name, ok, ok ? "" : http.why());
+
+    fs::remove(part, ec);
+    std::atomic<bool> stop{false};
+    std::thread watcher([&] {  // (stop() from another thread, as the menu's Cancel does)
+        while (!stop) {
+            std::error_code e;
+            if (fs::file_size(part, e) >= (2u << 20) && !e) {
+                stop = true;
+                http.stop();
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+    });
+    got = http.get(ui::setup::kPythonUrl, part, {}, [&] { return stop.load(); });
+    stop = true;
+    watcher.join();
+    const auto left = fs::file_size(part, ec);
+    const bool stopped = got == ui::setup::HttpDownload::Result::Stopped && !ec && left < ui::setup::kPythonSize;
+    got = http.get(ui::setup::kPythonUrl, part, {}, [] { return false; });
+    const bool resumed = stopped && got == ui::setup::HttpDownload::Result::Ok && whole() && http.resumed();
+    result(name + " resume", resumed, "stopped at " + std::to_string(ec ? 0 : left) + " bytes" +
+                                          (resumed ? "" : "; " + http.why()));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -209,6 +260,20 @@ int main(int argc, char** argv) {
         if (!ok) show(t);
     } else {
         result("none", false, "no folder of tools");
+    }
+
+    http_cases(root, "curl");
+    http_cases(root, "wget");
+    http_cases(root, "python3");
+    // http none: no downloader at all: a failure at once that says what to install
+    if (only(root / "bin-http-none", {"tar"})) {
+        ui::setup::HttpDownload http;
+        const auto got = http.get(ui::setup::kPythonUrl, root / "http-none.part", {}, [] { return false; });
+        const bool ok = got == ui::setup::HttpDownload::Result::Failed &&
+                        http.why().find("it needs curl, wget or python3") != std::string::npos;
+        result("http none", ok, http.why());
+    } else {
+        result("http none", false, "no folder of tools");
     }
 
     std::printf("setup_fetch_linux_check: %d passed, %d failed\n", g_passed, g_failed);

@@ -68,57 +68,12 @@ constexpr const char* kToolFrom = "in the System folder";
 #else
 
 // The system's curl and tar, the first on PATH: its absolute folders only (an empty or relative entry means the
-// working folder, which is the data folder here). Without PATH, /usr/bin and /bin.
+// working folder, which is the data folder here); setup_http.hpp's path_tool. The python3 download, kPythonGet, is
+// there too: the host's own downloads off Windows use both.
 std::filesystem::path system_tool(const char* name) {
-    const char* path = std::getenv("PATH");
-    std::string_view rest = path ? path : "/usr/bin:/bin";
-    while (!rest.empty()) {
-        const size_t colon = std::min(rest.find(':'), rest.size());
-        const std::string_view dir = rest.substr(0, colon);
-        rest.remove_prefix(std::min(colon + 1, rest.size()));
-        if (dir.empty() || dir[0] != '/') continue;
-        const std::filesystem::path p = std::filesystem::path(std::string(dir)) / name;
-        std::error_code ec;
-        if (std::filesystem::is_regular_file(p, ec) && access(p.c_str(), X_OK) == 0) return p;
-    }
-    return {};
+    return path_tool(name);
 }
 constexpr const char* kToolFrom = "on PATH";
-
-// The download as the system's own python3 (3.7 or later) does it, for a Linux with no curl or wget:
-// python3 -I -c <this> <url> <file>. What the curl line does: https only (a redirect elsewhere is refused), TLS 1.2 or
-// later, a minute with no data ends the try, and the file carried on from its size with a Range request (a server that
-// sends the whole file instead starts the file over). Each piece is flushed, so the bar follows the file's size. Exit 0
-// done, 3 the file could not be written, 1 anything else, with one line on stderr saying what.
-constexpr const char* kPythonGet = R"PY(
-import os, ssl, sys, urllib.error, urllib.request as rq
-url, out = sys.argv[1], sys.argv[2]
-class HttpsOnly(rq.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not newurl.lower().startswith("https://"):
-            raise urllib.error.URLError("a redirect away from https: " + newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-ctx = ssl.create_default_context()
-ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-have = os.path.getsize(out) if os.path.isfile(out) else 0
-req = rq.Request(url, headers={"Range": "bytes=%d-" % have} if have else {})
-try:
-    with rq.build_opener(HttpsOnly(), rq.HTTPSHandler(context=ctx)).open(req, timeout=60) as r:
-        with open(out, "ab" if have and r.status == 206 else "wb") as f:
-            while True:
-                piece = r.read(1 << 16)
-                if not piece:
-                    break
-                try:
-                    f.write(piece)
-                    f.flush()
-                except OSError as e:
-                    print("could not write the file: %s" % e, file=sys.stderr)
-                    sys.exit(3)
-except Exception as e:
-    print("%s: %s" % (type(e).__name__, e), file=sys.stderr)
-    sys.exit(1)
-)PY";
 
 #endif
 
