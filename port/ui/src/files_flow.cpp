@@ -14,7 +14,7 @@
 namespace ui::files {
 namespace {
 
-constexpr int kDlssMb = 63;       // NVIDIA's files, as the Upscaler row's help says (dlss.json's sizes)
+constexpr int kDlssMb = 72;       // NVIDIA's files, as the Upscaler row's help says (dlss.json's Windows sizes)
 constexpr int kDlssFgMb = 9;      // (dlssg.json's)
 constexpr int kFetched = 900;     // of the job's 1000: the downloads (dlss.py and dlssg.py SDK_PART); the build is the rest
 
@@ -39,13 +39,13 @@ bool has(const std::string& lower, const char* word) {
 }  // namespace
 
 const char* engine_name(Kind kind) {
-    return kind == Kind::Dlss ? "DLSS" : kind == Kind::DlssFg ? "DLSS Frame Generation" : "FSR 3.1";
+    return kind == Kind::Dlss ? "DLSS" : kind == Kind::Fsr ? "FSR 3.1" : "DLSS Frame Generation";
 }
 
 const char* window_title(Kind kind) {
-    return kind == Kind::Dlss     ? "Getting DLSS ready"
-           : kind == Kind::DlssFg ? "Getting DLSS Frame Generation ready"
-                                  : "Getting FSR ready";
+    return kind == Kind::Dlss  ? "Getting DLSS ready"
+           : kind == Kind::Fsr ? "Getting FSR ready"
+                               : "Getting DLSS Frame Generation ready";
 }
 
 const char* window_body(Kind kind) {
@@ -59,11 +59,23 @@ bool nvidia(Kind kind) {
 }
 
 bool present(Kind kind) {
-    return kind == Kind::Dlss ? dlss::present() : kind == Kind::DlssFg ? dlssg::present() : ffx::frame_generation_present();
+    switch (kind) {
+    case Kind::Dlss: return dlss::present();
+    case Kind::DlssFg: return dlssg::present();
+    case Kind::DlssFgVk: return dlss::fg_present();
+    case Kind::Fsr: break;
+    }
+    return ffx::frame_generation_present();
 }
 
 bool busy(Kind kind) {
-    return kind == Kind::Dlss ? dlss::busy() : kind == Kind::DlssFg ? dlssg::busy() : ffx::state() == ffx::State::Running;
+    switch (kind) {
+    case Kind::Dlss:
+    case Kind::DlssFgVk: return dlss::busy();
+    case Kind::DlssFg: return dlssg::busy();
+    case Kind::Fsr: break;
+    }
+    return ffx::state() == ffx::State::Running;
 }
 
 bool start(Kind kind, std::string& why) {
@@ -82,19 +94,20 @@ bool start(Kind kind, std::string& why) {
         why = problem;
         return false;
     }
-    const bool ok = kind == Kind::Dlss ? dlss::build(pins->dlssSum) : dlssg::build(pins->dlssgSum);
-    if (!ok) why = kind == Kind::Dlss ? dlss::why() : dlssg::why();
+    const bool own = kind != Kind::DlssFg;   // (DLSS's job: the Upscaler's, and the Vulkan renderer's frame generation)
+    const bool ok = own ? dlss::build(pins->dlssSum) : dlssg::build(pins->dlssgSum);
+    if (!ok) why = own ? dlss::why() : dlssg::why();
     return ok;
 }
 
 void stop(Kind kind) {
-    if (kind == Kind::Dlss) dlss::stop();
+    if (kind == Kind::Dlss || kind == Kind::DlssFgVk) dlss::stop();
     else if (kind == Kind::DlssFg) dlssg::stop();
     else ffx::stop();
 }
 
 Progress progress(Kind kind) {
-    if (kind == Kind::Dlss) return nvidia_progress(dlss::permille(), kDlssMb);
+    if (kind == Kind::Dlss || kind == Kind::DlssFgVk) return nvidia_progress(dlss::permille(), kDlssMb);
     if (kind == Kind::DlssFg) return nvidia_progress(dlssg::permille(), kDlssFgMb);
     Progress p;
     const unsigned long long total = ffx::total(), done = ffx::progress();
@@ -192,8 +205,8 @@ bool Pick::cancel() {
 }
 
 Pick& pick(Kind kind) {
-    static Pick sDlss(Kind::Dlss), sDlssFg(Kind::DlssFg), sFsr(Kind::Fsr);
-    return kind == Kind::Dlss ? sDlss : kind == Kind::DlssFg ? sDlssFg : sFsr;
+    static Pick sDlss(Kind::Dlss), sDlssFg(Kind::DlssFg), sFsr(Kind::Fsr), sDlssFgVk(Kind::DlssFgVk);
+    return kind == Kind::Dlss ? sDlss : kind == Kind::DlssFg ? sDlssFg : kind == Kind::DlssFgVk ? sDlssFgVk : sFsr;
 }
 
 bool& setup_page_up() {
@@ -216,7 +229,7 @@ End poll_end(Kind kind, std::string& failure) {
         std::fprintf(stderr, "[ui] FSR 3.1: AMD's files could not be downloaded (%s)\n", ffx::why().c_str());
         return End::Failed;
     }
-    if (kind == Kind::Dlss) {
+    if (kind == Kind::Dlss || kind == Kind::DlssFgVk) {   // (one job: setup's page lists only Dlss for it)
         const dlss::Result r = dlss::poll();
         if (r == dlss::Result::Built) return End::Done;
         if (r != dlss::Result::Failed) return End::None;
