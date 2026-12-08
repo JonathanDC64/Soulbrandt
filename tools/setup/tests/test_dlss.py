@@ -1,5 +1,5 @@
-"""Tests for the DLAA job (des_setup/dlss.py): the pin table, the licence gate, skipping when built, and the build's
-commands. No network and no compiler: the download is a stand-in.
+"""Tests for the DLSS job (des_setup/dlss.py): the pin table, the licence gate, skipping when built, and the build's
+commands on Windows and on Linux. No network and no compiler: the download is a stand-in.
 
   cd tools/setup && python -m unittest tests.test_dlss
 """
@@ -18,6 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from des_setup import dlss, journal  # noqa: E402
 
 PINS = dlss.load_pins()
+SYS = dlss.this_system() or "windows"       # (the job's own system; the commands are checked for both anyway)
+RUNS_HERE = dlss.this_system() is not None
 
 
 class Fetched:
@@ -41,8 +43,40 @@ class PinTable(unittest.TestCase):
             self.assertRegex(f["sha256"], r"\A[0-9a-f]{64}\Z", f["path"])
             self.assertGreater(f["size"], 0, f["path"])
         self.assertIn(PINS["licence"], paths)
-        self.assertIn(PINS["model"], paths)
-        self.assertIn(dlss.NGX_LIB, paths)
+        for p in (PINS["model"], PINS["model_linux"], dlss.NGX_LIB, dlss.NGX_LIB_LINUX):
+            self.assertIn(p, paths)
+        self.assertEqual({f.get("system") for f in PINS["files"]}, {None, "windows", "linux"})
+
+    def test_each_system_gets_its_own_library_and_model_and_the_shared_rest(self):
+        win = {f["path"] for f in dlss.files_for(PINS, "windows")}
+        lin = {f["path"] for f in dlss.files_for(PINS, "linux")}
+        self.assertEqual(win & {dlss.NGX_LIB, dlss.NGX_LIB_LINUX, PINS["model"], PINS["model_linux"]},
+                         {dlss.NGX_LIB, PINS["model"]})
+        self.assertEqual(lin & {dlss.NGX_LIB, dlss.NGX_LIB_LINUX, PINS["model"], PINS["model_linux"]},
+                         {dlss.NGX_LIB_LINUX, PINS["model_linux"]})
+        for p in ("include/nvsdk_ngx_vk.h", "include/nvsdk_ngx_helpers_vk.h", "include/nvsdk_ngx_defs_dlssg.h",
+                  PINS["licence"]):
+            self.assertIn(p, win & lin)
+        self.assertEqual((dlss.bridge_name("windows"), dlss.model_name(PINS, "windows")),
+                         ("des_dlss_bridge.dll", "nvngx_dlss.dll"))
+        self.assertEqual((dlss.bridge_name("linux"), dlss.model_name(PINS, "linux")),
+                         ("des_dlss_bridge.so", "libnvidia-ngx-dlss.so." + PINS["version"]))
+
+    def test_the_vulkan_headers_are_pinned_at_one_khronos_commit(self):
+        v = PINS["vulkan"]
+        self.assertRegex(v["commit"], r"\A[0-9a-f]{40}\Z")
+        self.assertEqual(v["base"], f"https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/{v['commit']}/include/")
+        paths = [f["path"] for f in v["files"]]
+        self.assertEqual(len(paths), len(set(paths)))
+        for p in ("vulkan/vulkan.h", "vulkan/vk_platform.h", "vulkan/vulkan_core.h",
+                  "vk_video/vulkan_video_codecs_common.h"):
+            self.assertIn(p, paths)
+        for f in v["files"]:
+            self.assertRegex(f["sha256"], r"\A[0-9a-f]{64}\Z", f["path"])
+            self.assertGreater(f["size"], 0, f["path"])
+        e = dlss._vulkan_entry(PINS, v["files"][0])
+        self.assertEqual(e["url"], v["base"] + v["files"][0]["path"])
+        self.assertEqual(dlss.vulkan_dir("D", PINS), Path("D") / "downloads" / f"vulkan-headers-{v['commit'][:12]}")
 
     def test_one_commit_on_https(self):
         self.assertRegex(PINS["commit"], r"\A[0-9a-f]{40}\Z")
@@ -58,12 +92,16 @@ class PinTable(unittest.TestCase):
     def test_nothing_of_nvidias_is_in_the_tree(self):
         here = Path(dlss.__file__).parent
         names = {p.name.lower() for p in here.iterdir()}
-        self.assertFalse(names & {"nvngx_dlss.dll", "nvsdk_ngx_d.lib", "nvsdk_ngx.h", "license.txt"})
+        self.assertFalse(names & {"nvngx_dlss.dll", "nvsdk_ngx_d.lib", "libnvsdk_ngx.a", "nvsdk_ngx.h", "license.txt"})
 
     def test_an_unsafe_path_is_refused(self):
         with tempfile.TemporaryDirectory() as t:
             p = Path(t) / "dlss.json"
             p.write_text(json.dumps({"files": [{"path": "../x", "size": 1, "sha256": "0" * 64}]}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                dlss.load_pins(p)
+            p.write_text(json.dumps({"files": [], "vulkan": {"files": [{"path": "/etc/x", "size": 1, "sha256": "0" * 64}]}}),
+                         encoding="utf-8")
             with self.assertRaises(ValueError):
                 dlss.load_pins(p)
 
@@ -96,11 +134,20 @@ class Gate(unittest.TestCase):
             self.assertEqual(r.path, dlss.cache_dir(t, PINS) / "LICENSE.txt")
             self.assertTrue(r.path.is_file())
 
+    def test_a_system_without_dlss_says_so_after_the_gate_and_fetches_nothing(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(dlss, "this_system", lambda: None):
+            got = Fetched()
+            with self.assertRaises(journal.StepFailed) as ctx:
+                dlss.run(t, dlss.licence_sha(PINS), fetch_fn=got)
+            self.assertIn("NVIDIA graphics card", ctx.exception.message)
+            self.assertEqual(got.asked, [])
+
 
 def bridge_folder(root, text="int a;\n"):
     b = Path(root) / "bridge"
     (b / "defs").mkdir(parents=True, exist_ok=True)
     (b / "bridge.c").write_bytes(text.encode())
+    (b / "bridge_vk.c").write_bytes(b"int v;\n")
     (b / "defs" / "kernel32.def").write_bytes(b"LIBRARY kernel32\n")
     return b
 
@@ -121,8 +168,8 @@ class Skip(unittest.TestCase):
     def built(self):
         out = dlss.out_dir(self.data)
         out.mkdir(parents=True)
-        (out / dlss.BRIDGE_DLL).write_bytes(b"b")
-        (out / dlss.MODEL_DLL).write_bytes(b"m" * dlss.pin(PINS, PINS["model"])["size"])
+        (out / dlss.bridge_name(SYS)).write_bytes(b"b")
+        (out / dlss.model_name(PINS, SYS)).write_bytes(b"m" * dlss.pin(PINS, dlss.model_path(PINS, SYS))["size"])
         want = dlss.wanted(PINS, self.bridge, self.cc, self.ld)
         (out / dlss.STAMP).write_text(json.dumps(want), encoding="utf-8")
         return out
@@ -132,7 +179,7 @@ class Skip(unittest.TestCase):
         r = dlss.run(self.data, dlss.licence_sha(PINS), bridge=self.bridge, cc=self.cc, ld=self.ld, fetch_fn=got)
         return r, got
 
-    @unittest.skipUnless(os.name == "nt", "the job is Windows-only")
+    @unittest.skipUnless(RUNS_HERE, "no DLSS on this system")
     def test_built_from_the_same_things_does_nothing(self):
         out = self.built()
         r, got = self.run_job()
@@ -141,24 +188,33 @@ class Skip(unittest.TestCase):
 
     def test_what_changes_the_stamp(self):
         self.built()
-        want = dlss.wanted(PINS, self.bridge, self.cc, self.ld)
-        self.assertTrue(dlss.current(self.data, PINS, want))
+        def now():
+            return dlss.current(self.data, PINS, dlss.wanted(PINS, self.bridge, self.cc, self.ld), SYS)
+        self.assertTrue(now())
         (self.bridge / "bridge.c").write_bytes(b"int b;\n")
-        self.assertFalse(dlss.current(self.data, PINS, dlss.wanted(PINS, self.bridge, self.cc, self.ld)))
+        self.assertFalse(now())
         (self.bridge / "bridge.c").write_bytes(b"int a;\n")
-        self.assertTrue(dlss.current(self.data, PINS, dlss.wanted(PINS, self.bridge, self.cc, self.ld)))
+        self.assertTrue(now())
+        (self.bridge / "bridge_vk.c").write_bytes(b"int w;\n")
+        self.assertFalse(now())
+        (self.bridge / "bridge_vk.c").write_bytes(b"int v;\n")
+        self.assertTrue(now())
         (self.root / "cc.exe").write_bytes(b"another compiler")
-        self.assertFalse(dlss.current(self.data, PINS, dlss.wanted(PINS, self.bridge, self.cc, self.ld)))
+        self.assertFalse(now())
         self.assertNotEqual(dlss.wanted(PINS, self.bridge)["nvidia"], "")
+        self.assertEqual(dlss.wanted(PINS, self.bridge)["vulkan"], PINS["vulkan"]["commit"])
+        self.assertEqual(dlss.wanted(PINS, self.bridge)["recipe"], 2)
 
     def test_a_missing_or_short_file_is_not_current(self):
         out = self.built()
         want = dlss.wanted(PINS, self.bridge, self.cc, self.ld)
-        (out / dlss.MODEL_DLL).write_bytes(b"short")
-        self.assertFalse(dlss.current(self.data, PINS, want))
-        (out / dlss.MODEL_DLL).write_bytes(b"m" * dlss.pin(PINS, PINS["model"])["size"])
-        (out / dlss.BRIDGE_DLL).unlink()
-        self.assertFalse(dlss.current(self.data, PINS, want))
+        model = out / dlss.model_name(PINS, SYS)
+        model.write_bytes(b"short")
+        self.assertFalse(dlss.current(self.data, PINS, want, SYS))
+        model.write_bytes(b"m" * dlss.pin(PINS, dlss.model_path(PINS, SYS))["size"])
+        self.assertTrue(dlss.current(self.data, PINS, want, SYS))
+        (out / dlss.bridge_name(SYS)).unlink()
+        self.assertFalse(dlss.current(self.data, PINS, want, SYS))
 
     def test_line_ends_do_not_change_the_source_sum(self):
         a = dlss.source_hash(self.bridge)
@@ -169,29 +225,37 @@ class Skip(unittest.TestCase):
         self.assertRegex(dlss.compiler_id(), r"\Apinned:[0-9a-f]{64}\Z")
         self.assertTrue(dlss.compiler_id(self.cc, self.ld).startswith("local:"))
 
-    @unittest.skipUnless(os.name == "nt", "the job is Windows-only")
+    @unittest.skipUnless(RUNS_HERE, "no DLSS on this system")
     def test_a_missing_source_stops_it(self):
         with self.assertRaises(journal.StepFailed):
             dlss.run(self.data, dlss.licence_sha(PINS), bridge=self.root / "nowhere", fetch_fn=Fetched())
+        (self.bridge / "bridge_vk.c").unlink()                  # (an install from before the Vulkan half)
+        got = Fetched()
+        with self.assertRaises(journal.StepFailed) as ctx:
+            dlss.run(self.data, dlss.licence_sha(PINS), bridge=self.bridge, fetch_fn=got)
+        self.assertIn("bridge_vk.c", ctx.exception.message)
+        self.assertEqual(got.asked, [])
 
 
 class Commands(unittest.TestCase):
     def test_the_steps_are_build_bridge_cmakes(self):
         cc, ld = ["clang.exe", "--driver-mode=cl"], ["lld-link.exe"]
-        steps = dlss.build_commands(cc, ld, "B", "S", "O")
-        self.assertEqual([s for s, _ in steps], [f"lib-{d}" for d in dlss.IMPLIBS] + ["cc-shims", "cc-bridge", "link"])
+        steps = dlss.build_commands(cc, ld, "B", "S", "O", "V")
+        self.assertEqual([s for s, _ in steps],
+                         [f"lib-{d}" for d in dlss.IMPLIBS] + ["cc-shims", "cc-bridge", "cc-bridge_vk", "link"])
         cmds = dict(steps)
         for d in dlss.IMPLIBS:
             c = cmds[f"lib-{d}"]
             self.assertEqual(c[:1] + c[1:3], ld + ["/lib", "/nologo"])
             self.assertIn(f"/def:{Path('B') / 'defs' / (d + '.def')}", c)
             self.assertIn("/machine:x64", c)
-        for n in ("shims", "bridge"):
+        for n in ("shims", "bridge", "bridge_vk"):
             c = cmds[f"cc-{n}"]
             self.assertEqual(c[:2], cc)
             for flag in ("/nologo", "/c", "/O2", "/GS-", "/X", "/Zl", "/std:c17", "-Wno-everything"):
                 self.assertIn(flag, c)
             self.assertIn(f"/I{Path('S') / 'include'}", c)
+            self.assertIn(f"/I{Path('V')}", c)
             self.assertEqual(c[-1], str(Path("B") / (n + ".c")))
         link = cmds["link"]
         for flag in ("/dll", "/entry:bridge_main", "/nodefaultlib", "/machine:x64", "/manifest:no",
@@ -199,6 +263,36 @@ class Commands(unittest.TestCase):
             self.assertIn(flag, link)
         self.assertIn(str(Path("S") / dlss.NGX_LIB), link)
         self.assertEqual(len([x for x in link if x.endswith(".lib")]), len(dlss.IMPLIBS) + 1)
+        self.assertEqual([x for x in link if x.endswith(".obj")],
+                         [str(Path("O") / (n + ".obj")) for n in ("shims", "bridge", "bridge_vk")])
+        self.assertIn(f"/out:{Path('O') / dlss.BRIDGE_DLL}", link)
+
+    def test_on_linux_the_vulkan_half_alone_against_the_systems_libraries(self):
+        cc, ld = ["clang"], ["clang"]
+        libs = ["/lib/x86_64-linux-gnu/libstdc++.so.6", "/lib/x86_64-linux-gnu/libc.so.6", "/lib64/ld-linux-x86-64.so.2"]
+        steps = dlss.build_commands(cc, ld, "B", "S", "O", "V", "linux", libs)
+        self.assertEqual([s for s, _ in steps], ["cc-bridge_vk", "link"])
+        c, link = dict(steps)["cc-bridge_vk"], dict(steps)["link"]
+        self.assertEqual(c[:1], cc)
+        for flag in ("-c", "-O2", "-fPIC", "-fvisibility=hidden", "-ffreestanding", "-nostdlibinc", "-std=c17",
+                     f"-I{Path('B') / 'inc'}", f"-I{Path('B')}", f"-I{Path('S') / 'include'}", f"-I{Path('V')}"):
+            self.assertIn(flag, c)
+        self.assertEqual(c[-3:], ["-o", str(Path("O") / "bridge_vk.o"), str(Path("B") / "bridge_vk.c")])
+        self.assertEqual(link[:1], ld)
+        for flag in ("-shared", "-fuse-ld=lld", "-nostdlib", "-Wl,-soname,des_dlss_bridge.so", "-Wl,-z,defs",
+                     "-Wl,-z,now", "-Wl,--exclude-libs,ALL", "-Wl,--gc-sections"):
+            self.assertIn(flag, link)
+        self.assertEqual(link[link.index("-o") + 1], str(Path("O") / dlss.BRIDGE_SO))
+        self.assertEqual(link[-5:], [str(Path("O") / "bridge_vk.o"), str(Path("S") / dlss.NGX_LIB_LINUX)] + libs)
+
+    def test_the_system_libraries_come_from_the_first_folder_that_has_them(self):
+        have = {"/usr/lib/x86_64-linux-gnu/libstdc++.so.6", "/lib/x86_64-linux-gnu/libstdc++.so.6",
+                "/usr/lib64/libc.so.6", "/lib64/ld-linux-x86-64.so.2"}
+        self.assertEqual(dlss.system_libraries(exists=have.__contains__),
+                         ["/lib/x86_64-linux-gnu/libstdc++.so.6", "/usr/lib64/libc.so.6", "/lib64/ld-linux-x86-64.so.2"])
+        with self.assertRaises(journal.StepFailed) as ctx:
+            dlss.system_libraries(exists=(have - {"/usr/lib64/libc.so.6"}).__contains__)
+        self.assertIn("libc.so.6", ctx.exception.message)
 
     def test_it_matches_the_cmake_recipe_when_the_source_is_here(self):
         """The libraries and flags are the ones in build_bridge.cmake (a dev tree with ps3recomp has it)."""
@@ -207,6 +301,10 @@ class Commands(unittest.TestCase):
             self.skipTest("no ps3recomp with the bridge in this tree")
         text = cmake.read_text(encoding="utf-8")
         self.assertEqual(tuple(re.search(r"foreach\(d ([^)]*)\)", text).group(1).split()), dlss.IMPLIBS)
+        self.assertEqual(tuple(re.search(r"foreach\(name ([^)]*)\)", text).group(1).split()), ("shims", "bridge", "bridge_vk"))
+        self.assertEqual(tuple(re.search(r"foreach\(lib ([^)]*)\)", text).group(1).split()), dlss.SYSTEM_LIBS)
+        self.assertEqual(tuple(re.search(r"foreach\(dir ([^)]*)\)", text).group(1).split()), dlss.LIB_DIRS)
+        self.assertIn(dlss.NGX_LIB_LINUX, text)
 
 
 class FakeCompile:
@@ -223,11 +321,11 @@ class FakeCompile:
     def _exec(self, step, cmd, cwd, run=None, name=None):
         FakeCompile.ran.append(step)
         if step == "dlss-link":
-            Path(cwd, dlss.BRIDGE_DLL).write_bytes(b"bridge")
+            Path(cwd, dlss.bridge_name(SYS)).write_bytes(b"bridge")
         return 0, "", None
 
 
-@unittest.skipUnless(os.name == "nt", "the job is Windows-only")
+@unittest.skipUnless(RUNS_HERE, "no DLSS on this system")
 class WholeJob(unittest.TestCase):
     """run() after the gate with the downloads and the compiler faked: no network, no tools."""
 
@@ -239,7 +337,7 @@ class WholeJob(unittest.TestCase):
         (self.root / "cc.exe").write_bytes(b"cc")
         (self.root / "ld.exe").write_bytes(b"ld")
         self.pins = json.loads(json.dumps(PINS))
-        dlss.pin(self.pins, self.pins["model"])["size"] = 1     # (the stand-in's file is one byte)
+        dlss.pin(self.pins, dlss.model_path(self.pins, SYS))["size"] = 1     # (the stand-in's file is one byte)
         FakeCompile.ran = []
 
     def tearDown(self):
@@ -262,11 +360,13 @@ class WholeJob(unittest.TestCase):
         with mock.patch.object(dlss.compile_step, "Compile", FakeCompile), mock.patch.object(dlss.os, "replace", replace):
             r = self.job(got)
         self.assertEqual((r.state, r.path), ("ok", out))
-        self.assertEqual(sorted(got.asked), sorted(f["path"] for f in self.pins["files"]))
-        self.assertEqual(replaced, [(dlss.BRIDGE_DLL + ".part", dlss.BRIDGE_DLL),
-                                    (dlss.MODEL_DLL + ".part", dlss.MODEL_DLL)])
+        self.assertEqual(sorted(got.asked), sorted([f["path"] for f in dlss.files_for(self.pins, SYS)]
+                                                   + [f["path"] for f in self.pins["vulkan"]["files"]]))
+        self.assertTrue((dlss.vulkan_dir(self.data, self.pins) / "vulkan" / "vulkan.h").is_file())
+        bridge, model = dlss.bridge_name(SYS), dlss.model_name(self.pins, SYS)
+        self.assertEqual(replaced, [(bridge + ".part", bridge), (model + ".part", model)])
         self.assertEqual(stamp_at_put, [False, False])           # (no stamp while the files are being put in place)
-        self.assertEqual(sorted(p.name for p in out.iterdir()), sorted([dlss.BRIDGE_DLL, dlss.MODEL_DLL, dlss.STAMP]))
+        self.assertEqual(sorted(p.name for p in out.iterdir()), sorted([bridge, model, dlss.STAMP]))
         self.assertTrue(FakeCompile.ran and FakeCompile.ran[-1] == "dlss-link")
         stamp = json.loads((out / dlss.STAMP).read_text(encoding="utf-8"))
         self.assertEqual(stamp, dlss.wanted(self.pins, self.bridge, str(self.root / "cc.exe"), str(self.root / "ld.exe")))
@@ -281,7 +381,7 @@ class WholeJob(unittest.TestCase):
     def test_a_failed_compile_leaves_no_stamp(self):
         class Failing(FakeCompile):
             def _exec(self, step, cmd, cwd, run=None, name=None):
-                return (1, "error: nope", None) if step == "dlss-cc-bridge" else super()._exec(step, cmd, cwd)
+                return (1, "error: nope", None) if step == "dlss-cc-bridge_vk" else super()._exec(step, cmd, cwd)
         with mock.patch.object(dlss.compile_step, "Compile", Failing):
             with self.assertRaises(journal.StepFailed):
                 self.job(Fetched())
