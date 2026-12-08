@@ -283,10 +283,10 @@ std::vector<Note> fg_notes() {
     return out;
 }
 
-// The most the amount can be: FSR 3.1 makes 2x, and so does DLSS on the Vulkan renderer; DLSS on D3D12 what the graphics
-// card makes, known once the game has started with it on (4 here until then: the renderer clamps and says so).
+// The most the amount can be: FSR 3.1 makes 2x; DLSS, on either renderer, what the graphics card makes, known once the
+// game has started with it on (4 here until then: the renderer clamps and says so).
 int fg_most() {
-    if (!fg_dlss() || !hooks::renderer_is_d3d12()) return 2;
+    if (!fg_dlss()) return 2;
     const int most = hooks::fg_dlss_most();
     return most > 0 ? most : 4;
 }
