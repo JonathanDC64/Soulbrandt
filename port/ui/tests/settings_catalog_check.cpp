@@ -503,6 +503,13 @@ void check_fg_rows() {
     check(values(amount, "4") == "0,2,4", "a saved 4x keeps its name: " + values(amount, "4"));
     g_fgMost = 6;
     check(values(amount, "0") == "0,2,3,4", "the list stops at 4x: " + values(amount, "0"));
+    g_d3d12 = false;   // (DLSS on the Vulkan renderer: the card's most too)
+    g_fgMost = 4;
+    check(values(amount, "0") == "0,2,3,4", "Vulkan, an RTX 50 makes 4x: " + values(amount, "0"));
+    g_fgMost = 2;
+    check(values(amount, "0") == "0,2", "Vulkan, an RTX 40 makes 2x: " + values(amount, "0"));
+    g_d3d12 = true;
+    g_fgMost = 6;
     check(values(reflex, "0") == "0,1,2", "Reflex: Off, On, On + Boost: " + values(reflex, "0"));
     check(!(reflex->flags & catalog::kSub), "Reflex is not a sub-row");
     check(reflex->help().find("RTX 40 series and newer") != std::string::npos, "Reflex's help names the cards");
