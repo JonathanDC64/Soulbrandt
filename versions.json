@@ -1,5 +1,12 @@
 [
   {
+    "version": "ffx-2.4.0-1",
+    "title": "ffx-2.4.0-1",
+    "aliases": [
+      "latest"
+    ]
+  },
+  {
     "version": "dev",
     "title": "dev",
     "aliases": []
