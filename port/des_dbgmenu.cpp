@@ -12,7 +12,8 @@
  *   is while you play -> off. Left stick moves, right stick turns, R2 and L2 go up and down.
  * All are read once, at start (des_dbgmenu_boot); setting them later does nothing.
  *
- * None can be used to cheat. With any set, the session is offline (below). With the menus, also:
+ * The free camera doesn't turn the network off: online play and co-op work with it (issue #904: players filming a
+ * scene together). It changes nothing in the saves. The menus can't be used to cheat. With either menu set:
  *   - the session is offline: the network knobs are cleared and the runtime is locked offline before anything
  *     connects (des_ui_net_off), so no online play, no co-op and no Pantheon records. The Network tab says why;
  *   - the game saves to a copy of the saves made at start, <save root>-debug, replaced at each start. The saves the
@@ -247,15 +248,12 @@ void free_camera(ppu_context* ctx)
 extern "C" void des_dbgmenu_boot(void)
 {
     const bool menu = knob_on("DES_DBGMENU"), title = knob_on("DES_DBGMENU_TITLE"), cam = knob_on("DES_FREECAM");
-    if (!menu && !title && !cam) return;
-    des_ui_net_off(menu ? "Off: the debug menu is on (DES_DBGMENU)"
-                   : title ? "Off: the debug menu is on (DES_DBGMENU_TITLE)"
-                           : "Off: the free camera is on");
-    if (cam) {
+    if (cam) {   /* (online play and co-op stay as they are: issue #904) */
         s_cam = true;
-        std::fprintf(stderr, "[des] free camera on (DES_FREECAM): this session is offline\n");
+        std::fprintf(stderr, "[des] free camera on (DES_FREECAM)\n");
     }
     if (!menu && !title) return;
+    des_ui_net_off(menu ? "Off: the debug menu is on (DES_DBGMENU)" : "Off: the debug menu is on (DES_DBGMENU_TITLE)");
     std::string where;
     if (!use_save_copy(&where)) {
         std::fprintf(stderr, "[des] debug menu: stays off: %s. This session is offline all the same\n", where.c_str());
