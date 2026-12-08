@@ -223,6 +223,27 @@ void check_pick(const fs::path& data) {
         check(e.a == ui::dlss::Result::Built, "and the job it joined ends well");
     }
 
+    // The Vulkan renderer's DLSS frame generation is DLSS's own job (its files come with DLSS's): it joins that job, and
+    // Cancel for it stops that job.
+    {
+        check(files::nvidia(files::Kind::DlssFgVk), "DLSS frame generation on Vulkan is not NVIDIA's files");
+        check(std::string(files::engine_name(files::Kind::DlssFgVk)) == files::engine_name(files::Kind::DlssFg),
+              "DLSS frame generation has two names");
+        check(!files::busy(files::Kind::DlssFgVk), "DLSS frame generation on Vulkan is busy with no job");
+        check(ui::dlss::build("a"), "a build starts (4)");
+        check(files::busy(files::Kind::DlssFgVk), "DLSS's job is not DLSS frame generation's on Vulkan");
+        std::string why = "old";
+        check(files::start(files::Kind::DlssFgVk, why) && why.empty(), "frame generation on Vulkan did not join DLSS's job");
+        files::stop(files::Kind::DlssFgVk);
+        ui::dlss::Result last = ui::dlss::Result::None;   // (it ends at the next poll)
+        for (const auto until = Clock::now() + std::chrono::seconds(10); files::busy(files::Kind::Dlss) && Clock::now() < until;) {
+            last = ui::dlss::poll();
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        check(!files::busy(files::Kind::Dlss) && last != ui::dlss::Result::Built,
+              "stopping frame generation on Vulkan left DLSS's job running");
+    }
+
     // A failed job: the sentence is the pick's, and the setting is the caller's to put back.
     ui::files::Pick& dlssg = files::pick(files::Kind::DlssFg);
     dlssg.begin("RSX_FG", "0");

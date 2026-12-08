@@ -44,7 +44,8 @@ extern "C" uint8_t g_des_region;  // des_region.h
 extern "C" void ps3_setenv(const char* name, const char* value);  // boot_main.cpp: through the getenv cache
 extern "C" int des_frame_target_mhz(void);                        // des_options.cpp: the frame rate its pacing aims at (mHz); 0: none
 #ifdef _WIN32
-// The renderer's frame generation getters (rsxc_fg.inc, the D3D12 renderer): 0 and "" while it is not running.
+// The renderer's frame generation getters (rsx_out.c asks the renderer that runs: rsxc_fg.inc's D3D12 one,
+// rsxc_fgvk.inc's Vulkan one): 0 and "" while it is not running.
 extern "C" int rsxc_fg_dlss_most(void);
 extern "C" int rsxc_fg_auto_pick(void);
 extern "C" int rsxc_fg_why(void);
@@ -295,10 +296,12 @@ void dlaa_begin(bool again) {
     dlaa_build();
 }
 
-// At start with DLSS on and its licences accepted: the same job once, quietly. It skips in a moment when its stamp is
-// current, and rebuilds for a new pin, bridge source or recipe. The files stay usable meanwhile.
+// At start with DLSS on (or, on the Vulkan renderer, DLSS frame generation: the same files) and its licences accepted:
+// the same job once, quietly. It skips in a moment when its stamp is current, and rebuilds for a new pin, bridge source
+// or recipe, or when the frame generation model is missing (an install from before it). The files stay usable meanwhile.
 void dlaa_check_at_start() {
-    if (!dlaa_chosen() || settings::dlss_dir_given() || !renderer_is_d3d12() || !dlss::present() || dlss::busy()) return;
+    const bool fg_vk = !renderer_is_d3d12() && settings::in_use("RSX_FG") == "2";
+    if (!(dlaa_chosen() || fg_vk) || settings::dlss_dir_given() || !dlss::present() || dlss::busy()) return;
     const nvidia::Pins* pins = licence_pins();
     if (!pins || !nvidia::accepted(*pins, false)) return;
     sPick = false;
@@ -306,13 +309,18 @@ void dlaa_check_at_start() {
     dlaa_build();
 }
 
+void fg_vk_job_end(dlss::Result end);  // (frame generation's, below)
+
 void dlaa_poll() {
     static bool checked = false;
     if (!checked) {
         checked = true;
         dlaa_check_at_start();
     }
-    switch (dlss::poll()) {
+    const dlss::Result end = dlss::poll();
+    if (end == dlss::Result::None) return;
+    fg_vk_job_end(end);  // (the Vulkan renderer's DLSS frame generation: the same job)
+    switch (end) {
     case dlss::Result::None:
         return;
     case dlss::Result::Built:
@@ -342,6 +350,28 @@ bool sFgPick = false;              // the job running is for a pick (its end is 
 
 bool fg_fsr_chosen() {
     return settings::in_use("RSX_FG") == "1";
+}
+
+// DLSS frame generation's files: Streamline's on the D3D12 renderer (dlssg_files.hpp); on the Vulkan one DLSS's own
+// bridge with NVIDIA's frame generation model beside it, which DLSS's job brings (dlss_files.hpp), from RSX_DLSS_DIR.
+bool fg_on_d3d12() {
+    return renderer_is_d3d12();
+}
+
+Kind fg_kind() {
+    return fg_on_d3d12() ? Kind::DlssFg : Kind::DlssFgVk;
+}
+
+bool fg_dlss_present() {
+    return fg_on_d3d12() ? dlssg::present() : dlss::fg_present();
+}
+
+bool fg_dlss_busy() {
+    return fg_on_d3d12() ? dlssg::busy() : dlss::busy();
+}
+
+bool fg_dlss_dir_given() {
+    return fg_on_d3d12() ? settings::sl_dir_given() : settings::dlss_dir_given();
 }
 
 bool fg_dlss_chosen() {
@@ -383,9 +413,9 @@ void fg_revert(const std::string& text, bool warns) {
 void fg_dlss_fail(const std::string& raw) {
     std::fprintf(stderr, "[ui] DLSS frame generation: not ready (%s)\n", log_line(raw).c_str());
     const std::string plain = files::plain_failure(raw);
-    files::pick(Kind::DlssFg).failed(plain);
+    files::pick(fg_kind()).failed(plain);
     if (!fg_dlss_chosen()) return;
-    if (dlssg::present()) {
+    if (fg_dlss_present()) {
         fg_release();  // (the files that are here are used: the core switches now)
         if (sFgPick)
             fg_tell("DLSS frame generation's files could not be brought up to date. " + plain + " The ones here are used.",
@@ -398,28 +428,29 @@ void fg_dlss_fail(const std::string& raw) {
 
 void fg_dlss_build() {
     std::string why;
-    if (!files::start(Kind::DlssFg, why)) return fg_dlss_fail(why);
-    if (sFgPick && !dlssg::present()) files::pick(Kind::DlssFg).begin("RSX_FG", sFgBefore);
+    if (!files::start(fg_kind(), why)) return fg_dlss_fail(why);
+    if (sFgPick && !fg_dlss_present()) files::pick(fg_kind()).begin("RSX_FG", sFgBefore);
 }
 
 // DLSS picked (again: the choice in use pressed again, which only gets what is missing): NVIDIA's licences first, unless they
 // were accepted (with DLSS's: one screen for both), then the job, which does nothing when the files are current. Not for a
-// folder the player named (RSX_SL_DIR).
+// folder the player named (RSX_SL_DIR; RSX_DLSS_DIR on the Vulkan renderer). On Vulkan the job is DLSS's, under DLSS's
+// licence alone (no Streamline there); a DLSS job that runs already, for the Upscaler, brings the files too.
 void fg_dlss_begin(bool again) {
-    if (settings::sl_dir_given()) return;
-    if (again && dlssg::present()) return;
+    if (fg_dlss_dir_given()) return;
+    if (again && fg_dlss_present()) return;
     fg_hold();
-    if (dlssg::busy() || sLicenceUp) return;
+    if (fg_dlss_busy() || sLicenceUp) return;
     sFgPick = true;
     const nvidia::Pins* pins = licence_pins();
     if (!pins) return fg_dlss_fail("setup's files could not be read");
-    if (!nvidia::accepted(*pins, true)) return licence_ask(Kind::DlssFg);
+    if (!nvidia::accepted(*pins, fg_on_d3d12())) return licence_ask(fg_kind());
     fg_dlss_build();
 }
 
 // At start with DLSS frame generation on and its licences accepted: the same job once, quietly (it skips in a moment when
 // its stamp is current).
-void fg_dlss_check_at_start() {
+void fg_dlss_check_at_start() {   // (the Vulkan renderer's: dlaa_check_at_start, DLSS's job)
     if (!fg_dlss_chosen() || settings::sl_dir_given() || !renderer_is_d3d12() || !dlssg::present() || dlssg::busy()) return;
     const nvidia::Pins* pins = licence_pins();
     if (!pins || !nvidia::accepted(*pins, true)) return;
@@ -454,6 +485,25 @@ void fg_dlss_poll() {
     case dlssg::Result::Failed:
         return fg_dlss_fail(dlssg::why());
     }
+}
+
+// The end of DLSS's job (dlaa_poll reads it once) for the Vulkan renderer's DLSS frame generation: its files came with
+// it, whichever pick started it.
+void fg_vk_job_end(dlss::Result end) {
+    if (fg_on_d3d12()) return;
+    if (end != dlss::Result::Built || !dlss::fg_present()) {   // (failed, or built without the model: not ready)
+        if (end != dlss::Result::None && (sFgPick || fg_dlss_chosen()))
+            fg_dlss_fail(end == dlss::Result::Built ? "NVIDIA's frame generation file is not there after the job"
+                                                    : dlss::why());
+        sFgPick = false;
+        return;
+    }
+    files::pick(Kind::DlssFgVk).done();
+    const bool told = sFgPick;
+    sFgPick = false;
+    fg_release();  // (the files and the licence are in place: the core switches now)
+    if (!fg_dlss_chosen() || dlss::skipped() || !told) return;
+    fg_tell("DLSS frame generation's files are in place. It is switched on now.", false);
 }
 
 // The licence screen was answered: Accept writes both receipts and goes on with the pick that asked; Not now puts that
@@ -580,7 +630,7 @@ void fg_poll() {
 // The download window's Cancel: the job stops, the settings it changed go back (Pick::cancel), and a toast says so.
 void window_cancelled(Kind kind) {
     if (!files::pick(kind).cancel()) return;
-    if (kind == Kind::DlssFg) {
+    if (kind == Kind::DlssFg || kind == Kind::DlssFgVk) {
         sFgHeld = false;
         fg_tell("DLSS frame generation was not turned on.", false);
         return;
@@ -599,7 +649,7 @@ void show_window(Kind kind) {
     }));
 }
 
-constexpr Kind kKinds[] = {Kind::Dlss, Kind::DlssFg, Kind::Fsr};
+constexpr Kind kKinds[] = {Kind::Dlss, Kind::DlssFg, Kind::Fsr, Kind::DlssFgVk};
 }  // namespace
 
 // Asked as the row is drawn. Says nothing for a second after the picture went SDR or the row went On (the swap chain
@@ -690,8 +740,8 @@ std::string dlaa_progress() {
 
 FgFiles fg_files(bool dlss) {
     if (dlss) {
-        if (dlssg::present()) return FgFiles::Ready;
-        return dlssg::busy() || (sLicenceUp && sLicenceFor == Kind::DlssFg) ? FgFiles::Working : FgFiles::Missing;
+        if (fg_dlss_present()) return FgFiles::Ready;
+        return fg_dlss_busy() || (sLicenceUp && sLicenceFor == fg_kind()) ? FgFiles::Working : FgFiles::Missing;
     }
     if (ffx::frame_generation_present()) return FgFiles::Ready;
     return ffx::state() == ffx::State::Running ? FgFiles::Working : FgFiles::Missing;
@@ -699,12 +749,12 @@ FgFiles fg_files(bool dlss) {
 
 std::string fg_progress(bool dlss) {
     if (!dlss) return files::row_progress(Kind::Fsr);
-    if (!dlssg::busy()) return "waiting for you to accept NVIDIA's licences";
-    return files::row_progress(Kind::DlssFg);
+    if (!fg_dlss_busy()) return "waiting for you to accept NVIDIA's licences";
+    return files::row_progress(fg_kind());
 }
 
 std::string fg_failure(bool dlss) {
-    const files::Pick& p = files::pick(dlss ? Kind::DlssFg : Kind::Fsr);
+    const files::Pick& p = files::pick(dlss ? fg_kind() : Kind::Fsr);
     return p.failure_shown() ? p.failure() : std::string();
 }
 
@@ -713,24 +763,22 @@ bool fg_gpu() {
 }
 
 bool fg_dir_given() {
-    return settings::sl_dir_given();
+    return fg_dlss_dir_given();
 }
 
 void fg_seen(const std::string& value) {
     if (sFgHeld) return;  // (DLSS is picked but not answered: the last choice stays the one to go back to)
-    if (value == "0" || (value == "1" && ffx::frame_generation_present()) || (value == "2" && dlssg::present()))
+    if (value == "0" || (value == "1" && ffx::frame_generation_present()) || (value == "2" && fg_dlss_present()))
         sFgBefore = value;
 }
 
 void fg_changed() {
     if (!fg_dlss_chosen() && sFgHeld) sFgHeld = false;  // (another choice while DLSS's licences were open: the core takes this one)
-    if (!renderer_is_d3d12()) return;
     if (fg_dlss_chosen()) return fg_dlss_begin(false);
     if (fg_fsr_chosen()) fg_fsr_begin();
 }
 
 void fg_again() {
-    if (!renderer_is_d3d12()) return;
     if (fg_dlss_chosen()) return fg_dlss_begin(true);
     if (fg_fsr_chosen()) fg_fsr_begin();
 }
@@ -775,10 +823,7 @@ void aa_seen(const std::string& value) {
 void aa_changed() {
     // (the Upscaler row's Off: only an upscaler's value gets here as "0"; Anti-aliasing's last choice comes back)
     if (settings::in_use("RSX_AA") == "0" && sAaLast != "0") return settings::set("RSX_AA", sAaLast);
-    if (dlaa_chosen()) {
-        if (renderer_is_d3d12()) dlaa_begin(false);
-        return;
-    }
+    if (dlaa_chosen()) return dlaa_begin(false);  // (both renderers: one bridge holds both halves)
     if (!fsr_chosen() || ffx::present()) return;  // (FSR 3.1 runs on both renderers: AMD's set for the one in use)
     if (ffx::state() == ffx::State::Running) {  // (a download is on already, for frame generation: this one rides on it)
         sAaWatching = true;
@@ -794,7 +839,7 @@ void aa_changed() {
 }
 
 void aa_again() {
-    if (renderer_is_d3d12() && dlaa_chosen()) return dlaa_begin(true);
+    if (dlaa_chosen()) return dlaa_begin(true);
     aa_changed();
 }
 

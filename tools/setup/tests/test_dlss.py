@@ -169,7 +169,8 @@ class Skip(unittest.TestCase):
         out = dlss.out_dir(self.data)
         out.mkdir(parents=True)
         (out / dlss.bridge_name(SYS)).write_bytes(b"b")
-        (out / dlss.model_name(PINS, SYS)).write_bytes(b"m" * dlss.pin(PINS, dlss.model_path(PINS, SYS))["size"])
+        for path, name in dlss.models(PINS, SYS):
+            (out / name).write_bytes(b"m" * dlss.pin(PINS, path)["size"])
         want = dlss.wanted(PINS, self.bridge, self.cc, self.ld)
         (out / dlss.STAMP).write_text(json.dumps(want), encoding="utf-8")
         return out
@@ -212,6 +213,11 @@ class Skip(unittest.TestCase):
         model.write_bytes(b"short")
         self.assertFalse(dlss.current(self.data, PINS, want, SYS))
         model.write_bytes(b"m" * dlss.pin(PINS, dlss.model_path(PINS, SYS))["size"])
+        self.assertTrue(dlss.current(self.data, PINS, want, SYS))
+        fg = out / dlss.fg_model_name(PINS, SYS)   # (frame generation's model: an install from before it is not current)
+        fg.unlink()
+        self.assertFalse(dlss.current(self.data, PINS, want, SYS))
+        fg.write_bytes(b"m" * dlss.pin(PINS, dlss.fg_model_path(PINS, SYS))["size"])
         self.assertTrue(dlss.current(self.data, PINS, want, SYS))
         (out / dlss.bridge_name(SYS)).unlink()
         self.assertFalse(dlss.current(self.data, PINS, want, SYS))
@@ -337,7 +343,8 @@ class WholeJob(unittest.TestCase):
         (self.root / "cc.exe").write_bytes(b"cc")
         (self.root / "ld.exe").write_bytes(b"ld")
         self.pins = json.loads(json.dumps(PINS))
-        dlss.pin(self.pins, dlss.model_path(self.pins, SYS))["size"] = 1     # (the stand-in's file is one byte)
+        for path, _name in dlss.models(self.pins, SYS):
+            dlss.pin(self.pins, path)["size"] = 1                            # (the stand-in's file is one byte)
         FakeCompile.ran = []
 
     def tearDown(self):
@@ -363,10 +370,10 @@ class WholeJob(unittest.TestCase):
         self.assertEqual(sorted(got.asked), sorted([f["path"] for f in dlss.files_for(self.pins, SYS)]
                                                    + [f["path"] for f in self.pins["vulkan"]["files"]]))
         self.assertTrue((dlss.vulkan_dir(self.data, self.pins) / "vulkan" / "vulkan.h").is_file())
-        bridge, model = dlss.bridge_name(SYS), dlss.model_name(self.pins, SYS)
-        self.assertEqual(replaced, [(bridge + ".part", bridge), (model + ".part", model)])
-        self.assertEqual(stamp_at_put, [False, False])           # (no stamp while the files are being put in place)
-        self.assertEqual(sorted(p.name for p in out.iterdir()), sorted([bridge, model, dlss.STAMP]))
+        bridge, model, fg = dlss.bridge_name(SYS), dlss.model_name(self.pins, SYS), dlss.fg_model_name(self.pins, SYS)
+        self.assertEqual(replaced, [(bridge + ".part", bridge), (model + ".part", model), (fg + ".part", fg)])
+        self.assertEqual(stamp_at_put, [False, False, False])    # (no stamp while the files are being put in place)
+        self.assertEqual(sorted(p.name for p in out.iterdir()), sorted([bridge, model, fg, dlss.STAMP]))
         self.assertTrue(FakeCompile.ran and FakeCompile.ran[-1] == "dlss-link")
         stamp = json.loads((out / dlss.STAMP).read_text(encoding="utf-8"))
         self.assertEqual(stamp, dlss.wanted(self.pins, self.bridge, str(self.root / "cc.exe"), str(self.root / "ld.exe")))

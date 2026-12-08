@@ -14,7 +14,10 @@
 
 namespace ui::files {
 
-enum class Kind { Dlss, DlssFg, Fsr };
+// DlssFg: DLSS frame generation on the D3D12 renderer (Streamline's files, dlssg_files.hpp). DlssFgVk: on the Vulkan
+// renderer, which loads DLSS's own bridge and NVIDIA's frame generation model beside it: DLSS's job brings both
+// (dlss_files.hpp), so it is that job, done once the model is there too.
+enum class Kind { Dlss, DlssFg, Fsr, DlssFgVk };
 
 const char* engine_name(Kind kind);    // "DLSS", "DLSS Frame Generation", "FSR 3.1"
 const char* window_title(Kind kind);   // "Getting DLSS ready"
