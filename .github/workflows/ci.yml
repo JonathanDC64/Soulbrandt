@@ -265,7 +265,7 @@ jobs:
             "https://github.com/Kitware/CMake/releases/download/v$CMAKE_VERSION/cmake-$CMAKE_VERSION-windows-x86_64.zip"
           [ "$(stat -c %s cmake.zip)" = "$CMAKE_ZIP_SIZE" ] || { echo "::error::cmake.zip has the wrong size"; exit 1; }
           echo "$CMAKE_ZIP_SHA256  cmake.zip" | sha256sum -c -
-          unzip -q cmake.zip
+          python -m zipfile -e cmake.zip .   # (newer Windows images have no unzip)
           echo "$RUNNER_TEMP/cmake-$CMAKE_VERSION-windows-x86_64/bin" >> "$GITHUB_PATH"
           choco install ninja --version=1.13.2 --allow-downgrade -y --no-progress
 
