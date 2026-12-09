@@ -64,6 +64,7 @@ Settings preset_settings(Preset preset, int displayHeight, bool hdr) {
         {"DES_FULLSCREEN", e ? "1" : "0"},
         {"DES_MOTION_BLUR", "1"},
         {"DES_DOF", "1"},
+        {"DES_DOF_SHARP", "0"},
         {"DES_BLOOM", "100"},
         {"RSX_FX", "0"},
         {"RSX_AO", "0"},

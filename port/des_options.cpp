@@ -1239,7 +1239,9 @@ extern "C" void des_shadow_dist(ppu_context* ctx, uint32_t addr)
  * (0x002184DC, --insn-hooks); with both strengths 0 the pass blurs nothing.
  * Live.
  *
- * DES_DOF=2 (Sharp hair): the game's DoF, with the core's RSX_BLEND_DEPTH on.
+ * DES_DOF_SHARP=1 with DES_DOF=1 (the Sharp hair row under Depth of field),
+ * or DES_DOF=2 (that row's value before it was a row of its own): the game's
+ * DoF, with the core's RSX_BLEND_DEPTH on.
  * The pass's mask (fp 0xB41501) reads the scene depth, and the soft strands
  * of hair are drawn blended without writing depth, so against the sky the
  * mask takes them for sky and gives them the far blur. RSX_BLEND_DEPTH puts
@@ -1250,10 +1252,11 @@ extern "C" void des_shadow_dist(ppu_context* ctx, uint32_t addr)
 extern "C" void des_dof(ppu_context* ctx, uint32_t addr)
 {
     (void)addr;
-    static int mode = 1;
+    static int mode = 1, sharp = 0;
     PS3_KNOB(mode, ps3_env_int("DES_DOF", 1));
+    PS3_KNOB(sharp, ps3_env_int("DES_DOF_SHARP", 0));
     static int core_on = -1;
-    const int want = mode == 2 ? 1 : 0;
+    const int want = mode == 2 || (mode == 1 && sharp) ? 1 : 0;
     if (want != core_on) {
         /* At the start with the row at its default, the core's own knob is left as it is
          * (its default is off): a RSX_BLEND_DEPTH set by hand is kept until the row changes. */
@@ -3903,7 +3906,7 @@ static void run_defaults()
          * shadow map is an atlas of four cascades, 2x2, so each soft shadow
          * tap stays inside the cascade it started in. */
         {"RSX_SHADOW_SOFT_CELLS", "2"},
-        /* Depth of field: Sharp hair (DES_DOF=2, des_dof) gives the hair's
+        /* Depth of field: Sharp hair (DES_DOF_SHARP=1, des_dof) gives the hair's
          * depth to the depth of field's mask only, not to the light shafts
          * and the other effects that read the scene depth before it. */
         {"RSX_BLEND_DEPTH_FP", "B41501"},

@@ -78,6 +78,7 @@ constexpr Def kDefs[] = {
     {"DES_SLOT_HOLD", "0", Apply::Live},       // des_item_hotkeys.cpp, each frame: ms Up or Down is held to go back to the first spell or item; 0 = off
     {"DES_LIZARD_RETURN", "0", Apply::Live},   // des_seamless_scripts.cpp, at each area's load: 1 = a crystal lizard that gets away comes back
     {"DES_DOF", "1", Apply::Live},             // des_dof, read each frame
+    {"DES_DOF_SHARP", "0", Apply::Live},       // des_dof: 1 = with DES_DOF=1, the hair's depth for the depth of field's mask (the core's RSX_BLEND_DEPTH)
     {"DES_BLOOM", "100", Apply::Live},         // des_bloom, read each frame
     {"RSX_FX", "0", Apply::Live},              // Effects quality: 1 = High; the core reads it per draw, remakes targets at the next batch
     {"RSX_AO", "0", Apply::Live},              // Ambient occlusion: 1 = on (sparing), 2 = full strength; the core reads it per batch
@@ -597,6 +598,11 @@ void load_file() {
             if (sValues.count("DES_SKIP_INTRO_MOVIE")) continue;
             key = "DES_SKIP_INTRO_MOVIE";
             value = value == "0" ? "1" : "0";
+        }
+        if (key == "DES_DOF" && value == "2") {  // Depth of field's old third choice, Sharp hair: a row of its own now
+            value = "1";
+            sValues["DES_DOF_SHARP"] = "1";
+            if (!sPinned.count("DES_DOF_SHARP")) apply_env("DES_DOF_SHARP", "1");
         }
         const Def* d = find(key);
         if (!d || d->apply == Apply::Session) continue;  // (a per-session value is never read from the file)
