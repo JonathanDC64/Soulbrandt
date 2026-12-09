@@ -28,12 +28,10 @@ extern "C" {
 uint64_t des_frame_count(void);        // des_options.cpp: the game's frames so far (its flip requests)
 uint64_t des_frame_at_us(uint64_t n);  // when frame n came (µs, steady clock); 0 if it is not kept
 int des_frame_target_mhz(void);        // the frame rate its pacing aims at (mHz); 0: none (unlocked)
-#ifdef _WIN32
-uint64_t rsxc_fg_shown_count(void);     // the renderer's: the frames DXGI presented since frame generation started; 0 without it
+uint64_t rsxc_fg_shown_count(void);     // the renderer's: the frames presented (DXGI or Vulkan) since frame generation started; 0 without it
 // The renderer's line for under the rate (made from the game's rate): "Base 170 · DLSS FG x2" while frames are made, else
 // the state ("DLSS FG paused (menu)", "FSR FG off (60 Hz display)"); 0 and empty when frame generation is Off in Settings.
 int rsxc_fg_counter_line(char* out, int n, int base_fps);
-#endif
 }
 
 namespace ui::perf {
@@ -66,22 +64,13 @@ uint64_t now_us() {
 // The frames really shown: the display's own count of them (the renderer's), which with frame generation on is more
 // than the game draws. 0 without it.
 uint64_t shown_frames() {
-#ifdef _WIN32
     return rsxc_fg_shown_count();
-#else
-    return 0;
-#endif
 }
 
 // Frame generation's line, under the rate (see rsxc_fg_counter_line): "" when there is none.
 std::string fg_line(int baseFps) {
-#ifdef _WIN32
     char text[64];
     return rsxc_fg_counter_line(text, int(sizeof text), baseFps) != 0 ? text : "";
-#else
-    (void)baseFps;
-    return "";
-#endif
 }
 
 }  // namespace
