@@ -5,21 +5,21 @@ code that switched it on and moved it was cut. The port puts that code back:
 
 | Setting | Knob | What it does |
 |---|---|---|
-| Settings > Controls > Camera > **Free camera (offline)**, off by default | `DES_FREECAM=1` | the debug camera, switched with Cross and L3 |
+| Settings > Controls > Camera > **Free camera**, off by default | `DES_FREECAM=1` | the debug camera, switched with Cross and L3 |
 
 It is read once, at start, so the row says "Restart to apply". It works with the debug menus (`DES_DBGMENU`, docs/180)
 or without them.
 
-## 1. No cheating
+## 1. Online and co-op
 
-With the knob set, the session is offline, as with the debug menus (docs/180 section 1):
-- before anything connects, the network knobs are cleared and the runtime is locked offline;
-- so there is no online play, no co-op and no Pantheon records, and a free camera can't look around corners at another
-  player;
-- the Network tab says why: "Off: the free camera is on".
+The free camera doesn't turn the network off: online play, co-op and seamless co-op work with it on. Players asked for
+this to film scenes together (issue #904). Until then the knob made the session offline, as the debug menus do.
 
-The camera doesn't change the saves, so they aren't copied. With `DES_DBGMENU` as well, the debug menu's save copy
-applies.
+The camera doesn't change the saves, so they aren't copied. With `DES_DBGMENU` or `DES_DBGMENU_TITLE` as well, the
+session is offline and the debug menu's save copy applies (docs/180 section 1).
+
+Each player's camera is their own game's view. Not tried yet with others in the session: mode 1 (time stopped) on
+one player's game, and how long the others wait for it before they drop the connection.
 
 ## 2. Using it
 
@@ -88,7 +88,7 @@ On the US disc (BLUS30443), player build, in the tutorial:
   - the right stick turned it;
 - **Mode 3:** the view stayed while the character walked on;
 - **Together with `DES_DBGMENU`:** both worked;
-- **Offline:** with `PS3_NET_ONLINE` and a local server set, the network was off and locked.
+- **Offline (until #904):** with `PS3_NET_ONLINE` and a local server set, the network was off and locked.
 
 **Not run yet:**
 - the EU, JP and Asia discs. Their addresses were found with `tools/region/region_table.py find`;
