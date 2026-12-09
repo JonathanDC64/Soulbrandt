@@ -36,7 +36,7 @@ You need your own copy of the game: the US version, **BLUS30443**, or the Europe
 
 **0.2.1, the current release, is an alpha.** Download it from the [Releases](https://github.com/JonathanDC64/Soulbrandt/releases) page.
 
-The game plays from start to finish (a tester has beaten it), but not every part has been tried on every setting, so expect bugs. Seamless co-op is new in 0.2.0 and still being tested. The [Mac version](#mac) is new in 0.2.1 and no one has played it on a Mac yet. What [isn't supported yet](#not-supported-yet) is below; please [report](#problems) anything you find. Guides to playing, modding and fixing problems are on the [docs site](https://jonathandc64.github.io/Soulbrandt/). Questions and help: [Discord](https://discord.gg/BzmwDeca8s).
+The game plays from start to finish (a tester has beaten it), but not every part has been tried on every setting, so expect bugs. Seamless co-op is new in 0.2.0 and still being tested. The [Mac version](#mac) is new in 0.2.1 and has had less play than Windows and Linux, so expect more rough edges there. What [isn't supported yet](#not-supported-yet) is below; please [report](#problems) anything you find. Guides to playing, modding and fixing problems are on the [docs site](https://jonathandc64.github.io/Soulbrandt/). Questions and help: [Discord](https://discord.gg/BzmwDeca8s).
 
 ## Highlights
 
@@ -137,8 +137,8 @@ Press **F1** (or **L3 + R3** on a controller, or Select + Start: Settings > Inte
 ## What you need
 
 - Your own copy of Demon's Souls for the PS3, as a folder with `PS3_GAME` in it: the US (BLUS30443) or European (BLES00932) disc, version 1.00, or the Japanese (BCJS30022) or Asian (BCAS20071) disc with its 1.04 update, as a folder or a `.pkg` file that setup has RPCS3 install. The US and European PlayStation Store versions (NPUB30910, NPEB01202) work once installed in RPCS3. Setup cannot use ISO files yet.
-- RPCS3, the free PS3 emulator. Setup has it unlock the game's encrypted files. You don't need the PS3 system software. (Or decrypt the files yourself: see below.)
-- Windows 10 or 11 (64-bit) with a graphics card that supports DirectX 12, or Linux (see [Linux](#linux)), or a Mac with Apple silicon on macOS 13.3 or later (see [Mac](#mac); untested).
+- RPCS3, the free PS3 emulator. Setup uses it to prepare the game's files. You don't need the PS3 system software. (If your game files are already prepared, setup can use them as they are: see below.)
+- Windows 10 or 11 (64-bit) with a graphics card that supports DirectX 12, or Linux (see [Linux](#linux)), or a Mac with Apple silicon on macOS 13.3 or later (see [Mac](#mac); less tested).
 - A processor with SSE4.1, which most have since about 2011.
 - An internet connection during setup. Setup downloads a compiler and Python (about 60 MB on Windows, about 130 MB on Linux). If a download fails, setup says why, and gives the file's address and the folder to put your own copy in.
 
@@ -149,15 +149,15 @@ These steps are for the release download.
 1. Download the zip for Windows (`Soulbrandt-X.Y.Z-windows.zip`) or the tarball for Linux (`Soulbrandt-X.Y.Z-linux.tar.xz`), and unpack it into a folder of its own. On a Mac, download `Soulbrandt-X.Y.Z-macos.zip` and unzip it: it holds the app. (Up to 0.2.1 the files are named `DemonsSoulsRecomp-X.Y.Z-...`.)
 2. Start `Soulbrandt.exe` (on Linux, `Soulbrandt`; on a Mac, `Soulbrandt.app`). Setup opens.
 3. Pick how setup gets your game's files:
-   - **Import from RPCS3**: setup finds the game in RPCS3's list and has your RPCS3 unlock its files. It can bring your save, trophies and some settings across too. If RPCS3 has several copies, setup lets you pick one.
-   - **I have decrypted files**: your disc copy, plus the 27 files you decrypted yourself (`EBOOT.elf` and the `.sdat` files).
+   - **Import from RPCS3**: setup finds the game in RPCS3's list and prepares its files with your RPCS3. It can bring your save, trophies and some settings across too. If RPCS3 has several copies, setup lets you pick one.
+   - **I have decrypted files**: for game files that are already prepared: your disc copy, plus the 27 prepared files (`EBOOT.elf` and the `.sdat` files).
    - **Show me how**: step by step, with free tools only.
 4. Start the build. It runs on your PC and can take a while; setup shows an estimate first. You can stop it and carry on later. Setup builds in AppData on Windows (`~/.local/share` on Linux, `~/Library/Application Support` on a Mac) and needs about 4 GB free there; to build on another drive, press **Change** next to **Build folder** first. On Linux that drive must be formatted for Linux: setup can't build on a FAT32 or exFAT drive.
 5. Pick a preset: **Original** plays as on the PS3; **Enhanced** sets 60 fps, a resolution that fits your display, SMAA, 16x anisotropic filtering, the sharp scaling filter, borderless fullscreen, and HDR when Windows has HDR on for your display. Then a few choices (HDR among them, on Windows) and your online name. You can change anything later in Settings.
 
 Then press **Play**.
 
-**Where your files go:** your settings, logs, saves, shader cache and setup's build go in one folder, `%LOCALAPPDATA%\Soulbrandt` on Windows (`~/.local/share/Soulbrandt` on Linux, `~/Library/Application Support/Soulbrandt` on a Mac), unless you chose another build folder. Files an earlier version already keeps in its own places (saves and the shader cache beside the program, settings in `%APPDATA%\DemonsSoulsRecomp`, the build in `%LOCALAPPDATA%\DemonsSoulsRecomp`) stay where they are and are still used. Nothing is moved or deleted. If you unpack a new version into another folder, its start screen offers to copy the saves from the earlier one (or to find that folder); the saves there stay as they are.
+**Where your files go:** your settings, logs, saves, shader cache and setup's build go in one folder, `%LOCALAPPDATA%\Soulbrandt` on Windows (`~/.local/share/Soulbrandt` on Linux, `~/Library/Application Support/Soulbrandt` on a Mac), unless you chose another build folder. Files an earlier version already keeps in its own places (saves and the shader cache beside the program, settings in `%APPDATA%\DemonsSoulsRecomp`, the build in `%LOCALAPPDATA%\DemonsSoulsRecomp`) stay where they are and are still used. Nothing is moved or deleted. If you unpack a new version into another folder, its start screen offers to copy the saves from the earlier one (or to find that folder); the saves there stay as they are. A portable install doesn't get this offer, because it only looks in its own `data` folder: to bring the saves across, copy the earlier install's `gamedata` and `data` folders into the new one before its first start.
 
 **A portable install:** put an empty file named `portable.txt` next to `Soulbrandt.exe` before its first start. Your settings, logs, saves, shader cache and setup's build then stay inside the program's folder, and you can move or rename that folder. It must be a folder you can write to, not one under Program Files: if it isn't, the game says so and doesn't start.
 
@@ -177,7 +177,7 @@ On a Steam Deck the game runs best with **Manual GPU Clock Control** at **800 MH
 
 ### Mac
 
-From 0.2.1 each release includes a Mac download: a native app for Macs with Apple silicon (M1 or newer) on macOS 13.3 or later. Intel Macs aren't supported. **It has never been tested on a real Mac.** CI builds it on GitHub's Macs, starts it and checks that setup's window opens, but no one has played the game on it yet. Please [report](#problems) what you find, including when it works.
+From 0.2.1 each release includes a Mac download: a native app for Macs with Apple silicon (M1 or newer) on macOS 13.3 or later. Intel Macs aren't supported. **It has had much less play than Windows and Linux,** so expect more rough edges. Please [report](#problems) what you find, including when it works.
 
 The app isn't signed with an Apple account, so the first time macOS refuses to open it. Open System Settings > Privacy & Security and choose **Open Anyway** (macOS 15 and later), or Control-click the app and choose **Open** (macOS 13 and 14). You only do this once. Setup works as on Windows and Linux, and finds RPCS3's Mac app. The game renders on Vulkan through MoltenVK, which comes inside the app. The app doesn't update itself: when a new version is out, download its app and put it in place of the old one.
 
@@ -188,7 +188,7 @@ Online play is on by default and uses this project's own server. Setup asks for 
 ### Not supported yet
 
 - The Japanese and Asian discs without their 1.04 update, the Japanese PlayStation Store version (NPJA00102) and the US demo don't work.
-- Setup can't read ISO files, and it needs RPCS3 to unlock the game's files (or files you decrypted yourself).
+- Setup can't read ISO files, and it needs RPCS3 to prepare the game's files (or files that are already prepared).
 - The Mac version has never been tested on a real Mac, and Intel Macs aren't supported. Linux and the Steam Deck are less tested than Windows.
 
 ### Problems
@@ -210,8 +210,7 @@ On Windows, step 4 downloads FFmpeg's MPEG-2 video decoder for the game's movies
 **From your copy of the game**
 
 - The game disc's files (`PS3_GAME`)
-- RPCS3, to decrypt the game's `EBOOT.BIN`
-- Optional: `libsre.prx` from your PS3 firmware, decrypted. The game doesn't need it; it is only for the `LIBSRE_OWN=0` fallback ([docs/88](docs/88-setup-screens.md)).
+- RPCS3, to prepare the game's `EBOOT.BIN`, and optionally `libsre.prx`: the steps are in [docs/199](docs/199-developer-game-files.md)
 
 **Steps**
 
@@ -222,7 +221,7 @@ On Windows, step 4 downloads FFmpeg's MPEG-2 video decoder for the game's movies
    git clone https://github.com/JonathanDC64/ps3recomp.git
    ```
    `ps3recomp.pin` names the ps3recomp commit this version of the port needs. `python tools/release/pin_ps3recomp.py local` checks your checkout against it.
-2. In RPCS3, decrypt `PS3_GAME/USRDIR/EBOOT.BIN` (*Utilities > Decrypt PS3 Binaries*) to `work/game/EBOOT.ELF`. Copy `PS3_GAME/ICON0.PNG` next to it, for the program's icon.
+2. Prepare `work/game/EBOOT.ELF` and its icon, as [docs/199](docs/199-developer-game-files.md) describes.
 3. Convert the game's main code:
    ```sh
    python ps3recomp/tools/ppu_loader.py work/game/EBOOT.ELF -o work/loader
