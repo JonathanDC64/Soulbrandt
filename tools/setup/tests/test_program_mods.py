@@ -170,6 +170,14 @@ class Reader(unittest.TestCase):
         self.assertEqual((out[0].file, out[0].name), ("bad.yml", ""))
         self.assertIn("not read: line 1: no anchor named nothing", out[0].why)
 
+    def test_nesting_too_deep_is_one_patch(self):
+        # thousands of '[' in one value, then thousands of lines each indented past the last: refused, not a crash
+        deep_lines = "".join(" " * i + "k%d:\n" % i for i in range(3000))
+        for text in ("A: " + "[" * 5000 + "]" * 5000 + "\n", deep_lines):
+            out = pm.pick([("deep.yml", text)], PROG, TITLE, VER)
+            self.assertEqual(len(out), 1)
+            self.assertIn("not read: it nests too deeply", out[0].why)
+
     def test_nothing_for_the_program(self):
         text = ("Version: 1.2\nPPU-1111111111111111111111111111111111111111:\n  X:\n    Patch:\n"
                 "      - [ be32, 0x20000, 1 ]\n")

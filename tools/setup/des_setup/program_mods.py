@@ -519,7 +519,12 @@ class _Reader:
 def read_patch_file(text, name=""):
     """The patch file's root Node (a map). PatchFileError when it can't be read or isn't a patch file."""
     data = text.encode("utf-8", "replace").decode("latin-1")
-    root = _Reader(data).read()
+    try:
+        root = _Reader(data).read()
+    except RecursionError:
+        # (hundreds of '[' in one value, or lines each indented past the last: the reader recurses once a level;
+        # past Python's limit the file is refused like any other one that can't be read, not a crash of the check)
+        raise PatchFileError(0, "it nests too deeply") from None
     if root.kind != MAP:
         raise PatchFileError(root.line, "it isn't a patch file (no 'key:' lines at the top)")
     return root
