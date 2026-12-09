@@ -2255,13 +2255,16 @@ std::string issue_url(const std::string& title, const std::string& what, const s
     constexpr size_t kMax = 1200;
     std::string w = what, d = details;
     const auto size = [&] { return url_encode(w).size() + url_encode(d).size(); };
-    while (size() > kMax && d.size() > 200) {
-        d.resize(d.size() * 9 / 10);
-        d += "\n[...cut: the report file has the rest]";
+    // Each pass keeps a tenth less of the original text, so both loops end however long `what` is. (Cutting the
+    // already cut text with its note added back settles at about 390 bytes of details, above the floor: a long
+    // setup error then never left the first loop.)
+    for (size_t keep = d.size(); size() > kMax && keep > 200;) {
+        keep = keep * 9 / 10;
+        d = details.substr(0, keep) + "\n[...cut: the report file has the rest]";
     }
-    while (size() > kMax && w.size() > 200) {
-        w.resize(w.size() * 9 / 10);
-        w += "\n[...cut]";
+    for (size_t keep = w.size(); size() > kMax && keep > 200;) {
+        keep = keep * 9 / 10;
+        w = what.substr(0, keep) + "\n[...cut]";
     }
     return std::string(kRepositoryUrl) + "/issues/new?template=report.yml&title=" + url_encode(title) +
            "&what=" + url_encode(w) + "&details=" + url_encode(d);
