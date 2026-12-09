@@ -50,6 +50,10 @@ des_session_locked() {
 #   min     minimized, without the focus. A minimized window has no client
 #           area: the Vulkan swap chain lists no HDR colour space there, so
 #           HDR captures stay SDR.
+#   offscreen  shown but never activated, under every other window and left
+#           of every monitor: it presents as a shown window does (frame
+#           generation needs that) and covers nothing. offscreen:WxH sizes it
+#           too (a maximized window's GPU load).
 #   normal  always as usual.
 # A play session (play.sh, DES_KIND=play) always opens as usual, whatever
 # DES_WINDOW says: it goes through desrun.sh too. The A/B tools ask for normal
@@ -66,6 +70,8 @@ des_window_launch() {
   case "$m" in
     min)  DES_LAUNCH=(python "$(cygpath -m "$DES_ROOT/tools/des/winmin.py")") ;;
     hide) DES_LAUNCH=(python "$(cygpath -m "$DES_ROOT/tools/des/winmin.py")" --hide) ;;
+    offscreen) DES_LAUNCH=(python "$(cygpath -m "$DES_ROOT/tools/des/winmin.py")" --offscreen) ;;
+    offscreen:*) DES_LAUNCH=(python "$(cygpath -m "$DES_ROOT/tools/des/winmin.py")" "--offscreen=${m#offscreen:}") ;;
   esac
 }
 
