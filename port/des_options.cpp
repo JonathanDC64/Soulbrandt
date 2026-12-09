@@ -1243,8 +1243,10 @@ extern "C" void des_shadow_dist(ppu_context* ctx, uint32_t addr)
  * The pass's mask (fp 0xB41501) reads the scene depth, and the soft strands
  * of hair are drawn blended without writing depth, so against the sky the
  * mask takes them for sky and gives them the far blur. RSX_BLEND_DEPTH puts
- * their depth in before the mask reads it. Set only when it changes (a knob
- * bump re-reads every knob). */
+ * their depth in before the mask reads it, and only before it
+ * (RSX_BLEND_DEPTH_FP, set with the defaults): the light shafts and the other
+ * effects that read the depth earlier keep the game's. Set only when it
+ * changes (a knob bump re-reads every knob). */
 extern "C" void des_dof(ppu_context* ctx, uint32_t addr)
 {
     (void)addr;
@@ -3901,6 +3903,10 @@ static void run_defaults()
          * shadow map is an atlas of four cascades, 2x2, so each soft shadow
          * tap stays inside the cascade it started in. */
         {"RSX_SHADOW_SOFT_CELLS", "2"},
+        /* Depth of field: Sharp hair (DES_DOF=2, des_dof) gives the hair's
+         * depth to the depth of field's mask only, not to the light shafts
+         * and the other effects that read the scene depth before it. */
+        {"RSX_BLEND_DEPTH_FP", "B41501"},
         /* Motion blur: Camera and objects (DES_MOTION_BLUR=2, des_motion_blur)
          * names the camera blur for the core, which then draws its own blur
          * along each pixel's motion in its place (docs/194 item 9). */
