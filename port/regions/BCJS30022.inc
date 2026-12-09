@@ -269,8 +269,11 @@ DES_REGION_ADDR(0x003DE04C, 0x003DC33C)  /* hook des_area_hook: mr r5,r29, ds_bg
 DES_REGION_ADDR(0x003DE9C8, 0x003DCCB8)  /* hook des_sound_bank_hook: cmplwi r0,8998, a sound bank's release */
 DES_REGION_ADDR(0x003DEC20, 0x003DCF10)  /* hook des_sound_bank_hook: lwz r3,0x14(r31), the sound module's teardown */
 DES_REGION_ADDR(0x003DEF18, 0x003DD208)  /* hook des_sound_bank_hook: lwz r3,0x14(r31), its other teardown */
+DES_REGION_ADDR(0x003DF12C, 0x003DD41C)  /* code read: lwz r30, the sound bank list's TOC slot (des_sound_banks' offsets) */
 DES_REGION_ADDR(0x003DF134, 0x003DD424)  /* hook des_limit_hook: cmplwi r0,8998, a sound bank ID */
+DES_REGION_ADDR(0x003DF150, 0x003DD440)  /* code read: lwz r26, the sound bank list's global (des_sound_banks' offsets) */
 DES_REGION_ADDR(0x003DF2DC, 0x003DD5CC)  /* hook des_limit_hook: cmpwi r27,0, no sound bank slot */
+DES_REGION_ADDR(0x003DF340, 0x003DD630)  /* code read: lwz r4, the bank name's text (des_sound_banks' offsets) */
 DES_REGION_ADDR(0x003E2DF0, 0x003E10E0)  /* hook des_sun_gate */
 DES_REGION_ADDR(0x003E6330, 0x003E4620)  /* hook des_sun_gate */
 DES_REGION_ADDR(0x003E6518, 0x003E4808)  /* hook des_sun_gate */

@@ -31,8 +31,8 @@
  * The three offsets (TOC slot, global, text: -0x7930, -0x8000, -0x7EF0 on the US disc) are not the same on every disc
  * (the Japanese and Asian programs moved them), so they are read from the game's own instructions at the first use:
  * the lwz of the TOC slot and of the global in func_003DF118 (US 0x003DF12C, 0x003DF150) and of the text where it
- * builds the bank's name (0x003DF340), each found from a mapped address of the same function. An instruction that is
- * not the same load (opcode and registers) turns the slots here off for the whole run, with one line on stderr.
+ * builds the bank's name (0x003DF340), each at the running disc's address (port/regions). An instruction that is not
+ * the same load (opcode and registers) turns the slots here off for the whole run, with one line on stderr.
  *
  * Knob (tests): DES_SOUND_BANKS_FILL=<1-16> puts stand-ins (IDs 10001 up, which the game never loads or releases) in
  * that many of the game's 16 free slots at the first load, so the slots here are used with fewer characters. It
@@ -96,21 +96,19 @@ const Offsets& offsets()
     static Offsets o;
     static std::once_flag once;
     std::call_once(once, [] {
-        /* (US address, its word, the mapped US address of this function it is found from) */
-        struct Probe { uint32_t at, word, base; };
+        /* (the running disc's address of the load, its US word: the opcode and registers must be the same) */
+        struct Probe { uint32_t at, word; };
         const Probe p[3] = {
-            {0x003DF12Cu, 0x83C286D0u, 0x003DF134u},   /* lwz r30,-0x7930(r2) */
-            {0x003DF150u, 0x835E8000u, 0x003DF134u},   /* lwz r26,-0x8000(r30) */
-            {0x003DF340u, 0x809E8110u, 0x003DF2DCu},   /* lwz r4,-0x7EF0(r30) */
+            {DES_AT(0x003DF12Cu), 0x83C286D0u},   /* lwz r30,-0x7930(r2) */
+            {DES_AT(0x003DF150u), 0x835E8000u},   /* lwz r26,-0x8000(r30) */
+            {DES_AT(0x003DF340u), 0x809E8110u},   /* lwz r4,-0x7EF0(r30) */
         };
-        const uint32_t base[3] = {DES_AT(0x003DF134u), DES_AT(0x003DF134u), DES_AT(0x003DF2DCu)};
         uint32_t w[3];
         for (int i = 0; i < 3; i++) {
-            const uint32_t addr = base[i] + (p[i].at - p[i].base);
-            w[i] = vm_read32(addr);
+            w[i] = vm_read32(p[i].at);
             if ((w[i] >> 16) != (p[i].word >> 16)) {
                 std::fprintf(stderr, "[sound] extra bank slots off: the game's instruction at 0x%08X is not the expected load (0x%08X)\n",
-                             addr, w[i]);
+                             p[i].at, w[i]);
                 return;
             }
         }
@@ -118,7 +116,7 @@ const Offsets& offsets()
         for (int i = 1; i < 3; i++)
             if (((w[i] >> 16) & 31u) != toc_reg) {
                 std::fprintf(stderr, "[sound] extra bank slots off: the load at 0x%08X does not use the TOC slot's register\n",
-                             base[i] + (p[i].at - p[i].base));
+                             p[i].at);
                 return;
             }
         o.toc = int16_t(w[0] & 0xFFFFu);
