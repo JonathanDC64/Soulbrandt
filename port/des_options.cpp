@@ -1253,8 +1253,10 @@ extern "C" void des_dof(ppu_context* ctx, uint32_t addr)
     static int core_on = -1;
     const int want = mode == 2 ? 1 : 0;
     if (want != core_on) {
+        /* At the start with the row at its default, the core's own knob is left as it is
+         * (its default is off): a RSX_BLEND_DEPTH set by hand is kept until the row changes. */
+        if (core_on >= 0 || want) ps3_setenv("RSX_BLEND_DEPTH", want ? "1" : "0");
         core_on = want;
-        ps3_setenv("RSX_BLEND_DEPTH", want ? "1" : "0");
     }
     if (mode != 0) return;
     const uint32_t blend = (uint32_t)ctx->gpr[1] + 0xD0u;
@@ -1339,8 +1341,10 @@ extern "C" void des_motion_blur(ppu_context* ctx, uint32_t addr)
     static int shutter_q = 0;   /* the shutter in 1/16ths, as last set */
     const int want = mode == 2 ? 1 : 0;
     if (want != core_on) {
+        /* At the start with the row at its default, the core's own knob is left as it is
+         * (its default is off): a RSX_MBLUR set by hand is kept until the row changes. */
+        if (core_on >= 0 || want) ps3_setenv("RSX_MBLUR", want ? "1" : "0");
         core_on = want;
-        ps3_setenv("RSX_MBLUR", want ? "1" : "0");
     }
     if (!want) return;
     const float dt = vm_readf(DES_AT(kFrameDt));
