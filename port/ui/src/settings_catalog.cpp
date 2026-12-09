@@ -171,16 +171,13 @@ RowDesc with_notes(RowDesc row, std::function<std::vector<Note>()> notes) {
 #if defined(_WIN32)
 constexpr const char* kUpscalerHelp =
     "What smooths the edges and scales the 3D picture up to the window, in place of "
-    "Anti-aliasing. TAA blends several frames, so thin railings and branches stop shimmering. FSR "
-    "3.1 (AMD) is steadier on fine edges; it downloads AMD's files (73 to 87 MB, by renderer) the first time. DLSS "
-    "(NVIDIA RTX cards) is the sharpest; it downloads NVIDIA's files (72 MB) the first time and "
-    "builds a small part on this PC.";
+    "Anti-aliasing. TAA blends several frames, so thin railings and branches stop shimmering. FSR 3.1 (AMD) is "
+    "steadier on fine edges, DLSS (NVIDIA RTX cards) the sharpest. Both download their files the first time you "
+    "pick them.";
 constexpr const char* kFgHelp =
-    "Makes extra frames between the game's own, so motion looks smoother. FSR 3.1 needs TAA, FSR 3.1 "
-    "or DLSS as the Upscaler; DLSS needs FSR 3.1 or DLSS. FSR 3.1 (AMD) runs on any graphics card; "
-    "it downloads one file from AMD (30 to 37 MB, by renderer) the first time. DLSS (NVIDIA RTX 40 series and newer) "
-    "downloads NVIDIA's files (9 to 72 MB, by renderer) the first time and builds a small part on this PC. "
-    "Works with HDR.";
+    "Makes extra frames between the game's own, so motion looks smoother. FSR 3.1 needs TAA, FSR 3.1 or DLSS as the "
+    "Upscaler; DLSS needs FSR 3.1 or DLSS. FSR 3.1 (AMD) runs on any graphics card, DLSS on an NVIDIA RTX 40 series "
+    "or newer. Both download their files the first time. Works with HDR.";
 #elif defined(__APPLE__)
 constexpr const char* kUpscalerHelp =
     "What smooths the edges and scales the 3D picture up to the window, in place of Anti-aliasing. TAA blends several "
@@ -192,14 +189,12 @@ constexpr const char* kFgHelp =
 #else
 constexpr const char* kUpscalerHelp =
     "What smooths the edges and scales the 3D picture up to the window, in place of Anti-aliasing. TAA blends several "
-    "frames, so thin railings and branches stop shimmering. FSR 3.1 (AMD) is steadier on fine edges; it downloads its "
-    "files (3 MB) the first time. DLSS (NVIDIA RTX cards) is the sharpest; it downloads NVIDIA's files (69 MB) the first "
-    "time and builds a small part on this PC.";
+    "frames, so thin railings and branches stop shimmering. FSR 3.1 (AMD) is steadier on fine edges, DLSS (NVIDIA RTX "
+    "cards) the sharpest. Both download their files the first time you pick them.";
 constexpr const char* kFgHelp =
     "Makes extra frames between the game's own, so motion looks smoother. FSR 3.1 needs TAA, FSR 3.1 or DLSS as the "
-    "Upscaler; DLSS needs FSR 3.1 or DLSS. FSR 3.1 (AMD) runs on any graphics card; it downloads 1 to 3 MB the first "
-    "time. DLSS (NVIDIA RTX 40 series and newer) downloads NVIDIA's files (69 MB, DLSS's) the first time and builds a "
-    "small part on this PC. Works with HDR.";
+    "Upscaler; DLSS needs FSR 3.1 or DLSS. FSR 3.1 (AMD) runs on any graphics card, DLSS on an NVIDIA RTX 40 series "
+    "or newer. Both download their files the first time. Works with HDR.";
 #endif
 
 // RSX_FG: 0 off, 1 FSR 3.1, 2 DLSS. Live: the core makes the swap chain again for the engine picked, between two frames
@@ -581,11 +576,9 @@ std::vector<TabDesc> make_tabs() {
             own_setting(choice("Frame rate counter", "fps_counter",
                 {{"0", "Off"}, {"1", "Frame rate"}, {"2", "Frame rate and frame times"}},
                 "Shows the game's frame rate at the top of the screen, to see how a mod or a setting runs. Frame times "
-                "adds a graph of the last 120 frames, with a line at the frame time Frame rate allows (with Unlocked, "
-                "a typical frame's); a frame that came late shows in amber. The 1% low is the frame rate of the "
-                "slowest 1% of the frames of the last 10 seconds, so a load shows in it for a while. While frame generation "
-                "makes frames, the frame rate is the frames shown, and a small line under it gives the game's own rate and "
-                "the amount (Base 170, DLSS FG x2); when it makes none, that line says why (paused, or off).")),
+                "adds a graph of the last 120 frames; a frame that came late shows in amber. The 1% low is the frame "
+                "rate of the slowest 1% of the last 10 seconds. While frame generation makes frames, a small line "
+                "under the counter gives the game's own rate and the amount.")),
             own_setting(choice("Counter position", "fps_counter_at",
                 {{"", "Top right"}, {"centre", "Top centre"}, {"left", "Top left"}},
                 "Where the frame rate counter sits. Top right is above the area name; Top left covers the HUD's bars "
@@ -763,12 +756,9 @@ std::vector<TabDesc> make_tabs() {
                     return list;
                 }},
                 .help = "How many frames are shown for each frame the game draws. Auto picks the most that fit your "
-                        "display at the game's frame rate: 2x at 60 fps on a 120 Hz display, and none when 2x would pass "
-                        "the display's refresh rate. It makes 3x or 4x only when the game draws 45 fps or more; below "
-                        "that it stays at 2x. With the frame rate unlocked Auto makes 2x on a display of 120 Hz or more. "
-                        "For more frames than the display shows, pick an amount and turn V-sync off; with V-sync on, the "
-                        "frames shown are held just under its refresh rate. FSR 3.1 makes 2x; DLSS up to what "
-                        "the card makes (2x on an RTX 40 series). Frame generation pauses while this menu is open.",
+                        "display at the game's frame rate. For more frames than the display shows, pick an amount and "
+                        "turn V-sync off. FSR 3.1 makes 2x; DLSS up to what the card makes. Frame generation pauses "
+                        "while this menu is open.",
                 .notes = fg_amount_notes})),
             reflex_row(),
 #endif
@@ -973,13 +963,10 @@ std::vector<TabDesc> make_tabs() {
                 "the original."),
             choice("Forward attack", "DES_KICK", {{"0", "Forward + attack", true}, {"1", "Own key"}},
                 "The forward attack is the kick, or with a weapon held in both hands that weapon's forward attack."
-                "<br/><br/>Forward + attack: push the left stick forward as you attack, as in the original.<br/><br/>"
-                "Own key: attacking never does it. "
-                "The Kick (own key) row in Change Buttons, Keyboard and mouse, does it instead, and on a gamepad the "
-                "Kick row in Change Buttons, Gamepad: the button you choose there kicks and does nothing else. A "
-                "back button or paddle works too, when the pad reports it. With no key or button set, there's no "
-                "forward attack. Choosing a Kick key or button there sets this to Own key.<br/><br/>Only your own "
-                "moves change; other players see them as usual."),
+                "<br/>Forward + attack: push the left stick forward as you attack, as in the original.<br/>"
+                "Own key: attacking never does it. The Kick rows in Change Buttons do it instead (Keyboard and mouse, "
+                "Gamepad), and choosing a key or button there sets this to Own key. With none set, there is no "
+                "forward attack."),
             info("Keyboard and mouse", "WASD, mouse, Space",
                 "As in the Souls games on PC:<br/>"
                 "<b>W A S D</b> move &nbsp; <b>Left Alt</b> (held) walk &nbsp; <b>Mouse</b> camera (Mouse look, "
