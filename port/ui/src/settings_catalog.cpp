@@ -185,7 +185,7 @@ constexpr const char* kFgHelp =
 constexpr const char* kUpscalerHelp =
     "What smooths the edges and scales the 3D picture up to the window, in place of Anti-aliasing. TAA blends several "
     "frames, so thin railings and branches stop shimmering. FSR 3.1 (AMD) is steadier on fine edges; it downloads its "
-    "files (3 MB) the first time. DLSS needs an NVIDIA graphics card.";
+    "files (3 MB) the first time. DLSS is not available on a Mac.";
 constexpr const char* kFgHelp =
     "Makes extra frames between the game's own, so motion looks smoother. It needs TAA or FSR 3.1 as the Upscaler. "
     "FSR 3.1 (AMD) downloads 1 to 3 MB the first time.";
@@ -637,7 +637,11 @@ std::vector<TabDesc> make_tabs() {
                         std::vector<Choice> list = {{"0", "Off", true}, {"3", "TAA"}};
                         list.push_back({"4", "FSR 3.1"});  // (on both renderers: AMD's files for the one in use)
                         list.push_back({"5", "DLSS", false,  // (both renderers too: one bridge holds both halves)
+#if defined(__APPLE__)
+                            "not on a Mac"});  // (NVIDIA's DLSS has no Mac version)
+#else
                             !hooks::nvidia_gpu() ? "needs an NVIDIA RTX card" : ""});
+#endif
                         return list;
                     },
                     .counts_as = upscaler_row_value,
