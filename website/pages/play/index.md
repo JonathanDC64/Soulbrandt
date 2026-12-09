@@ -16,10 +16,10 @@
     The update for the Japanese and Asian discs can be a folder or a `.pkg` file, which setup has RPCS3 install.
     Setup can't read ISO files yet.
 
-- **RPCS3**, the free PS3 emulator. Setup has it unlock the game's encrypted files. You don't need the PS3 system
-  software. If you'd rather decrypt the files yourself, setup shows how.
+- **RPCS3**, the free PS3 emulator. Setup uses it to prepare the game's files. You don't need the PS3 system
+  software. If your game files are already prepared, setup can use them as they are, and shows how.
 - **Windows 10 or 11** (64-bit) with a graphics card that supports DirectX 12, or **Linux**, or a **Mac** with Apple
-  silicon on macOS 13.3 or later (untested). See [Linux and Mac](linux-and-mac.md).
+  silicon on macOS 13.3 or later (less tested). See [Linux and Mac](linux-and-mac.md).
 - **A processor with SSE4.1**, which most have since about 2011.
 - **An internet connection during setup.** Setup downloads a compiler and Python (about 60 MB on Windows, about
   130 MB on Linux). If a download fails, setup says why, and gives the file's address and the folder to put your own
@@ -34,10 +34,10 @@
    `DemonsSoulsRecomp-X.Y.Z-...`.)
 2. Start `Soulbrandt.exe` (on Linux `Soulbrandt`, on a Mac `Soulbrandt.app`). Setup opens.
 3. Pick how setup gets your game's files:
-    - **Import from RPCS3**: setup finds the game in RPCS3's list and has RPCS3 unlock its files. It can bring your
+    - **Import from RPCS3**: setup finds the game in RPCS3's list and prepares its files with RPCS3. It can bring your
       save, trophies and some settings across too.
-    - **I have decrypted files**: your disc copy, plus the 27 files you decrypted yourself (`EBOOT.elf` and the
-      `.sdat` files).
+    - **I have decrypted files**: for game files that are already prepared: your disc copy, plus the 27 prepared
+      files (`EBOOT.elf` and the `.sdat` files).
     - **Show me how**: step by step, with free tools only.
 4. Start the build. It runs on your PC and can take a while; setup shows an estimate first. You can stop it and carry
    on later. It needs about 4 GB free where it builds; press **Change** next to **Build folder** to build on another

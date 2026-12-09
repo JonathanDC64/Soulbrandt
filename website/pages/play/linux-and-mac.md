@@ -24,10 +24,9 @@ Linux is newer and less tested than Windows. Players run it on desktop Linux and
 From 0.2.1 each release includes a native app for Macs with Apple silicon (M1 or newer) on macOS 13.3 or later.
 Intel Macs aren't supported.
 
-!!! warning "Untested"
-    The Mac version has never been tested on a real Mac. Automated builds start it and check that setup's window
-    opens, but no one has played the game on it yet. Please [report](../help/index.md) what you find, including when
-    it works.
+!!! warning "Less tested"
+    The Mac version has had much less play than Windows and Linux, so expect more rough edges. Please
+    [report](../help/index.md) what you find, including when it works.
 
 The app isn't signed with an Apple account, so the first time macOS refuses to open it. Open System Settings >
 Privacy & Security and choose **Open Anyway** (macOS 15 and later), or Control-click the app and choose **Open**
