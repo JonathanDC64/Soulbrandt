@@ -329,6 +329,15 @@ int run_case(const std::string& name) {
         check(env("RSX_BACKEND").empty(), "not applied before a restart: " + env("RSX_BACKEND"));
         const std::string ini = read_text(std::filesystem::path(data) / "settings.ini");
         check((ini.find("RSX_BACKEND = vulkan\n") != std::string::npos) == g_row, "settings.ini's line");
+    } else if (name == "dof-old") {  // Depth of field's old third choice (2, Sharp hair): On, with the Sharp hair row on
+        check(settings::get("DES_DOF") == "1" && settings::get("DES_DOF_SHARP") == "1",
+              "DES_DOF " + settings::get("DES_DOF") + ", DES_DOF_SHARP " + settings::get("DES_DOF_SHARP"));
+        check(env("DES_DOF") == "1" && env("DES_DOF_SHARP") == "1",
+              "applied: DES_DOF=" + env("DES_DOF") + " DES_DOF_SHARP=" + env("DES_DOF_SHARP"));
+        settings::store("setup_preset", "balanced");  // (settings.ini written, every key in it)
+        const std::string ini = read_text(std::filesystem::path(data) / "settings.ini");
+        check(ini.find("DES_DOF = 1\n") != std::string::npos && ini.find("DES_DOF_SHARP = 1\n") != std::string::npos,
+              "settings.ini's lines");
     } else {
         std::printf("    unknown case %s\n", name.c_str());
         return 2;
@@ -397,6 +406,7 @@ const Case kCases[] = {
     {"sword-picked", "DES_CURSOR_SWORD = regalia\n", {}},
     {"sword-old", "RSX_BACKEND = d3d12\n", {}},                     // a file with no sword in it
     {"sword-empty", "DES_CURSOR_SWORD = \n", {}},
+    {"dof-old", "DES_DOF = 2\n", {}},                               // a file from before the Sharp hair row
 };
 
 }  // namespace
