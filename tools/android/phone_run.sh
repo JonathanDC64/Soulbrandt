@@ -34,6 +34,7 @@ adb shell am force-stop "$PKG" || true
 bash "$push" "$serial" apk "$(cygpath -w "$APK")"
 bash "$push" "$serial" module "$(cygpath -w "$MODULE")" | tail -1
 bash "$push" "$serial" inputs
+bash "$push" "$serial" index "$(cygpath -w port/data/pso_index)" | tail -1
 if ! adb shell test -f "$SD/Games/DemonsSouls/PS3_GAME/PARAM.SFO"; then
   [ -n "${PS3_VFS_ROOT:-}" ] && [ -d "$PS3_VFS_ROOT/PS3_GAME" ] || { echo "No game folder: set PS3_VFS_ROOT." >&2; exit 1; }
   echo "copying the game folder (once; a few minutes)"

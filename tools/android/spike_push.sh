@@ -3,6 +3,7 @@
 #   spike_push.sh <serial> game <game folder>      the game folder as is, to /sdcard/Games/DemonsSouls
 #   spike_push.sh <serial> inputs [<folder>]       setup's prepared copies (default: setup's data folder's inputs/)
 #   spike_push.sh <serial> module <des_game.so>    the module into the app's private folder, read-only
+#   spike_push.sh <serial> index <folder>          the pipeline indexes (port/data/pso_index) into the app's folder
 #   spike_push.sh <serial> knobs [KEY=VALUE ...]   Soulbrandt/knobs.txt: where the files are, plus developer knobs
 #   spike_push.sh <serial> save <folder>           a save folder's contents to Soulbrandt/savedata
 #   spike_push.sh <serial> apk <apk>               install (or reinstall) the app and grant all-files access
@@ -36,6 +37,14 @@ module)
   adb push "$1" /data/local/tmp/des_game.so | tail -1
   adb shell run-as "$PKG" sh -c "'mkdir -p files && rm -f files/des_game.so && cp /data/local/tmp/des_game.so files/des_game.so && chmod 0500 files/des_game.so && ls -l files/des_game.so'"
   adb shell rm -f /data/local/tmp/des_game.so
+  ;;
+index)
+  # The pipeline indexes (port/data/pso_index/*.tsv) where a release keeps them, under the app's folder: the start
+  # builds their pipelines before play, as on the PC (des_prework.cpp read_index).
+  adb shell rm -rf /data/local/tmp/pso_index
+  adb push "$1" /data/local/tmp/pso_index | tail -1
+  adb shell run-as "$PKG" sh -c "'mkdir -p files/setup/port/data/pso_index && cp /data/local/tmp/pso_index/*.tsv files/setup/port/data/pso_index/ && ls files/setup/port/data/pso_index'"
+  adb shell rm -rf /data/local/tmp/pso_index
   ;;
 knobs)
   tmp="$(mktemp)"
