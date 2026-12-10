@@ -1,0 +1,64 @@
+#!/bin/bash
+# Configures an Android build (docs/200): the runtime, the host (libmain.so) or the game module (des_game.so).
+#
+#   tools/android/configure.sh rt|host|module <abi>      abi: arm64-v8a, or x86_64 for the emulator only
+#
+# Build dirs: work/android/rt-<abi>, host-<abi>, mod-<abi>. Then:
+#   ninja -C work/android/rt-<abi> ps3recomp_runtime      (only that target: the rest are PC tests)
+#   ninja -C work/android/host-<abi>                      -> libmain.so (strip --strip-debug before the APK)
+#   ninja -C work/android/mod-<abi> -j5 des_game          -> des_game.so
+# The host needs the runtime built first. The module needs the lift as the PC build has it: RECOMP_DIR below, with
+# the SPU, libsre and gen folders where the PC build reads them (ps3recomp/work_spu, work/libsre, port/gen).
+#
+# Environment:
+#   ANDROID_NDK_HOME   the NDK (default: the newest under the SDK's ndk/)
+#   ANDROID_HOME       the SDK (default: %LOCALAPPDATA%/Android/Sdk)
+#   DES_LIFT           the lift's recomp folder (default: work/recomp, else setup's setup-data/work/recomp)
+set -euo pipefail
+
+what=${1:-}
+abi=${2:-}
+case "$what" in rt|host|module) ;; *) echo "usage: configure.sh rt|host|module arm64-v8a|x86_64" >&2; exit 2;; esac
+case "$abi" in arm64-v8a|x86_64) ;; *) echo "configure.sh: abi is arm64-v8a or x86_64" >&2; exit 2;; esac
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$root"
+
+sdk=${ANDROID_HOME:-${LOCALAPPDATA:-}/Android/Sdk}
+ndk=${ANDROID_NDK_HOME:-}
+if [ -z "$ndk" ]; then
+    ndk=$(ls -d "$sdk"/ndk/* 2>/dev/null | sort -V | tail -1 || true)
+fi
+[ -f "$ndk/build/cmake/android.toolchain.cmake" ] || { echo "configure.sh: no NDK (set ANDROID_NDK_HOME)" >&2; exit 1; }
+
+lift=${DES_LIFT:-}
+if [ -z "$lift" ]; then
+    if [ -d work/recomp ]; then lift="$root/work/recomp"
+    else lift="${LOCALAPPDATA:-}/Soulbrandt/setup-data/work/recomp"; fi
+fi
+
+common=(-G Ninja -DCMAKE_BUILD_TYPE=Release
+        "-DCMAKE_TOOLCHAIN_FILE=$ndk/build/cmake/android.toolchain.cmake"
+        "-DANDROID_ABI=$abi" -DANDROID_PLATFORM=android-33 -DANDROID_STL=c++_static)
+port_common=(-DDES_SPLIT=ON -DDES_SPLIT_FREESTANDING=ON -DDES_VKD3D=OFF -DDES_UI=OFF -DDES_DEV=OFF)
+
+case "$what" in
+rt)
+    cmake -S ps3recomp -B "work/android/rt-$abi" "${common[@]}" -DPS3RECOMP_BUILD_TESTS=OFF \
+          -DPS3RECOMP_RSX_HAL=ON -DPS3RECOMP_GAME_SPLIT=ON -DPS3RECOMP_NO_DECRYPT=ON
+    ;;
+host)
+    [ -d "$lift" ] || { echo "configure.sh: no lift at $lift (set DES_LIFT)" >&2; exit 1; }
+    cmake -S port -B "work/android/host-$abi" "${common[@]}" "${port_common[@]}" -DDES_HOST_ONLY=ON \
+          -DDES_REQUIRE_PIN=OFF "-DRECOMP_DIR=$lift" \
+          "-DPS3RECOMP_SPLIT_LIB=$root/work/android/rt-$abi/libps3recomp_runtime.a"
+    ;;
+module)
+    [ -d "$lift" ] || { echo "configure.sh: no lift at $lift (set DES_LIFT)" >&2; exit 1; }
+    # (The module links no runtime: an empty archive stands in for the one the configure step asks for.)
+    mkdir -p work/android/split-stub
+    [ -f work/android/split-stub/libps3recomp_runtime.a ] || : > work/android/split-stub/libps3recomp_runtime.a
+    cmake -S port -B "work/android/mod-$abi" "${common[@]}" "${port_common[@]}" -DDES_HOST_ONLY=OFF \
+          "-DRECOMP_DIR=$lift" "-DPS3RECOMP_SPLIT_LIB=$root/work/android/split-stub/libps3recomp_runtime.a"
+    ;;
+esac

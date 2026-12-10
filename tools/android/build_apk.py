@@ -1,0 +1,84 @@
+"""Build the Soulbrandt APK without Gradle (spike).
+
+py -3 -I tools/android/build_apk.py --abi x86_64 --lib <libmain.so> --sdl-src <SDL source folder> --out <apk>
+"""
+import argparse
+import glob
+import os
+import shutil
+import subprocess
+import sys
+import zipfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/")
+SDK = os.environ.get("ANDROID_HOME") or os.path.join(os.environ["LOCALAPPDATA"], "Android", "Sdk")
+JDK = os.environ.get("JAVA_HOME") or os.path.join(os.environ["LOCALAPPDATA"], "Android", "jdk-17")
+BT = os.path.join(SDK, "build-tools", "35.0.0")
+ANDROID_JAR = os.path.join(SDK, "platforms", "android-35", "android.jar")
+APP = os.path.join(ROOT, "port", "android")
+
+
+def run(cmd):
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit("failed: %s\n%s%s" % (" ".join(cmd), r.stdout, r.stderr))
+    return r.stdout
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--abi", required=True, choices=["arm64-v8a", "x86_64"])
+    ap.add_argument("--lib", required=True)
+    ap.add_argument("--sdl-src", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--keystore", default=ROOT + "/work/android/debug.keystore")
+    a = ap.parse_args()
+
+    tmp = os.path.join(ROOT, "work", "android", "apk-build")
+    shutil.rmtree(tmp, ignore_errors=True)
+    classes = os.path.join(tmp, "classes")
+    os.makedirs(classes)
+
+    # Java: SDL's glue (read from the SDL source folder) plus ours
+    sdl_java = glob.glob(os.path.join(a.sdl_src, "android-project", "app", "src", "main", "java", "org", "libsdl", "app", "*.java"))
+    if not sdl_java:
+        sys.exit("no SDL java files under " + a.sdl_src)
+    srcs = sdl_java + glob.glob(os.path.join(APP, "java", "org", "soulbrandt", "app", "*.java"))
+    run([os.path.join(JDK, "bin", "javac.exe"), "--release", "17", "-nowarn", "-cp", ANDROID_JAR, "-d", classes] + srcs)
+    class_files = glob.glob(os.path.join(classes, "**", "*.class"), recursive=True)
+    run([os.path.join(BT, "d8.bat"), "--min-api", "33", "--lib", ANDROID_JAR, "--output", tmp] + class_files)
+
+    # Manifest and resources
+    res_zip = os.path.join(tmp, "res.zip")
+    run([os.path.join(BT, "aapt2.exe"), "compile", "--dir", os.path.join(APP, "res"), "-o", res_zip])
+    base = os.path.join(tmp, "base.apk")
+    run([os.path.join(BT, "aapt2.exe"), "link", "-o", base, "-I", ANDROID_JAR,
+         "--manifest", os.path.join(APP, "AndroidManifest.xml"), "--min-sdk-version", "33",
+         "--target-sdk-version", "35", res_zip])
+
+    # classes.dex and the native library, stored uncompressed
+    unaligned = os.path.join(tmp, "unaligned.apk")
+    with zipfile.ZipFile(base) as zin, zipfile.ZipFile(unaligned, "w", zipfile.ZIP_DEFLATED) as z:
+        for item in zin.infolist():
+            z.writestr(item, zin.read(item.filename))
+        z.write(os.path.join(tmp, "classes.dex"), "classes.dex", zipfile.ZIP_STORED)
+        z.write(a.lib, "lib/%s/libmain.so" % a.abi, zipfile.ZIP_STORED)
+
+    aligned = os.path.join(tmp, "aligned.apk")
+    run([os.path.join(BT, "zipalign.exe"), "-f", "-P", "16", "4", unaligned, aligned])
+
+    if not os.path.isfile(a.keystore):
+        os.makedirs(os.path.dirname(a.keystore), exist_ok=True)
+        run([os.path.join(JDK, "bin", "keytool.exe"), "-genkeypair", "-keystore", a.keystore,
+             "-storepass", "android", "-keypass", "android", "-alias", "debug", "-keyalg", "RSA",
+             "-keysize", "2048", "-validity", "10000", "-dname", "CN=Soulbrandt Debug"])
+    jar = os.path.join(BT, "lib", "apksigner.jar")
+    java = os.path.join(JDK, "bin", "java.exe")
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    run([java, "-jar", jar, "sign", "--ks", a.keystore, "--ks-pass", "pass:android",
+         "--key-pass", "pass:android", "--ks-key-alias", "debug", "--out", a.out, aligned])
+    run([java, "-jar", jar, "verify", a.out])
+    print("%s  %d bytes" % (a.out, os.path.getsize(a.out)))
+
+
+main()
