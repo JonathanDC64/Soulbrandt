@@ -512,6 +512,7 @@ std::string target_stamp(const char* cache, std::string& stamp)
 {
     if (s_target == RSX_PRECOMPILE_D3D12) return std::string(cache) + kSep + "precompile.stamp";
     const rsx_shader_precompile_sink* k = rsx_shader_precompile_current();
+    rsx_shader_precompile_spv_probe();   /* (the spv files' names carry the device's options: before tag and pass) */
     char tag[512] = "";
     if (k->tag) k->tag(tag, sizeof tag);
     stamp += std::string("target ") + k->name + " " + tag + "\n";
