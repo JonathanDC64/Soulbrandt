@@ -32,8 +32,9 @@ inputs)
   ;;
 module)
   # adb can't write the app's private folder: stage in /data/local/tmp, copy in as the app (a debuggable build).
+  # (files/ exists only once the app has run: a fresh install has none.)
   adb push "$1" /data/local/tmp/des_game.so | tail -1
-  adb shell run-as "$PKG" sh -c "'rm -f files/des_game.so && cp /data/local/tmp/des_game.so files/des_game.so && chmod 0500 files/des_game.so && ls -l files/des_game.so'"
+  adb shell run-as "$PKG" sh -c "'mkdir -p files && rm -f files/des_game.so && cp /data/local/tmp/des_game.so files/des_game.so && chmod 0500 files/des_game.so && ls -l files/des_game.so'"
   adb shell rm -f /data/local/tmp/des_game.so
   ;;
 knobs)
