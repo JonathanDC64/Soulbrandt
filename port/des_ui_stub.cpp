@@ -73,4 +73,10 @@ int des_ui_keyboard_ready(void) {
     return 0;
 }
 
+void des_report_flip_hook(void) {}  // (no report: no DES_HANG_AT_FRAME)
+
+int des_icon_render(const char*, const char*) {
+    return 1;  // (no UI: no icon tool; the --icon switch fails)
+}
+
 }  // extern "C"

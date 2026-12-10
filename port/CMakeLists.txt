@@ -652,10 +652,12 @@ if(DES_SPLIT)
     if(WIN32 AND NOT MSVC)
         message(FATAL_ERROR "DES_SPLIT needs clang-cl")
     endif()
-    # (Apple's clang says AppleClang.)
-    if(NOT WIN32 AND NOT ((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE) AND CMAKE_C_COMPILER_ID MATCHES "Clang"
-                          AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND CMAKE_SIZEOF_VOID_P EQUAL 8))
-        message(FATAL_ERROR "DES_SPLIT off Windows needs x86-64 Linux or a Mac, and clang for C and C++")
+    # (Apple's clang says AppleClang. Android, docs/200: the NDK's toolchain file, arm64-v8a, or x86_64 for the
+    # emulator.)
+    if(NOT WIN32 AND NOT ((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Android" OR APPLE)
+                          AND CMAKE_C_COMPILER_ID MATCHES "Clang" AND CMAKE_CXX_COMPILER_ID MATCHES "Clang"
+                          AND CMAKE_SIZEOF_VOID_P EQUAL 8))
+        message(FATAL_ERROR "DES_SPLIT off Windows needs x86-64 Linux, Android or a Mac, and clang for C and C++")
     endif()
     if(NOT WIN32 AND NOT DES_SPLIT_FREESTANDING)
         message(FATAL_ERROR "DES_SPLIT on Linux builds des_game.so freestanding only: add -DDES_SPLIT_FREESTANDING=ON")
@@ -850,12 +852,19 @@ if(DES_SPLIT)
         endif()
     endforeach()
     list(REMOVE_ITEM _des_boot_LINK_LIBRARIES ps3recomp_runtime)
-    add_executable(des_host
+    set(_des_host_files
         ${_des_host_src}
         "${PS3RECOMP_DIR}/runtime/ppu/game_host.c"              # loads des_game.dll (des_game.so)
         "${CMAKE_CURRENT_SOURCE_DIR}/des_game_host.cpp"         # the lifted functions the port calls
         "${CMAKE_CURRENT_SOURCE_DIR}/des_game_title.c"          # the port functions the lift calls
     )
+    if(ANDROID)
+        # An app's code is a shared library: SDL's Java glue loads libmain.so and calls SDL_main in it (docs/200).
+        add_library(des_host SHARED ${_des_host_files})
+        set_target_properties(des_host PROPERTIES OUTPUT_NAME main POSITION_INDEPENDENT_CODE ON)
+    else()
+        add_executable(des_host ${_des_host_files})
+    endif()
     target_include_directories(des_host PRIVATE ${_des_boot_INCLUDE_DIRECTORIES} "${DES_SPLIT_GEN}")
     target_compile_definitions(des_host PRIVATE ${_des_boot_COMPILE_DEFINITIONS} PS3_GAME_SPLIT
         PS3_GAME_MODULE_NAME="${DES_GAME_MODULE}" PS3_GAME_MODULE_INIT="des_game_init")
@@ -872,6 +881,12 @@ if(DES_SPLIT)
             "-framework ForceFeedback" "-framework Foundation" "-framework GameController" "-framework IOKit"
             "-framework Metal" "-framework QuartzCore" "-weak_framework CoreHaptics"
             "-weak_framework UniformTypeIdentifiers" iconv)
+    endif()
+    if(ANDROID)
+        # What SDL3's static library takes from Android, which an imported library does not carry. SDL_main (boot_main.cpp)
+        # and JNI_OnLoad (SDL3's, which registers its natives) are named for the link so it keeps and exports them.
+        target_link_libraries(des_host PRIVATE log android OpenSLES GLESv1_CM GLESv2 dl)
+        target_link_options(des_host PRIVATE "-Wl,-u,JNI_OnLoad" "-Wl,-u,SDL_main" "-Wl,-z,max-page-size=16384")
     endif()
     target_link_options(des_host PRIVATE "${_des_map}des_host.map")
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -959,7 +974,7 @@ else()
 endif()
 # On Linux the switch is built only with the D3D12 backend on vkd3d; a Mac has it with the Vulkan backend alone
 # (rsx_out.c).
-if(_des_hal AND NOT WIN32 AND NOT APPLE AND NOT DES_VKD3D)
+if(_des_hal AND NOT WIN32 AND NOT APPLE AND NOT ANDROID AND NOT DES_VKD3D)
     message(STATUS "des_boot: the runtime's route switch needs vkd3d (DES_VKD3D); the renderer calls stay direct")
     set(_des_hal OFF)
 endif()

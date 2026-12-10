@@ -196,6 +196,10 @@ std::filesystem::path exe_dir()
 #if defined(__APPLE__)
     const std::string p = self_exe();
     return p.empty() ? std::filesystem::path() : std::filesystem::path(p).parent_path();
+#elif defined(__ANDROID__)
+    // An app has no exe folder: its private folder, which the Java side names (docs/200).
+    const char* files = std::getenv("DES_ANDROID_FILES");
+    return files && *files ? std::filesystem::path(files) : std::filesystem::path();
 #else
     std::error_code ec;
     const std::filesystem::path p = std::filesystem::read_symlink("/proc/self/exe", ec);
