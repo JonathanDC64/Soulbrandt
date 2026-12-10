@@ -22,7 +22,10 @@
     <!-- The game folder and the Soulbrandt folder live in shared storage -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
+    <!-- appCategory/isGame: the phone treats the app as a game (its game modes and game clock handling) -->
     <application android:label="@string/app_name"
+        android:appCategory="game"
+        android:isGame="true"
         android:theme="@style/AppTheme"
         android:debuggable="true"
         android:allowBackup="false"
