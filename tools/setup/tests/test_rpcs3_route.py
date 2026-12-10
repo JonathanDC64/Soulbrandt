@@ -451,6 +451,24 @@ class CheckLinesTest(Base):
                                       f"@error rpcs3 check RPCS3 is not in {self.t.base / 'gone'} any more.",
                                       "@done fix"])
 
+    def test_a_moved_game_counts_the_unlocked_files_kept(self):
+        # Issue #927: built on the RPCS3 route, then the game folder moved. The start screen's "Choose the game
+        # folder" checks the new folder without RPCS3, and the files RPCS3 unlocked are only in inputs/.
+        self.lib.games(f"BLUS30443: {self.t.dump.as_posix()}/\n")
+        self.lib.user("00000001", "User")
+        rc, lines = self.t.run()
+        self.assertEqual(rc, 0, lines)
+        moved = self.t.base / "moved" / "game"
+        moved.parent.mkdir()
+        self.t.dump.rename(moved)
+        for check_only, phases in ((True, ("check",)), (False, ("check", "stage"))):
+            with self.subTest(check_only=check_only):
+                rc, lines = self.t.run(phases=phases, request=pipeline.make_request(moved), check_only=check_only)
+                self.assertEqual(rc, 0, lines)
+                self.assertFalse([x for x in lines if x.startswith("@check ") and not x.startswith("@check ok ")],
+                                 lines)
+        self.assertEqual(len(self.t.calls()), 1)              # (nothing unlocked again)
+
     def test_check_command(self):
         """`check --rpcs3` without GAME: human lines, the game from the library, nothing written."""
         self.lib.standard()
