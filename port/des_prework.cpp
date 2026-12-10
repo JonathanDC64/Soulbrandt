@@ -63,6 +63,9 @@
 #include <windows.h>
 #elif defined(__APPLE__)
 #include <mach-o/dyld.h>  /* _NSGetExecutablePath: a Mac has no /proc */
+#elif defined(__ANDROID__)
+#include <jni.h>  /* the app's progress screen (Java_..._nativeStartStatus) */
+extern "C" int plat_android_hold_get(unsigned* done, unsigned* total);   /* ps3recomp's plat.h */
 #endif
 
 #include <algorithm>
@@ -465,6 +468,34 @@ extern "C" void des_prework_skip(void)
     s_skip.store(true);
     rsx_shader_precompile_cancel();
 }
+
+#if defined(__ANDROID__)
+/* The app's progress screen (SoulbrandtActivity), which stands for the wrapper UI's window: while the start prepares
+ * the game, "<permille>\t<line>" for its bar (-1: no count yet) and the line under it. First the shader pass
+ * (des_prework_status), then the graphics pipelines, which the renderer's first present waits for (ps3recomp's
+ * pso_hold, plat_android_hold_get). Null once the game can be played. */
+extern "C" JNIEXPORT jstring JNICALL Java_org_soulbrandt_app_SoulbrandtActivity_nativeStartStatus(JNIEnv* env, jclass)
+{
+    char line[160], out[200];
+    float fraction = 0.0f;
+    int permille = -1;
+    if (des_prework_status(&fraction, line, sizeof line)) {
+        permille = int(std::clamp(fraction, 0.0f, 1.0f) * 1000.0f);
+    } else {
+        unsigned done = 0, total = 0;
+        const int hold = plat_android_hold_get(&done, &total);
+        if (hold == 2) return nullptr;
+        if (hold == 1 && total) {
+            permille = int(std::min(done, total) * 1000ull / total);
+            std::snprintf(line, sizeof line, "Building the graphics pipelines: %u of %u", std::min(done, total), total);
+        } else {
+            std::snprintf(line, sizeof line, "Starting");
+        }
+    }
+    std::snprintf(out, sizeof out, "%d\t%s", permille, line);
+    return env->NewStringUTF(out);
+}
+#endif
 
 namespace {
 
