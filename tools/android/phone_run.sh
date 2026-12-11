@@ -7,6 +7,7 @@
 # logs land in work/android/phone-<time>.
 # The game folder is PS3_VFS_ROOT and the save SAVE (default: the regression save), both from the environment or
 # from the main checkout's tools/des/local.env and work/tmp. SERIAL picks a device other than the one on USB.
+# APK picks another build of the app (default work/android/soulbrandt-arm64.apk).
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/../.."
@@ -15,7 +16,7 @@ ADB="$SDK/platform-tools/adb.exe"
 MAIN="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)"
 [ -n "${PS3_VFS_ROOT:-}" ] || { [ -f "$MAIN/tools/des/local.env" ] && . "$MAIN/tools/des/local.env"; } || true
 SAVE="${SAVE:-$MAIN/work/tmp/regress/save}"
-APK=work/android/soulbrandt-arm64.apk
+APK="${APK:-work/android/soulbrandt-arm64.apk}"   # (APK: another build, such as the one with the menus)
 MODULE=work/android/mod-arm64-v8a/des_game.so
 PKG=org.soulbrandt.app
 SD=/storage/emulated/0
@@ -47,6 +48,7 @@ fi
 bash "$push" "$serial" knobs "$@" "FRAME_LOG=$LOGS/frames.txt" >/dev/null
 
 adb shell rm -f "$LOGS/des.log" "$LOGS/frames.txt"
+since="$(adb shell date "'+%m-%d %H:%M:%S.000'" | tr -d '\r')"   # (the crash buffer keeps older crashes: this run's only)
 adb shell am start -n "$PKG/.SoulbrandtActivity" >/dev/null
 echo "started; waiting for the first area (up to 4 minutes)"
 reached=""
@@ -54,7 +56,8 @@ for _ in $(seq 1 120); do
   adb shell "sleep 2"
   pid="$(adb shell pidof "$PKG" | tr -d '\r' || true)"
   [ -n "$pid" ] || { echo "the app ended"; break; }
-  if adb shell "grep -q 'map/mapstudio/m[0-9_]*[.]msb' $LOGS/des.log" 2>/dev/null; then
+  # (with the menus in the build, the log moves from des.log to des.<pid>.log once the app is up)
+  if adb shell "grep -qs 'map/mapstudio/m[0-9_]*[.]msb' $LOGS/des.log $LOGS/des.$pid.log" 2>/dev/null; then
     reached=yes
     # The area is drawing once a frame has 200 draws or more (a loading screen has fewer than 100): up to 2 minutes
     # for that, then 10 seconds of it for the frame counter.
@@ -71,8 +74,9 @@ done
 out="work/android/phone-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$out"
 adb pull "$LOGS/des.log" "$out/" >/dev/null 2>&1 || true
+[ -z "${pid:-}" ] || adb pull "$LOGS/des.$pid.log" "$out/" >/dev/null 2>&1 || true
 adb pull "$LOGS/frames.txt" "$out/" >/dev/null 2>&1 || true
-adb logcat -d -b crash > "$out/crash.txt" 2>/dev/null || true
+adb logcat -d -b crash -T "$since" > "$out/crash.txt" 2>/dev/null || true
 echo "first area: ${reached:-no}   (logs: $out)"
 grep -m1 "game-host\] loaded" "$out/des.log" 2>/dev/null || echo "the module did not load: see $out/des.log"
 if [ -s "$out/frames.txt" ]; then
