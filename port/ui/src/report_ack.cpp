@@ -11,7 +11,7 @@ namespace ui {
 
 void with_zip_ack(std::function<void()> then) {
     const std::string where =
-        report::no_desktop()
+        !report::can_open()
             ? "The report is saved with a link to the issue page. On a PC, drag the .zip into the issue's \"Report "
               "file\" box."
             : "Drag the .zip from the folder that opens into the issue's \"Report file\" box.";

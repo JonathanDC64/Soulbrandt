@@ -1003,7 +1003,7 @@ void make_issue_report(std::vector<uint8_t> rgba, int width, int height, std::st
     std::string details = "## System\n```\n" + system_summary(system) + "```\n\n";
     details += zip.empty() ? "(The report file could not be saved.)\n"
                            : "Report file: `" + narrow(zip.filename().wstring()) + "` (" +
-                                 (no_desktop() ? "beside the file this link came from" : "its folder is open") +
+                                 (!can_open() ? "beside the file this link came from" : "its folder is open") +
                                  "). It has a screenshot, your settings, what each part of the game was doing, the "
                                  "game's recent messages and your save.\n";
     std::fprintf(stderr, "[report] issue report: %s\n", zip.empty() ? "could not be saved" : narrow(zip.wstring()).c_str());
@@ -1914,6 +1914,8 @@ void platform_facts(std::ostringstream& o, bool game_process) {
     }
 #if defined(__APPLE__)
     o << "Session: desktop\n";  // (a Mac has the one)
+#elif defined(__ANDROID__)
+    o << "Session: Android\n";
 #else
     o << "Session: " << (no_desktop() ? "gamescope, no desktop" : "desktop") << ", XDG_SESSION_TYPE=" << env("XDG_SESSION_TYPE")
       << ", XDG_CURRENT_DESKTOP=" << env("XDG_CURRENT_DESKTOP") << ", SteamDeck=" << env("SteamDeck") << "\n";
@@ -2315,6 +2317,14 @@ void reveal(const std::filesystem::path& path) {
 // The desktop's "open this" (a browser for a link, the file manager for a folder): xdg-open on Linux, open on a
 // Mac (which has no xdg-open). select: a Mac's Finder shows that file selected in its folder (open -R).
 static bool desktop_open(const std::string& what, bool select = false) {
+#ifdef __ANDROID__
+    // Nothing to run: Android has no xdg-open, and trying it from the app's process killed the app a few seconds
+    // later (12-11, a report on a Retroid Pocket 4 Pro; none with DES_REPORT_NO_OPEN=1). Callers say where things are.
+    (void)select;
+    std::fprintf(stderr, "[report] nothing opens %s on Android\n", what.c_str());
+    g_open_failed.store(true);
+    return false;
+#else
 #ifdef __APPLE__
     char prog[] = "open";
 #else
@@ -2329,6 +2339,7 @@ static bool desktop_open(const std::string& what, bool select = false) {
     std::fprintf(stderr, "[report] could not run %s for %s\n", prog, what.c_str());
     g_open_failed.store(true);
     return false;
+#endif
 }
 
 void open_url(const std::string& url) {
@@ -2367,6 +2378,14 @@ bool no_desktop() {
 #endif
 }
 
+bool can_open() {
+#ifdef __ANDROID__
+    return false;
+#else
+    return !no_desktop();
+#endif
+}
+
 bool saved_notice_pending() { return g_saved_pending.load(std::memory_order_acquire); }
 
 std::string take_saved_notice() {
@@ -2377,14 +2396,14 @@ std::string take_saved_notice() {
 
 void open_issue(const std::string& url, const std::filesystem::path& zip) {
     const bool test = env_on("DES_REPORT_NO_OPEN");
-    const bool desktop = !test && !no_desktop();
+    const bool desktop = !test && can_open();
     if (desktop) {
         g_open_failed.store(false);
         open_url(url);
         if (!zip.empty()) reveal(zip);
         if (!g_open_failed.load()) return;
     }
-    {   // (no desktop, a test, or the desktop's opener could not run: the link in a file, and where the zip is)
+    {   // (no desktop, Android, a test, or the desktop's opener could not run: the link in a file, and where the zip is)
         auto where = zip.empty() ? data_dir() / L"reports" / L"last-issue.zip" : zip;
         where += L".url.txt";
         if (FILE* f = open_file(where, "wb")) {
@@ -2395,15 +2414,19 @@ void open_issue(const std::string& url, const std::filesystem::path& zip) {
                      test ? "DES_REPORT_NO_OPEN" : desktop ? "nothing opened it" : "no desktop here",
                      narrow(where.wstring()).c_str());
         if (!test) {
+#ifdef __ANDROID__
+            const char* how = ". To send it, open the link in the .url.txt file beside it in a browser, and attach the "
+                              "zip on that page.";
+#else
+            const char* how = desktop ? ". The browser could not be opened: open the link in the .url.txt file beside "
+                                        "it and drag the zip into that page."
+                                      : ". Game Mode has no browser: in Desktop Mode, open the link in the .url.txt "
+                                        "file beside it and drag the zip into that page.";
+#endif
             std::lock_guard<std::mutex> lock(g_saved_lock);
             g_saved_notice = zip.empty() ? std::string("The report could not be saved.")
                                          : "Saved as " + narrow(zip.filename().wstring()) + " in " +
-                                               narrow(zip.parent_path().wstring()) +
-                                               (desktop ? ". The browser could not be opened: open the link in the "
-                                                          ".url.txt file beside it and drag the zip into that page."
-                                                        : ". Game Mode has no browser: in Desktop Mode, open the link "
-                                                          "in the .url.txt file beside it and drag the zip into that "
-                                                          "page.");
+                                               narrow(zip.parent_path().wstring()) + how;
             g_saved_pending.store(true, std::memory_order_release);
         }
     }

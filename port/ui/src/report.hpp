@@ -118,12 +118,15 @@ std::string timestamp();  // "20261017-153012", for file names
 // "Details" filled in, cut to what a link can hold (Details first). Its "Report file (.zip)" box stays empty: GitHub
 // cannot attach a file from a link, and the form does not send the issue until the player has put the zip there.
 std::string issue_url(const std::string& title, const std::string& what, const std::string& details);
-// Opens the issue form in the browser and shows `zip` in Explorer. With DES_REPORT_NO_OPEN=1 (tests) or no_desktop()
+// Opens the issue form in the browser and shows `zip` in Explorer. With DES_REPORT_NO_OPEN=1 (tests) or !can_open()
 // neither is opened: the link is written to <zip>.url.txt instead.
 void open_issue(const std::string& url, const std::filesystem::path& zip);
 // A session with no desktop to open anything on, and where a browser started could take the screen: gamescope, as in a
 // Steam Deck's Game Mode. A report is then only saved, and a toast says where (the frame hook: pending, then take).
 bool no_desktop();
+// The game can open a browser and a folder here: a desktop, not gamescope, and not Android (where there is no
+// xdg-open, and a browser would put the game in the background, which the Android build does not handle yet).
+bool can_open();
 bool saved_notice_pending();
 std::string take_saved_notice();
 // A web page in the browser: https:// links only (anything else is not opened, and logged).
