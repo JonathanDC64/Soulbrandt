@@ -34,7 +34,7 @@ fi
 lift=${DES_LIFT:-}
 if [ -z "$lift" ]; then
     if [ -d work/recomp ]; then lift="$root/work/recomp"
-    else lift="${LOCALAPPDATA:-}/Soulbrandt/setup-data/work/recomp"; fi
+    else lift="${LOCALAPPDATA:-}/Soulbrandt/setup-data/work/recomp"; fi   # (the fixed folder name)
 fi
 
 common=(-G Ninja -DCMAKE_BUILD_TYPE=Release

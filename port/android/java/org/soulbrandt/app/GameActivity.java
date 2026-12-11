@@ -21,8 +21,8 @@ import java.io.File;
 
 import org.libsdl.app.SDLActivity;
 
-public class SoulbrandtActivity extends SDLActivity {
-    private static final String TAG = "Soulbrandt";
+public class GameActivity extends SDLActivity {
+    private static final String TAG = "GameActivity";
 
     // SDL3 is linked static inside libmain.so, so only that library is loaded.
     @Override
@@ -131,7 +131,7 @@ public class SoulbrandtActivity extends SDLActivity {
     private void setupEnvironment() {
         try {
             File files = getFilesDir();
-            File home = new File(Environment.getExternalStorageDirectory(), "Soulbrandt");
+            File home = new File(Environment.getExternalStorageDirectory(), "Soulbrandt");   // (the fixed folder name)
             Os.setenv("DES_ANDROID_FILES", files.getAbsolutePath(), true);
             Os.setenv("DES_ANDROID_HOME", home.getAbsolutePath(), true);
             Os.setenv("PS3_GAME_MODULE", new File(files, "des_game.so").getAbsolutePath(), true);

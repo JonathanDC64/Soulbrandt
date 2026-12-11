@@ -470,11 +470,11 @@ extern "C" void des_prework_skip(void)
 }
 
 #if defined(__ANDROID__)
-/* The app's progress screen (SoulbrandtActivity), which stands for the wrapper UI's window: while the start prepares
+/* The app's progress screen (GameActivity), which stands for the wrapper UI's window: while the start prepares
  * the game, "<permille>\t<line>" for its bar (-1: no count yet) and the line under it. First the shader pass
  * (des_prework_status), then the graphics pipelines, which the renderer's first present waits for (ps3recomp's
  * pso_hold, plat_android_hold_get). Null once the game can be played. */
-extern "C" JNIEXPORT jstring JNICALL Java_org_soulbrandt_app_SoulbrandtActivity_nativeStartStatus(JNIEnv* env, jclass)
+extern "C" JNIEXPORT jstring JNICALL Java_org_soulbrandt_app_GameActivity_nativeStartStatus(JNIEnv* env, jclass)
 {
     char line[160], out[200];
     float fraction = 0.0f;

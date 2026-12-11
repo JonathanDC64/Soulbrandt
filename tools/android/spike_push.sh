@@ -4,8 +4,8 @@
 #   spike_push.sh <serial> inputs [<folder>]       setup's prepared copies (default: setup's data folder's inputs/)
 #   spike_push.sh <serial> module <des_game.so>    the module into the app's private folder, read-only
 #   spike_push.sh <serial> index <folder>          the pipeline indexes (port/data/pso_index) into the app's folder
-#   spike_push.sh <serial> knobs [KEY=VALUE ...]   Soulbrandt/knobs.txt: where the files are, plus developer knobs
-#   spike_push.sh <serial> save <folder>           a save folder's contents to Soulbrandt/savedata
+#   spike_push.sh <serial> knobs [KEY=VALUE ...]   knobs.txt in the app's data folder: where the files are, plus developer knobs
+#   spike_push.sh <serial> save <folder>           a save folder's contents to the data folder's savedata
 #   spike_push.sh <serial> apk <apk>               install (or reinstall) the app and grant all-files access
 # Re-running a push copies only what changed (adb push --sync). The app must be installed before `module`.
 set -euo pipefail
@@ -17,7 +17,7 @@ serial="$1"; what="$2"; shift 2
 adb() { "$ADB" -s "$serial" "$@"; }
 SD=/storage/emulated/0
 GAME="$SD/Games/DemonsSouls"
-HOME_DIR="$SD/Soulbrandt"
+HOME_DIR="$SD/Soulbrandt"   # (the fixed folder name)
 
 case "$what" in
 game)
@@ -27,7 +27,7 @@ game)
   for e in "$1"/*; do adb push "$e" "$GAME/" | tail -1; done
   ;;
 inputs)
-  src="${1:-$LOCALAPPDATA/Soulbrandt/setup-data/inputs}"
+  src="${1:-$LOCALAPPDATA/Soulbrandt/setup-data/inputs}"   # (the fixed folder name)
   adb shell mkdir -p "$HOME_DIR/inputs"
   adb push --sync "$src/." "$HOME_DIR/inputs/" | tail -1
   ;;

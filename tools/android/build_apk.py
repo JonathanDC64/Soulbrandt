@@ -1,4 +1,4 @@
-"""Build the Soulbrandt APK without Gradle (spike).
+"""Build the Android APK without Gradle (spike).
 
 py -3 -I tools/android/build_apk.py --abi x86_64 --lib <libmain.so> --sdl-src <SDL source folder> --out <apk>
 """
@@ -48,9 +48,17 @@ def main():
     class_files = glob.glob(os.path.join(classes, "**", "*.class"), recursive=True)
     run([os.path.join(BT, "d8.bat"), "--min-api", "33", "--lib", ANDROID_JAR, "--output", tmp] + class_files)
 
-    # Manifest and resources
+    # Manifest and resources. The app's shown name (app_name) is PRODUCT_NAME's, written here (docs/130).
+    res = os.path.join(tmp, "res")
+    shutil.copytree(os.path.join(APP, "res"), res)
+    with open(os.path.join(ROOT, "PRODUCT_NAME"), encoding="utf-8") as f:
+        name = f.readline().strip()
+    label = name.replace("\\", "\\\\").replace("'", "\\'").replace("&", "&amp;").replace("<", "&lt;")
+    with open(os.path.join(res, "values", "strings.xml"), "w", encoding="utf-8", newline="\n") as f:
+        f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+                '    <string name="app_name">%s</string>\n</resources>\n' % label)
     res_zip = os.path.join(tmp, "res.zip")
-    run([os.path.join(BT, "aapt2.exe"), "compile", "--dir", os.path.join(APP, "res"), "-o", res_zip])
+    run([os.path.join(BT, "aapt2.exe"), "compile", "--dir", res, "-o", res_zip])
     base = os.path.join(tmp, "base.apk")
     run([os.path.join(BT, "aapt2.exe"), "link", "-o", base, "-I", ANDROID_JAR,
          "--manifest", os.path.join(APP, "AndroidManifest.xml"), "--min-sdk-version", "33",
@@ -71,7 +79,7 @@ def main():
         os.makedirs(os.path.dirname(a.keystore), exist_ok=True)
         run([os.path.join(JDK, "bin", "keytool.exe"), "-genkeypair", "-keystore", a.keystore,
              "-storepass", "android", "-keypass", "android", "-alias", "debug", "-keyalg", "RSA",
-             "-keysize", "2048", "-validity", "10000", "-dname", "CN=Soulbrandt Debug"])
+             "-keysize", "2048", "-validity", "10000", "-dname", "CN=Android Debug"])
     jar = os.path.join(BT, "lib", "apksigner.jar")
     java = os.path.join(JDK, "bin", "java.exe")
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)

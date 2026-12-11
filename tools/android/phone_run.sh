@@ -20,7 +20,8 @@ APK="${APK:-work/android/soulbrandt-arm64.apk}"   # (APK: another build, such as
 MODULE=work/android/mod-arm64-v8a/des_game.so
 PKG=org.soulbrandt.app
 SD=/storage/emulated/0
-LOGS="$SD/Soulbrandt/logs"
+HOME_DIR="$SD/Soulbrandt"   # (the fixed folder name)
+LOGS="$HOME_DIR/logs"
 
 serial="${SERIAL:-$("$ADB" -d get-serialno 2>/dev/null || true)}"   # (SERIAL: another device, such as the emulator)
 [ -n "$serial" ] && [ "$serial" != unknown ] || { echo "No phone on USB: connect it, unlock it and allow USB debugging." >&2; exit 1; }
@@ -41,7 +42,7 @@ if ! adb shell test -f "$SD/Games/DemonsSouls/PS3_GAME/PARAM.SFO"; then
   echo "copying the game folder (once; a few minutes)"
   bash "$push" "$serial" game "$(cygpath -w "$PS3_VFS_ROOT")"
 fi
-if [ -z "$(adb shell ls "$SD/Soulbrandt/savedata" 2>/dev/null | tr -d '\r')" ]; then
+if [ -z "$(adb shell ls "$HOME_DIR/savedata" 2>/dev/null | tr -d '\r')" ]; then
   [ -d "$SAVE" ] || { echo "No save at $SAVE: set SAVE." >&2; exit 1; }
   bash "$push" "$serial" save "$(cygpath -w "$SAVE")"
 fi
@@ -49,7 +50,7 @@ bash "$push" "$serial" knobs "$@" "FRAME_LOG=$LOGS/frames.txt" >/dev/null
 
 adb shell rm -f "$LOGS/des.log" "$LOGS/frames.txt"
 since="$(adb shell date "'+%m-%d %H:%M:%S.000'" | tr -d '\r')"   # (the crash buffer keeps older crashes: this run's only)
-adb shell am start -n "$PKG/.SoulbrandtActivity" >/dev/null
+adb shell am start -n "$(adb shell cmd package resolve-activity --brief "$PKG" | tr -d '\r' | tail -1)" >/dev/null   # (the app's launch screen)
 echo "started; waiting for the first area (up to 4 minutes)"
 reached=""
 for _ in $(seq 1 120); do
