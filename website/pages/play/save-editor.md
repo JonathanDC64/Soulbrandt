@@ -14,8 +14,7 @@ learned and memorized spells.
 - It edits one character file at a time (`USER.DAT`, `2USER.DAT`, `102USER.DAT` and so on, in the save folder under
   `gamedata`). Seamless co-op characters are in `savedata-coop`. It doesn't edit the list file (`04USER.DAT`): load
   and save the character once in the game, and the game updates the list.
-- It needs your own item names, made from your own copy of the game by a script in the tool's folder. It includes no
-  game data.
+- It makes its own item list from your game folder the first time you run it (it finds the folder from Soulbrandt's\n  log, or asks you to pick it). It includes no game data.
 - It's a Windows program that needs the .NET 8 Desktop Runtime.
 
 !!! warning "Back up your saves first"
