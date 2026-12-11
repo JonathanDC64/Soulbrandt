@@ -574,12 +574,18 @@ std::vector<TabDesc> make_tabs() {
             choice("Cutscene frame rate", "DES_CUTFPS", {{"0", "30 fps", true}, {"1", "Same as Frame rate"}},
                 "By default cutscenes play at your frame rate, with their camera smoothed between its 30 fps steps, "
                 "so they don't judder. 30 fps plays them as in the original."),
+#if defined(__ANDROID__)   // (a phone's screen: no tearing, no variable refresh. Even frames: ps3recomp's present hold)
+            choice("V-sync", "DES_VSYNC", {{"1", "On"}, {"even", "Even frames"}},
+                "On, the default, shows each frame at the screen's next refresh. Even frames keeps every frame on "
+                "screen equally long, for smoother motion, but the picture comes a little later."),
+#else
             choice("V-sync", "DES_VSYNC",
                 {{"1", "On"}, {"even", "Even frames"}, {"vrr", "G-Sync / FreeSync"}, {"0", "Off"}},
                 "On waits for the display's refresh. Even frames keeps every frame on screen equally long, for smooth "
                 "motion, and moves the frame rate to one your display fits (60 becomes 72 at 144 Hz). G-Sync / "
                 "FreeSync needs a display with it, turned on in your graphics driver too. Off can tear, but shows more "
                 "fps than the refresh rate."),
+#endif
             // (drawn by this UI over the game: perf_overlay.hpp)
             own_setting(choice("Frame rate counter", "fps_counter",
                 {{"0", "Off"}, {"1", "Frame rate"}, {"2", "Frame rate and frame times"}},
