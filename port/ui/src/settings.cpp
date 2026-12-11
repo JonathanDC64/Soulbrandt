@@ -323,16 +323,18 @@ constexpr int kItemSlots = 5;
 // The keyboard and mouse bindings as cellPad gets them: the layout with the changes after it, less the port's own
 // rows. The Kick key's ("kick=", the Keyboard page's Kick row: des_kick in des_options.cpp): with DES_KICK=1 its
 // inputs press R1 too, added to R1's last bindings, and DES_KICK_KEYS names them, for des_kick to read at each attack.
+// Gestures ("gesture=", the Keyboard page's row): tap its input to hold Cross, opening the game's submenu. Its
+// inputs go to DES_GESTURE_KEYS, less any a cellPad row has too, as the item slots' do.
 // The item slots' go to DES_ITEM_KEYS, the five slots' bindings separated by commas, less any a cellPad row has too
 // (a layout saved before these rows may give 1 to 5 to other actions; those keep them). A wheel notch is left out of
-// both: it is never held, so it could never be told from the attack, or read as a press.
+// all of them: it is never held, so it could never be told from the attack, or read as a press.
 std::string keys_for_pad(const std::string& keys) {
     const auto lower = [](std::string s) {
         for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
         return s;
     };
     const std::string mode = pinned("DES_KICK") ? pinned_value("DES_KICK") : get("DES_KICK");
-    std::string out, r1, kick, items[kItemSlots];
+    std::string out, r1, kick, gesture, items[kItemSlots];
     std::map<std::string, std::string> pad;   // each cellPad row's last value
     bool have_r1 = false;
     size_t at = 0;
@@ -347,6 +349,10 @@ std::string keys_for_pad(const std::string& keys) {
         const std::string value = eq == std::string::npos ? "" : pair.substr(eq + 1);
         if (target == "kick") {   // (named again, it replaces, as a target does in cellPad)
             kick = value;
+            continue;
+        }
+        if (target == "gesture") {   // (named again, it replaces, as a target does in cellPad)
+            gesture = value;
             continue;
         }
         if (target.size() == 5 && target.compare(0, 4, "item") == 0 && target[4] >= '1' &&
@@ -387,6 +393,19 @@ std::string keys_for_pad(const std::string& keys) {
         item_keys += (i ? "," : "") + slot;
     }
     ps3_setenv("DES_ITEM_KEYS", item_keys.c_str());
+
+    std::string action_keys;
+    each_held(pad["cross"], [&](const std::string& item) {
+        if (lower(item).rfind("menu:", 0) != 0) action_keys += (action_keys.empty() ? "" : "|") + item;
+    });
+    ps3_setenv("DES_ACTION_KEYS", action_keys.c_str());
+
+    std::string gesture_keys;
+    each_held(gesture, [&](const std::string& item) {
+        if (!taken.count(lower(item))) gesture_keys += (gesture_keys.empty() ? "" : "|") + item;
+    });
+    ps3_setenv("DES_GESTURE_KEYS", gesture_keys.c_str());
+
     // (cellPad keeps 4 bindings a target, PAD_BIND_MAX: the Kick keys fill what R1's own leave)
     int room = 4;
     for (size_t a = 0; a < r1.size();) {
@@ -467,6 +486,10 @@ std::string map_for_pad(const std::string& map) {
         if (now != was) out += (out.empty() ? "" : ",") + name + "=" + now;
     }
     ps3_setenv("DES_KICK_PAD", kick.c_str());
+
+    const std::string& cross = src["cross"];
+    ps3_setenv("DES_ACTION_PAD", cross.empty() ? "cross" : cross.c_str());
+
     return out;
 }
 

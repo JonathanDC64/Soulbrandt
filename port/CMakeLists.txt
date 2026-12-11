@@ -197,7 +197,7 @@ add_executable(des_boot
     "${CMAKE_CURRENT_SOURCE_DIR}/des_slots.cpp"             # more than four characters in the Load Game list (docs/205)
     "${CMAKE_CURRENT_SOURCE_DIR}/des_slots_store.cpp"       # the characters beyond the save's four slots, on disk
     "${CMAKE_CURRENT_SOURCE_DIR}/des_dbgmenu.cpp"           # DES_DBGMENU: the game's own debug menus, offline (docs/180)
-    "${CMAKE_CURRENT_SOURCE_DIR}/des_keybinds.cpp"          # the port's own keys (Kick, the item slots)
+    "${CMAKE_CURRENT_SOURCE_DIR}/des_keybinds.cpp"          # the port's own keys (Kick, Gestures, the item slots)
     "${CMAKE_CURRENT_SOURCE_DIR}/des_item_hotkeys.cpp"      # the Keyboard page's Item slot keys
     "${CMAKE_CURRENT_SOURCE_DIR}/des_luagc.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/des_luaheap.cpp"           # room for Lua when its heap is full
