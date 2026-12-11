@@ -950,6 +950,20 @@ std::string runtime_snapshot() {
     return text;
 }
 
+// A folder as the player finds it (the issue's text and open_issue's notice; on a PC the path itself).
+std::string folder_shown(const std::filesystem::path& dir) {
+    std::string s = narrow(dir.wstring());
+#ifdef __ANDROID__
+    // "/storage/emulated/0/Soulbrandt/reports" is "Soulbrandt/reports" in a phone's file picker (its storage's top).
+    const std::string top = "/storage/emulated/";
+    if (s.compare(0, top.size(), top) == 0) {
+        const size_t user_end = s.find('/', top.size());
+        if (user_end != std::string::npos) s.erase(0, user_end + 1);
+    }
+#endif
+    return s;
+}
+
 void make_issue_report(std::vector<uint8_t> rgba, int width, int height, std::string session,
                        std::string settings_text) {
     begin_report_thread();
@@ -1001,9 +1015,13 @@ void make_issue_report(std::vector<uint8_t> rgba, int width, int height, std::st
     const auto zip = write_bundle("issue-" + stamp, files);
     // (What happened is the player's to write; the form asks for it, and for the zip)
     std::string details = "## System\n```\n" + system_summary(system) + "```\n\n";
+#ifdef __ANDROID__
+    const std::string zip_where = "in " + folder_shown(zip.parent_path()) + " on your device";
+#else
+    const std::string zip_where = !can_open() ? "beside the file this link came from" : "its folder is open";
+#endif
     details += zip.empty() ? "(The report file could not be saved.)\n"
-                           : "Report file: `" + narrow(zip.filename().wstring()) + "` (" +
-                                 (!can_open() ? "beside the file this link came from" : "its folder is open") +
+                           : "Report file: `" + narrow(zip.filename().wstring()) + "` (" + zip_where +
                                  "). It has a screenshot, your settings, what each part of the game was doing, the "
                                  "game's recent messages and your save.\n";
     std::fprintf(stderr, "[report] issue report: %s\n", zip.empty() ? "could not be saved" : narrow(zip.wstring()).c_str());
@@ -2347,7 +2365,16 @@ void open_url(const std::string& url) {
         std::fprintf(stderr, "[report] a link that is not https:// was not opened\n");
         return;
     }
+#ifdef __ANDROID__
+    // Android's own link opening (SDL: an ACTION_VIEW intent): the phone's browser, in its own task, while the game
+    // keeps running behind it. From any thread: SDL attaches it to Java, and startActivity takes any thread.
+    if (!SDL_OpenURL(url.c_str())) {
+        std::fprintf(stderr, "[report] no app opened the link: %s\n", SDL_GetError());
+        g_open_failed.store(true);
+    }
+#else
     desktop_open(url);
+#endif
 }
 
 void open_local(const std::filesystem::path& path) {
@@ -2396,6 +2423,29 @@ std::string take_saved_notice() {
 
 void open_issue(const std::string& url, const std::filesystem::path& zip) {
     const bool test = env_on("DES_REPORT_NO_OPEN");
+#ifdef __ANDROID__
+    // The issue form in the phone's browser; the player attaches the zip there from the reports folder (the browser's
+    // file picker). The link is kept beside the zip as well, and the toast says where the zip is: the player sees it
+    // on coming back to the game.
+    if (!test && !zip.empty()) {
+        g_open_failed.store(false);
+        open_url(url);
+        if (!g_open_failed.load()) {
+            auto where = zip;
+            where += L".url.txt";
+            if (FILE* f = open_file(where, "wb")) {
+                std::fwrite(url.data(), 1, url.size(), f);
+                std::fclose(f);
+            }
+            std::fprintf(stderr, "[report] the issue page was opened in the browser\n");
+            std::lock_guard<std::mutex> lock(g_saved_lock);
+            g_saved_notice = "Saved as " + narrow(zip.filename().wstring()) + " in " + folder_shown(zip.parent_path()) +
+                             ". Attach it in the issue page's \"Report file\" box.";
+            g_saved_pending.store(true, std::memory_order_release);
+            return;
+        }
+    }
+#endif
     const bool desktop = !test && can_open();
     if (desktop) {
         g_open_failed.store(false);
@@ -2415,8 +2465,8 @@ void open_issue(const std::string& url, const std::filesystem::path& zip) {
                      narrow(where.wstring()).c_str());
         if (!test) {
 #ifdef __ANDROID__
-            const char* how = ". To send it, open the link in the .url.txt file beside it in a browser, and attach the "
-                              "zip on that page.";
+            const char* how = ". No browser could be opened: open the link in the .url.txt file beside it in a browser, "
+                              "and attach the zip on that page.";
 #else
             const char* how = desktop ? ". The browser could not be opened: open the link in the .url.txt file beside "
                                         "it and drag the zip into that page."
@@ -2426,7 +2476,7 @@ void open_issue(const std::string& url, const std::filesystem::path& zip) {
             std::lock_guard<std::mutex> lock(g_saved_lock);
             g_saved_notice = zip.empty() ? std::string("The report could not be saved.")
                                          : "Saved as " + narrow(zip.filename().wstring()) + " in " +
-                                               narrow(zip.parent_path().wstring()) + how;
+                                               folder_shown(zip.parent_path()) + how;
             g_saved_pending.store(true, std::memory_order_release);
         }
     }
