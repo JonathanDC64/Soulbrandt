@@ -7,7 +7,8 @@
 # logs land in work/android/phone-<time>.
 # The game folder is PS3_VFS_ROOT and the save SAVE (default: the regression save), both from the environment or
 # from the main checkout's tools/des/local.env and work/tmp. SERIAL picks a device other than the one on USB.
-# APK picks another build of the app (default work/android/soulbrandt-arm64.apk).
+# APK picks another build of the app (default work/android/soulbrandt-arm64.apk). SPV=<folder> pushes a PC's SPIR-V
+# (spv_make.sh) and points the app at it, so its shader pass copies those files instead of compiling them.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/../.."
@@ -45,6 +46,10 @@ fi
 if [ -z "$(adb shell ls "$HOME_DIR/savedata" 2>/dev/null | tr -d '\r')" ]; then
   [ -d "$SAVE" ] || { echo "No save at $SAVE: set SAVE." >&2; exit 1; }
   bash "$push" "$serial" save "$(cygpath -w "$SAVE")"
+fi
+if [ -n "${SPV:-}" ]; then
+  echo "the PC's SPIR-V: $(bash "$push" "$serial" spv "$SPV" | tail -1 | tr -d '\r') files on the phone"
+  set -- "$@" "PS3_SPV_SEED=$SD/Games/DemonsSouls/Android/spv"
 fi
 bash "$push" "$serial" knobs "$@" "FRAME_LOG=$LOGS/frames.txt" >/dev/null
 

@@ -7,6 +7,7 @@
 #   spike_push.sh <serial> knobs [KEY=VALUE ...]   knobs.txt in the app's data folder: where the files are, plus developer knobs
 #   spike_push.sh <serial> save <folder>           a save folder's contents to the data folder's savedata
 #   spike_push.sh <serial> apk <apk>               install (or reinstall) the app and grant all-files access
+#   spike_push.sh <serial> spv <folder>            a PC's SPIR-V (spv_make.sh) to the game folder's Android/spv
 # Re-running a push copies only what changed (adb push --sync). The app must be installed before `module`.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1   # (Git Bash would turn the device's /storage/... paths into Windows ones)
@@ -69,7 +70,16 @@ apk)
   adb install -r -g "$1" | tail -1
   adb shell appops set --uid "$PKG" MANAGE_EXTERNAL_STORAGE allow
   ;;
+spv)
+  # The app reads them in place with the knob PS3_SPV_SEED=$GAME/Android/spv (phone_run.sh SPV= sets it) and copies
+  # the ones its device uses into its cache. One tar, unpacked on the device: thousands of small pushes take longer.
+  tmp="$(mktemp -d)"
+  tar -C "$(cygpath -u "$1")" -cf "$tmp/spv.tar" .
+  adb push "$(cygpath -w "$tmp/spv.tar")" /data/local/tmp/spv.tar | tail -1
+  rm -rf "$tmp"
+  adb shell "mkdir -p '$GAME/Android/spv' && tar -xf /data/local/tmp/spv.tar -C '$GAME/Android/spv'; rm -f /data/local/tmp/spv.tar; ls '$GAME/Android/spv' | wc -l"
+  ;;
 *)
-  echo "usage: spike_push.sh <serial> game|inputs|module|knobs|save|apk ..." >&2; exit 1
+  echo "usage: spike_push.sh <serial> game|inputs|module|knobs|save|apk|spv ..." >&2; exit 1
   ;;
 esac
