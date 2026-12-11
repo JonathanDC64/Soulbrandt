@@ -1108,9 +1108,10 @@ message(STATUS "des_boot: Settings > Display > Renderer (the runtime's Vulkan ro
 # Settings > Picture's Upscaler and Frame generation rows off Windows (Linux, a Mac): they ask the Vulkan renderer
 # (ps3recomp's rsx_out.c getters, rsxc_fgvk.inc's rules), which a runtime with the route switch has when it is built
 # with PS3RECOMP_RSX_HAL_VULKAN. With every runtime linked here built so (their CMakeCache.txt files say), the UI's
-# files that hold the rows get DES_RSX_VK_UPSCALERS=1. On Windows the rows are always there.
+# files that hold the rows get DES_RSX_VK_UPSCALERS=1. On Windows the rows are always there. Android has no upscaler
+# files (docs/200): its Upscaler row offers TAA alone, with no Frame generation row.
 set(_des_vk_up OFF)
-if(_des_hal AND NOT WIN32 AND TARGET des_ui AND _des_hal_dirs)
+if(_des_hal AND NOT WIN32 AND NOT ANDROID AND TARGET des_ui AND _des_hal_dirs)
     set(_des_vk_up ON)
     foreach(_d IN LISTS _des_hal_dirs)
         set(_vk OFF)

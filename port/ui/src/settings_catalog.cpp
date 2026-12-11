@@ -518,6 +518,7 @@ std::vector<TabDesc> make_tabs() {
                 "The shape of the picture. Wider shows more at the sides, 16:10 more above and below. Raise Render "
                 "resolution to keep a wide picture sharp.")),
         }},
+#if !defined(__ANDROID__)   // (no HDR output on Android yet: docs/200, docs/202)
         {"HDR", {
 #ifdef _WIN32
             with_notes(preview(choice("HDR", "RSX_HDR", {{"0", "Off", true}, {"1", "On"}},
@@ -550,6 +551,7 @@ std::vector<TabDesc> make_tabs() {
             preview(choice("HDR shadows", "RSX_HDR_GAMMA", {{"0", "Gamma 2.2 (darker)"}, {"1", "sRGB (lighter)"}},
                 "How dark areas look with HDR on. Gamma 2.2 matches a TV.")),
         }},
+#endif
         {"Frame rate", {
             {.label = "Frame rate", .key = "DES_FPS",
                 .kind = ChoiceRow{
@@ -680,9 +682,15 @@ std::vector<TabDesc> make_tabs() {
                 }}),
 #else
             preview({.label = "Upscaler", .key = "RSX_AA",
-                // (a runtime without the Vulkan renderer's upscalers: a build for testing, never a player's)
+                // (Android: no upscaler files for phones, docs/200. Elsewhere a runtime without the Vulkan renderer's
+                // upscalers: a build for testing, never a player's.)
+#if defined(__ANDROID__)
+                .kind = ChoiceRow{.choices = {{"0", "Off", true}, {"3", "TAA"}, {"4", "FSR 3.1", false, "not on Android"},
+                                      {"5", "DLSS", false, "not on Android"}},
+#else
                 .kind = ChoiceRow{.choices = {{"0", "Off", true}, {"3", "TAA"}, {"4", "FSR 3.1", false, "not in this build"},
                                       {"5", "DLSS", false, "not in this build"}},
+#endif
                     .counts_as = upscaler_row_value,
                     .changed = hooks::aa_changed},
                 .help = "What smooths the edges and scales the 3D picture up to the window, in place of "
