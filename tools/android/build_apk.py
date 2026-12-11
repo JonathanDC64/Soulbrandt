@@ -32,7 +32,16 @@ def main():
     ap.add_argument("--sdl-src", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--keystore", default=ROOT + "/work/android/debug.keystore")
+    # An FFmpeg install for this ABI (tools/android/ffmpeg.sh's out folder): its four libraries go beside libmain.so,
+    # where the runtime opens them for the movies (ffmpeg_runtime.c), and its licence files into the app's assets.
+    ap.add_argument("--ffmpeg")
     a = ap.parse_args()
+    ff_libs = []
+    if a.ffmpeg:
+        ff_libs = [os.path.join(a.ffmpeg, "lib", "lib%s.so" % n) for n in ("avutil", "avcodec", "swresample", "avformat")]
+        missing = [p for p in ff_libs if not os.path.isfile(p)]
+        if missing:
+            sys.exit("not in the FFmpeg folder: " + ", ".join(missing))
 
     tmp = os.path.join(ROOT, "work", "android", "apk-build")
     shutil.rmtree(tmp, ignore_errors=True)
@@ -71,6 +80,12 @@ def main():
             z.writestr(item, zin.read(item.filename))
         z.write(os.path.join(tmp, "classes.dex"), "classes.dex", zipfile.ZIP_STORED)
         z.write(a.lib, "lib/%s/libmain.so" % a.abi, zipfile.ZIP_STORED)
+        for p in ff_libs:
+            z.write(p, "lib/%s/%s" % (a.abi, os.path.basename(p)), zipfile.ZIP_STORED)
+        if ff_libs:
+            lic = os.path.join(a.ffmpeg, "share", "licenses", "ffmpeg")
+            for p in sorted(glob.glob(os.path.join(lic, "*"))):
+                z.write(p, "assets/licenses/ffmpeg/" + os.path.basename(p))
 
     aligned = os.path.join(tmp, "aligned.apk")
     run([os.path.join(BT, "zipalign.exe"), "-f", "-P", "16", "4", unaligned, aligned])

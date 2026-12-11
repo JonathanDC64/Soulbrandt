@@ -14,6 +14,8 @@
 #   ANDROID_NDK_HOME   the NDK (default: the newest under the SDK's ndk/)
 #   ANDROID_HOME       the SDK (default: %LOCALAPPDATA%/Android/Sdk)
 #   DES_LIFT           the lift's recomp folder (default: work/recomp, else setup's setup-data/work/recomp)
+#   FFMPEG             rt only: an FFmpeg install for this ABI (tools/android/ffmpeg.sh's out folder). The runtime then
+#                      plays the movies through it, loaded at run time; build_apk.py --ffmpeg packs its libraries.
 set -euo pipefail
 
 what=${1:-}
@@ -46,8 +48,13 @@ port_common=(-DDES_SPLIT=ON -DDES_SPLIT_FREESTANDING=ON -DDES_VKD3D=OFF "-DDES_U
 
 case "$what" in
 rt)
+    ff=(-DPS3RECOMP_FFMPEG_RUNTIME=OFF)
+    if [ -n "${FFMPEG:-}" ]; then
+        [ -f "$FFMPEG/include/libavcodec/avcodec.h" ] || { echo "configure.sh: no FFmpeg headers in $FFMPEG/include" >&2; exit 1; }
+        ff=(-DPS3RECOMP_FFMPEG_RUNTIME=ON "-DPS3RECOMP_FFMPEG_INCLUDE_DIR=$(cd "$FFMPEG/include" && pwd)")
+    fi
     cmake -S ps3recomp -B "work/android/rt-$abi" "${common[@]}" -DPS3RECOMP_BUILD_TESTS=OFF \
-          -DPS3RECOMP_RSX_HAL=ON -DPS3RECOMP_GAME_SPLIT=ON -DPS3RECOMP_NO_DECRYPT=ON
+          -DPS3RECOMP_RSX_HAL=ON -DPS3RECOMP_GAME_SPLIT=ON -DPS3RECOMP_NO_DECRYPT=ON "${ff[@]}"
     ;;
 host)
     [ -d "$lift" ] || { echo "configure.sh: no lift at $lift (set DES_LIFT)" >&2; exit 1; }
