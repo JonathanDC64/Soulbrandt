@@ -1005,7 +1005,8 @@ if(_des_hal)
         set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/ui/src/settings_hooks.cpp"
             TARGET_DIRECTORY des_ui APPEND PROPERTY COMPILE_DEFINITIONS PS3RECOMP_RSX_HAL=1)
         set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/ui/src/render_gpu.cpp" TARGET_DIRECTORY des_ui
-            APPEND PROPERTY INCLUDE_DIRECTORIES "${PS3RECOMP_DIR}/libs/video/gpu")
+            APPEND PROPERTY INCLUDE_DIRECTORIES "${PS3RECOMP_DIR}/libs/video/gpu"
+            "${PS3RECOMP_DIR}/libs/video")   # (rsx_bc_decode.h: a model's BC textures on a GPU without BC)
     endif()
 endif()
 # prework_check (port/tests): des_prework.cpp's shaders pass as setup runs it, in a program that runs no game, for
