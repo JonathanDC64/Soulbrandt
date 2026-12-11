@@ -135,6 +135,8 @@ public class SoulbrandtActivity extends SDLActivity {
             Os.setenv("DES_ANDROID_FILES", files.getAbsolutePath(), true);
             Os.setenv("DES_ANDROID_HOME", home.getAbsolutePath(), true);
             Os.setenv("PS3_GAME_MODULE", new File(files, "des_game.so").getAbsolutePath(), true);
+            // (the menus' settings.ini, logs and problem reports: the same visible folder)
+            Os.setenv("DES_DATA_DIR", home.getAbsolutePath(), false);
             Log.i(TAG, "DES_ANDROID_FILES=" + files + " DES_ANDROID_HOME=" + home);
             // (The native side reads the developer knobs in <home>/knobs.txt: plat_android.c.)
         } catch (Exception e) {
