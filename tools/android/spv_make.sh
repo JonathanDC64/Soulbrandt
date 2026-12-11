@@ -4,7 +4,8 @@
 # one folder; the two sets have names of their own. The app reads the folder in place (PS3_SPV_SEED; spike_push.sh
 # spv puts it on the phone) and copies the files its device uses into its cache, so its first start compiles none.
 # Use a des_host built from the same ps3recomp as the app: a file's name carries the compiler and the edits, so
-# another build's files are only never used.
+# another build's files are only never used. The pass runs with the app's own defaults where they change a text
+# (RSX_VF_LEAN=1: the fetch form's vertex shaders as Android makes them; without it the phone compiled 71 itself).
 #   tools/android/spv_make.sh <des_host.exe> <out folder> [variants, default "1 0"]
 # The game folder is PS3_VFS_ROOT (from the environment or the main checkout's tools/des/local.env); the EBOOT is
 # setup's prepared copy in its data folder.
@@ -24,7 +25,7 @@ for fc in $variants; do
   cache="$out.cache-$fc"   # (a cache of the pass's own: its stamp and lists stay out of the folder)
   mkdir -p "$cache"
   t0=$(date +%s)
-  ( cd "$(dirname "$host")" && RSX_BACKEND=vulkan RSX_SPV_FETCH_CLAMP=$fc PS3_SHADER_CACHE="$(cygpath -w "$cache")" \
+  ( cd "$(dirname "$host")" && RSX_BACKEND=vulkan RSX_SPV_FETCH_CLAMP=$fc RSX_VF_LEAN=1 PS3_SHADER_CACHE="$(cygpath -w "$cache")" \
       "./$(basename "$host")" --shaders "$(cygpath -w "$PS3_VFS_ROOT")" "$(cygpath -w "$eboot")" ) > "$cache.log" 2>&1 \
     || { echo "variant $fc: the pass failed (see $cache.log)" >&2; exit 1; }
   # The stamp's edits: the third is the fetch clamp's (0 without it). A des_host without the knob makes its own GPU's.
