@@ -59,6 +59,7 @@ nav:
       - Settings: play/settings.md
       - Online and co-op: play/online.md
       - Linux and Mac: play/linux-and-mac.md
+      - Save editor (community tool): play/save-editor.md
   - Modding:
       - modding/index.md
       - Making a mod: modding/making-mods.md
