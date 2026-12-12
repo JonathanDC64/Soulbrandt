@@ -1295,9 +1295,10 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
     // While a document is up (and through its closing fade), the hang notice shows or a report waits for its
     // picture, the UI moves at the display's refresh rate: between the game's frames (or once it has stopped) the
     // runtime shows the last one again and calls this hook for it. Not in scripted runs, whose keys and screenshots
-    // count frames.
-    const bool repaint =
-        (now - sLastVisible <= kGrace || now < sHangNoticeUntil || sReportCountdown) && !script && sShots.empty();
+    // count frames. Nor while Settings previews Frame generation: the menu then draws on the game's frames, which
+    // frame generation goes on making (the core pauses it while the UI repaints).
+    const bool repaint = (now - sLastVisible <= kGrace || now < sHangNoticeUntil || sReportCountdown) && !script &&
+                         sShots.empty() && !(ui::previewing_game_frames() && now >= sHangNoticeUntil && !sReportCountdown);
     if (repaint != sRepaint) {
         sRepaint = repaint;
         rsx_d3d12_overlay_repaint(repaint ? 1 : 0);
