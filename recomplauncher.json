@@ -214,11 +214,11 @@
       "id": "depth_of_field", "label": "Depth of field", "group": "Picture",
       "help": "The game's blur on distant scenery.",
       "choices": [
-        { "label": "On", "set": { "DES_DOF": "1" } },
-        { "label": "Off", "set": { "DES_DOF": "0" } },
-        { "label": "Sharp hair", "set": { "DES_DOF": "2" } }
+        { "label": "On", "set": { "DES_DOF": "1", "DES_DOF_SHARP": "0" } },
+        { "label": "Off", "set": { "DES_DOF": "0", "DES_DOF_SHARP": "0" } },
+        { "label": "On, sharp hair", "set": { "DES_DOF": "1", "DES_DOF_SHARP": "1" } }
       ],
-      "defaults": { "DES_DOF": "1" }
+      "defaults": { "DES_DOF": "1", "DES_DOF_SHARP": "0" }
     },
     {
       "id": "start_screen", "label": "Start screen", "group": "Start",

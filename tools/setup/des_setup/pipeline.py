@@ -455,16 +455,17 @@ def _game_check(req, t, data, unlocks, progress=None, unlocked=False):
             fw = not unlocked and rpcs3_library.firmware(rpcs3_library.folders(exe)) is not None
     firmware = req.get("firmware")
     if not unlocks and data is not None:
-        # A folder or file chosen before that is gone (the install moved, issue #364): the copies an earlier run
-        # kept in inputs/ count in its place, as on the RPCS3 route.
-        gone = [d for d in dirs if not Path(d).is_dir()]
+        # The copies an earlier run kept in inputs/ count too, last (each is checked like any other): a folder or
+        # file chosen before that is gone (the install moved, issue #364), or a build from the RPCS3 route whose game
+        # folder moved, checked again without RPCS3 (the unlocked files are only there, issue #927).
+        dirs = [d for d in dirs if Path(d).is_dir()]
         if firmware and not Path(firmware).is_file():
-            gone.append(firmware)
             firmware = None
-        if gone:
-            dirs = [d for d in dirs if d not in gone] + [str(data / "inputs")]
-            for e in t.get("firmware", []):
-                also[e["name"]] = [data / "inputs" / _firmware_rel(e["name"])]
+        inputs = str(data / "inputs")
+        if inputs not in dirs:
+            dirs.append(inputs)
+        for e in t.get("firmware", []):
+            also[e["name"]] = [data / "inputs" / _firmware_rel(e["name"])]
     return gamefiles.check(req["game"], dirs, firmware, table=t, progress=progress, unlocks=unlocks,
                            also=also or None, firmware_unlock=fw, update=_update_folder(req, data, t))
 

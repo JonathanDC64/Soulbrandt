@@ -13,6 +13,7 @@ Labels as in docs/48: **measured** (from a run), **read** (seen in the code or t
 - **What limits the step now** (measured, trace and `prof`): the Havok PPU Thread's own serial work, about 1.9 ms a step, spread over many Havok functions with none above 0.4% of the thread. Image 8's four tasks take a batch of four jobs together, finish it in about 30 us and wait about 70 us for the next.
 - **Region lifts on top of the fix:** image 8's is 3% better on the means but lost 2 rounds of 6, so it is not in `build_spu.py`'s `REGIONS`. Image 7's gained nothing.
 - **Spin-then-sleep for the semaphore wait:** it saves 0.3 of a core and costs 6-9% of the frame rate after breaks. Dropped.
+- **On a busy CPU (2026-12-12): ps3recomp `SYNC_POLL_PARK`.** After a failed try-lock, the poll sleeps until the lock's line is written, instead of waiting in place on a core the lock's holder needs. On 2 cores at 60 fps, frames over 100 ms after breaks went from 77-130 to 5-8 a run (measured). No gain on Android, where it is off.
 
 ## How it was measured
 
@@ -129,6 +130,35 @@ docs/73's `SPU_LR_WAIT` napped at once and made the steps slower. This one spins
 - Every round was slower with the spin, at both lengths, and away from breaks too.
 - The nap saves 0.3 of a core, but each wake from it comes late. A post that arrives during a nap holds all four tasks back until the waker gets to them, the same failure as `SPU_LR_WAIT` in docs/73.
 - The rule was to keep it only if the frame rate does not drop, so it is dropped. The patch stays scratch.
+
+## The poll on a busy CPU (2026-12-12, measured)
+
+The fix above waits in place, which is the fastest wait when a core is spare. On a CPU where every core already has a thread to run, the wait in place keeps a core the lock's holder needs. Breaking objects then gave long frames on 2-core PCs and on the Retroid Pocket 4 Pro.
+
+`WAIT_PROF=1` (ps3recomp `diag/wait-prof`) adds per-frame wait columns to `FRAME_LOG`. On 2 cores at 60 fps (`PS3_AFFINITY=5 DES_FPS=60`), after the breaks in 1-1:
+
+- In the slow frames, the Havok PPU Thread's `usleep` calls came to 25-32 ms of the frame, and its CPU time to about as much: the poll was spinning.
+- The SPU jobs it waits for took longer in the same frames, and so did the hand-overs between them.
+
+**Fix: ps3recomp `SYNC_POLL_PARK`** (default 1 on Windows and Linux, 0 on Android). After a failed `cellSyncMutexTryLock`, the next short `usleep` sleeps until the lock's line is written, or 1 ms. The holder's unlock always writes through the line's lock-line stripe, so the try-lock reads the stripe word first and the sleep waits on that word (`WaitOnAddress` / futex). The stripe's give wakes it.
+
+2 cores at 60 fps, the same route, four runs each, frames after the first 15 s:
+
+| | base | `SYNC_POLL_PARK=1` |
+|---|---|---|
+| frames over 50 ms | 326 / 316 / 364 / 376 | 111 / 104 / 193 / 87 |
+| frames over 100 ms | 99 / 130 / 77 / 128 | 8 / 5 / 7 / 6 |
+| Havok thread's usleep, ms per frame | 4.4-6.6 | 0.1-0.2 |
+| Havok thread's CPU, ms per frame | 5.1-6.9 | 0.8-1.0 |
+
+- `USLEEP_YIELD_US=0` (the timer for every short sleep) sat between them: 164 / 193 frames over 50 ms.
+- 8 threads at 60 fps: no frame over 50 ms with either, and the same frame counts.
+- Android (Retroid Pocket 4 Pro): no gain (frames over 50 ms 77 / 62 against 99 / 76). Short usleeps there already sleep on the timer (`USLEEP_YIELD_US=0`, the Android default), and its slow frames come from Havok's own guest code on big cores that every thread wants.
+
+Tried at the same time and not kept:
+
+- `SPU_LL_SLEEP=<n>`: SPU job threads waiting on a lock-line stripe sleep until its release. Job stripe waits fell (7.4 to 2.7 ms per frame on Android), but the frames were no better on either platform.
+- Keeping image 7 and 8 tasks awake through a step (`SPU_LLAR_NAP_AFTER` raised, as a stand-in): fewer naps and stripe waits, no better frames.
 
 ## Watch out
 

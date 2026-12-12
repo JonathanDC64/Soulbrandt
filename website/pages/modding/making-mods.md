@@ -172,7 +172,7 @@ make the same changes, the way it makes a patch file's.
 - **Rows the port already does:** rows that only change how big one of the game's memory heaps is are left out, with a
   comment line in the file. With mods on, this version gives those heaps more room than such a mod asks for (see
   [Memory and limits](limits.md)). A patch file left with no rows doesn't make the mod a gameplay mod.
-- **If the mod's program is encrypted,** setup has RPCS3 unlock it, as it does the game's files. Without RPCS3, the
+- **If the mod's program is encrypted,** setup prepares it with RPCS3, as it does the game's files. Without RPCS3, the
   card says so.
 - **What setup refuses, by name:** a difference made from another version of the game or from an already changed
   program, a program laid out differently (segments moved or grown), a damaged file, and more than 256 KB of changes.

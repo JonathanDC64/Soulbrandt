@@ -117,7 +117,7 @@ Picture mode may come back over the game. The game itself goes on. Question 7.5.
 | | Scaling filter | `RSX_OUTFILTER` | Bilinear, Sharp |
 | | HUD and menus | `RSX_UI_RES` | Render resolution, Window resolution |
 | | Anisotropic filtering | `RSX_ANISO` | Original (4x), Off, 2x to 16x |
-| | Motion blur, Depth of field | `DES_MOTION_BLUR`, `DES_DOF` | On, Off |
+| | Motion blur, Depth of field | `DES_MOTION_BLUR`, `DES_DOF` (+ `DES_DOF_SHARP`) | On, Off (Depth of field: also On, sharp hair) |
 | Start | Start screen | `show_start_screen` | Show, Skip (F1 still opens the menu) |
 | | Boot logos | `DES_SKIP_INTRO` | Show, Skip, Last logo only |
 | | Opening movie | `DES_SKIP_INTRO_MOVIE` | Play, Skip |
