@@ -118,15 +118,20 @@ std::string timestamp();  // "20261017-153012", for file names
 // "Details" filled in, cut to what a link can hold (Details first). Its "Report file (.zip)" box stays empty: GitHub
 // cannot attach a file from a link, and the form does not send the issue until the player has put the zip there.
 std::string issue_url(const std::string& title, const std::string& what, const std::string& details);
-// Opens the issue form in the browser and shows `zip` in Explorer. With DES_REPORT_NO_OPEN=1 (tests) or no_desktop()
-// neither is opened: the link is written to <zip>.url.txt instead.
+// Opens the issue form in the browser and shows `zip` in Explorer. With DES_REPORT_NO_OPEN=1 (tests) or !can_open()
+// neither is opened: the link is written to <zip>.url.txt instead. Android opens the form in the phone's browser (no
+// folder), keeps the link in <zip>.url.txt, and a notice says where the zip is.
 void open_issue(const std::string& url, const std::filesystem::path& zip);
 // A session with no desktop to open anything on, and where a browser started could take the screen: gamescope, as in a
 // Steam Deck's Game Mode. A report is then only saved, and a toast says where (the frame hook: pending, then take).
 bool no_desktop();
+// The game can open a browser and a folder here: a desktop, not gamescope, and not Android (where nothing opens a
+// folder; open_url and open_issue open links there through Android's own link opening).
+bool can_open();
 bool saved_notice_pending();
 std::string take_saved_notice();
-// A web page in the browser: https:// links only (anything else is not opened, and logged).
+// A web page in the browser: https:// links only (anything else is not opened, and logged). On Android the phone's
+// browser, over the game, which keeps running.
 void open_url(const std::string& url);
 // A folder, or a .log or .txt file, with the system's viewer; anything else (a program) is not opened.
 void open_local(const std::filesystem::path& path);

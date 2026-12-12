@@ -137,6 +137,9 @@ void keep_std_only(posix_spawn_file_actions_t* files, unsigned as_is) {
 #if defined(__APPLE__)
     for (int fd = 0; fd < 3; fd++)
         if ((as_is >> fd & 1u) && fcntl(fd, F_GETFD) != -1) posix_spawn_file_actions_addinherit_np(files, fd);
+#elif defined(__ANDROID__)
+    (void)files;  // (no such action before API 34: the started process keeps the others)
+    (void)as_is;
 #else
     (void)as_is;
     posix_spawn_file_actions_addclosefrom_np(files, 3);

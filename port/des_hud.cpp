@@ -82,6 +82,7 @@
 #include "des_region.h"      /* DES_AT: the running disc's addresses */
 #include "des_game_calls.h"     /* func_00F60BD0... (the game DLL's with DES_SPLIT) */
 #include "ps3emu/ps3_knob.h"   /* ps3_env_gen */
+#include "rsx_load_hint.h"     /* rsx_load_hint_screen: the renderer makes a load's memory ahead */
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -486,6 +487,7 @@ bool soul_cell(uint32_t obj)
 void loading_draw(ppu_context* ctx, uint32_t dlg)
 {
     s_loading_at = s_hud_draws;
+    rsx_load_hint_screen();
     uint32_t arr, n;
     if (des_hud_side_width() <= 0.0f || !hud_children(dlg, arr, n)) {
         func_00F60BD0(ctx);

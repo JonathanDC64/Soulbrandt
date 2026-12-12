@@ -56,13 +56,21 @@ constexpr Def kDefs[] = {
     {"RSX_BACKEND", "vulkan", Apply::Restart},
 #endif
 #endif
+#if defined(__ANDROID__)   // (Android's defaults, the player's pick: android_defaults below; docs/202)
+    {"DES_FPS", "30", Apply::Live},            // 30 with the real frame time: no 15 fps mode on a handheld's slow frames
+#else
     {"DES_FPS", "", Apply::Live},              // "" = the game's own 30 fps mode; read at each flip
+#endif
     {"fps_custom", "90", Apply::UiOnly},       // Frame rate's Custom number, kept while a fixed rate is chosen
     {"DES_CUTFPS", "1", Apply::Live},          // des_options.cpp's cutfps_on, read at each flip; 0 = 30 fps
     {"DES_MOTION_BLUR", "1", Apply::Live},     // des_motion_blur, read each frame: 0 off, 1 camera, 2 camera and objects
     {"DES_SHADOW_DIST", "100", Apply::Live},   // des_shadow_dist, % of the area's shadow reach; read each frame. No
                                                // row (hard to see in play): settings.ini or the environment only
+#if defined(__ANDROID__)
+    {"DES_VSYNC", "even", Apply::Live},        // Even frames: each frame up two refreshes (ps3recomp's present hold)
+#else
     {"DES_VSYNC", "1", Apply::Live},           // 1, 0, even, vrr; des_options.cpp sets RSX_VSYNC from it at each flip
+#endif
     {"fps_counter", "0", Apply::UiOnly},       // perf_overlay.cpp: 1 = the frame rate in a corner, 2 = with frame times
     {"fps_counter_at", "", Apply::UiOnly},     // its place on the top edge: "" = the right, "centre", "left"
     {"DES_SKIP_INTRO", "0", Apply::Live},      // 1 = no logos, 2 = the last logo only; read at each logo update
@@ -1069,6 +1077,16 @@ void load_and_apply_env() {
         }
     }
     load_file();
+#if defined(__ANDROID__)
+    // Android's Frame rate and V-sync defaults are not the game's (des_options.cpp's, with the variable unset), so
+    // they go in the environment unless the environment or the file says otherwise; the file's value goes too, its
+    // "" included (Frame rate's 30 fps, the game's own mode), which load_file leaves unset.
+    for (const char* key : {"DES_FPS", "DES_VSYNC"}) {
+        if (pinned(key)) continue;
+        const auto it = sValues.find(key);
+        apply_env(key, it != sValues.end() ? it->second : find(key)->def);
+    }
+#endif
     // The keyboard and mouse layout applies with or without settings.ini; a PAD_KEYS from the environment changes it
     // as the setting would.
     const std::string keys = pinned("PAD_KEYS") ? pinned_value("PAD_KEYS") : get("PAD_KEYS");

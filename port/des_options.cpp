@@ -3581,6 +3581,8 @@ uint32_t s_turn_cam = 0;
 /* DES_CAM_FOLLOW=0: the camera whose angles this update keeps (0: none), and those angles. */
 uint32_t s_keep_cam = 0;
 float s_keep_yaw = 0.0f, s_keep_pitch = 0.0f;
+/* The follow camera its last update ran (0: none yet), for des_cam_yaw. */
+std::atomic<uint32_t> s_follow_cam{0};
 float s_turn_yaw = 0.0f, s_turn_pitch = 0.0f;
 int s_turn_counts = 0;
 
@@ -3665,6 +3667,7 @@ void camera_options(uint32_t cam)
     PS3_KNOB(log, env_on("DES_CAM_LOG"));
     s_keep_cam = 0;
     if (!guest_ptr_ok(cam) || !vm_read8(cam + kCamActive)) return;
+    s_follow_cam.store(cam, std::memory_order_relaxed);
     if (!reset && vm_read8(cam + kCamResetAsk)) {
         vm_write8(cam + kCamResetAsk, 0);
         if (log) fprintf(stderr, "[cam] the reset behind the character: dropped (DES_CAM_RESET=0)\n");
@@ -3718,6 +3721,16 @@ int mouse_aim(uint32_t cam, uint32_t chr, float yaw_turn, float pitch_turn)
 } // namespace
 
 extern "C" unsigned des_flip_count(void) { return s_flips.load(std::memory_order_relaxed); }
+
+/* The follow camera's yaw (radians; it grows as the view turns right), for
+ * des_route.cpp's heading step: 0 with no running follow camera seen yet. */
+extern "C" int des_cam_yaw(float* yaw)
+{
+    const uint32_t cam = s_follow_cam.load(std::memory_order_relaxed);
+    if (!cam || !guest_ptr_ok(cam) || !vm_read8(cam + kCamActive)) return 0;
+    *yaw = vm_readf(cam + kCamYaw);
+    return 1;
+}
 
 extern "C" void des_mouse_look(ppu_context* ctx, uint32_t addr)
 {

@@ -63,6 +63,10 @@
 #include <windows.h>
 #elif defined(__APPLE__)
 #include <mach-o/dyld.h>  /* _NSGetExecutablePath: a Mac has no /proc */
+#elif defined(__ANDROID__)
+#include <jni.h>  /* the app's progress screen (Java_..._nativeStartStatus) */
+#include <dlfcn.h>  /* dladdr: the app's own library, for the stamp (self_exe) */
+extern "C" int plat_android_hold_get(unsigned* done, unsigned* total);   /* ps3recomp's plat.h */
 #endif
 
 #include <algorithm>
@@ -176,10 +180,18 @@ std::filesystem::path exe_dir()
 }
 #else
 /* This program's file, for the stamp's size and time: Linux's /proc/self/exe; on a Mac, which has no /proc, the path
- * the loader keeps, without its links and dots. Empty if it cannot be told (the stamp then says "none"). */
+ * the loader keeps, without its links and dots; on Android the installed APK this library is loaded from
+ * ("<apk>!/lib/<abi>/libmain.so"), as /proc/self/exe is the system's app_process there, the same file whatever
+ * the app's version. Empty if it cannot be told (the stamp then says "none"). */
 std::string self_exe()
 {
-#if defined(__APPLE__)
+#if defined(__ANDROID__)
+    Dl_info di{};
+    if (!dladdr(reinterpret_cast<void*>(&self_exe), &di) || !di.dli_fname) return std::string();
+    std::string p = di.dli_fname;
+    if (const size_t bang = p.find("!/"); bang != std::string::npos) p.resize(bang);
+    return p;
+#elif defined(__APPLE__)
     char buf[4096];
     uint32_t size = sizeof buf;
     if (_NSGetExecutablePath(buf, &size) != 0) return std::string();
@@ -196,6 +208,10 @@ std::filesystem::path exe_dir()
 #if defined(__APPLE__)
     const std::string p = self_exe();
     return p.empty() ? std::filesystem::path() : std::filesystem::path(p).parent_path();
+#elif defined(__ANDROID__)
+    // An app has no exe folder: its private folder, which the Java side names (docs/200).
+    const char* files = std::getenv("DES_ANDROID_FILES");
+    return files && *files ? std::filesystem::path(files) : std::filesystem::path();
 #else
     std::error_code ec;
     const std::filesystem::path p = std::filesystem::read_symlink("/proc/self/exe", ec);
@@ -462,6 +478,34 @@ extern "C" void des_prework_skip(void)
     rsx_shader_precompile_cancel();
 }
 
+#if defined(__ANDROID__)
+/* The app's progress screen (GameActivity), which stands for the wrapper UI's window: while the start prepares
+ * the game, "<permille>\t<line>" for its bar (-1: no count yet) and the line under it. First the shader pass
+ * (des_prework_status), then the graphics pipelines, which the renderer's first present waits for (ps3recomp's
+ * pso_hold, plat_android_hold_get). Null once the game can be played. */
+extern "C" JNIEXPORT jstring JNICALL Java_org_soulbrandt_app_GameActivity_nativeStartStatus(JNIEnv* env, jclass)
+{
+    char line[160], out[200];
+    float fraction = 0.0f;
+    int permille = -1;
+    if (des_prework_status(&fraction, line, sizeof line)) {
+        permille = int(std::clamp(fraction, 0.0f, 1.0f) * 1000.0f);
+    } else {
+        unsigned done = 0, total = 0;
+        const int hold = plat_android_hold_get(&done, &total);
+        if (hold == 2) return nullptr;
+        if (hold == 1 && total) {
+            permille = int(std::min(done, total) * 1000ull / total);
+            std::snprintf(line, sizeof line, "Building the graphics pipelines: %u of %u", std::min(done, total), total);
+        } else {
+            std::snprintf(line, sizeof line, "Starting");
+        }
+    }
+    std::snprintf(out, sizeof out, "%d\t%s", permille, line);
+    return env->NewStringUTF(out);
+}
+#endif
+
 namespace {
 
 /* What a pass ended with (des_prework_shaders prints it). */
@@ -477,6 +521,7 @@ std::string target_stamp(const char* cache, std::string& stamp)
 {
     if (s_target == RSX_PRECOMPILE_D3D12) return std::string(cache) + kSep + "precompile.stamp";
     const rsx_shader_precompile_sink* k = rsx_shader_precompile_current();
+    rsx_shader_precompile_spv_probe();   /* (the spv files' names carry the device's options: before tag and pass) */
     char tag[512] = "";
     if (k->tag) k->tag(tag, sizeof tag);
     stamp += std::string("target ") + k->name + " " + tag + "\n";
@@ -510,11 +555,17 @@ Pass run_pass(const char* root, const std::string& elf, bool force, void (*poll)
     else stamp_file(stamp, "eboot", elf);
     const std::string predict_key = stamp;   /* (add_predicted's: the archives and executables, not fp_variants) */
     stamp_file(stamp, "fp_variants", std::string(cache) + kSep + "fp_variants.txt");
+    const size_t target_at = stamp.size();
 #if defined(PS3RECOMP_RSX_HAL)
     const std::string stamp_path = target_stamp(cache, stamp);
 #else
     const std::string stamp_path = std::string(cache) + kSep + "precompile.stamp";
 #endif
+    /* What the list's pipelines are made from besides its rows: this build (its shader texts and pipelines), the
+     * game's files and the target's compiler. The renderer marks a list built with the list's hash
+     * (rsx_shader_precompile_index_built), so a line naming them makes another build's list another list: built
+     * again after an update, its pipelines' shaders perhaps changed, not skipped as the last build's was. */
+    const std::string list_key = predict_key + stamp.substr(target_at);
     std::vector<uint8_t> old;
     if (names.empty()) {
         std::fprintf(stderr, "[des] shaders: no archives in %s; shaders compile as the game draws them\n", dir.c_str());
@@ -528,6 +579,14 @@ Pass run_pass(const char* root, const std::string& elf, bool force, void (*poll)
     std::string index_name;
     std::string index = part ? std::string() : read_index(index_name);
     if (!part) add_predicted(root, elf, cache, predict_key, index);
+    if (!index.empty()) {   /* (a comment line: the rows' parser skips it, the list's hash has it) */
+        uint64_t h = 14695981039346656037ull;
+        for (const unsigned char c : list_key) h = (h ^ c) * 1099511628211ull;
+        char line[48];
+        std::snprintf(line, sizeof line, "# made for %016llx\n", static_cast<unsigned long long>(h));
+        if (index.back() != '\n') index += '\n';
+        index += line;
+    }
     if (!index.empty() && rsx_shader_precompile_index_built(index.data(), index.size())) index.clear();
     const bool up_to_date = !force && read_file(stamp_path, old) && std::string(old.begin(), old.end()) == stamp;
     const int rows = index.empty() ? 0 : rsx_shader_precompile_index(index.data(), index.size(), up_to_date);

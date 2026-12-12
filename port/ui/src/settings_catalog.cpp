@@ -495,18 +495,24 @@ std::vector<TabDesc> make_tabs() {
     std::vector<TabDesc> tabs;
 
     tabs.push_back({"Display", {
+#if defined(__ANDROID__)   // (a phone's game fills the screen: no window rows; docs/202)
+        {"Screen", {
+#else
         {"Window", {
+#endif
 #ifdef _WIN32
             choice("Display mode", "DES_FULLSCREEN",
                 {{"0", "Window"}, {"1", "Borderless fullscreen"}, {"2", "Exclusive fullscreen"}},
                 "Borderless fills the display the window is on. Exclusive gives the game the display to itself, "
                 "which can make switching to other programs slower. Alt+Enter also switches to and from a window."),
-#else
+#elif !defined(__ANDROID__)
             choice("Display mode", "DES_FULLSCREEN", {{"0", "Window"}, {"1", "Borderless fullscreen"}},
                 "Borderless fills the display the window is on. Alt+Enter also switches between the two."),
 #endif
+#if !defined(__ANDROID__)
             toggle("Start maximized", "DES_MAXIMIZED",
                 "The window opens maximized, and comes back maximized from Fullscreen."),
+#endif
 #if DES_RSX_VULKAN  // (with a runtime that has the Vulkan renderer: port/CMakeLists.txt)
             choice("Renderer", "RSX_BACKEND", {{"d3d12", "D3D12"}, {"vulkan", "Vulkan"}},
                 "Vulkan or D3D12. On GeForce GTX 10 series and older cards, Vulkan is the default. Restart to apply."),
@@ -518,6 +524,7 @@ std::vector<TabDesc> make_tabs() {
                 "The shape of the picture. Wider shows more at the sides, 16:10 more above and below. Raise Render "
                 "resolution to keep a wide picture sharp.")),
         }},
+#if !defined(__ANDROID__)   // (no HDR output on Android yet: docs/200, docs/202)
         {"HDR", {
 #ifdef _WIN32
             with_notes(preview(choice("HDR", "RSX_HDR", {{"0", "Off", true}, {"1", "On"}},
@@ -550,6 +557,7 @@ std::vector<TabDesc> make_tabs() {
             preview(choice("HDR shadows", "RSX_HDR_GAMMA", {{"0", "Gamma 2.2 (darker)"}, {"1", "sRGB (lighter)"}},
                 "How dark areas look with HDR on. Gamma 2.2 matches a TV.")),
         }},
+#endif
         {"Frame rate", {
             {.label = "Frame rate", .key = "DES_FPS",
                 .kind = ChoiceRow{
@@ -557,8 +565,13 @@ std::vector<TabDesc> make_tabs() {
                         {{"30 fps", true}, {"30 fps, real frame time"}, {"60 fps"}, {"120 fps"}, {"144 fps"},
                             {"165 fps"}, {"240 fps"}, {"Unlocked"}}),
                     .custom = ChoiceRow::Custom{"Custom", [] { return std::to_string(s::fps_custom()); }}},
+#if defined(__ANDROID__)
+                .help = "The game's frame rate. \"Real frame time\", the default, is 30 fps that copes better when a "
+                        "frame runs late. 30 fps (original) drops to 15 fps for a while after a late frame."},
+#else
                 .help = "The game's frame rate. 30 fps (original) is the PS3's. \"Real frame time\" is also 30 but "
                         "copes better when a frame runs late. Unlocked has no cap. Above 60 fps is less tested."},
+#endif
             sub({.label = "Custom frame rate", .key = "DES_FPS",
                 .kind = NumberRow{.min = s::kFpsMin, .max = s::kFpsMax, .suffix = " fps", .get = s::fps_custom,
                     .set = s::set_fps_custom, .modified = s::fps_is_custom},
@@ -566,12 +579,18 @@ std::vector<TabDesc> make_tabs() {
             choice("Cutscene frame rate", "DES_CUTFPS", {{"0", "30 fps", true}, {"1", "Same as Frame rate"}},
                 "By default cutscenes play at your frame rate, with their camera smoothed between its 30 fps steps, "
                 "so they don't judder. 30 fps plays them as in the original."),
+#if defined(__ANDROID__)   // (a phone's screen: no tearing, no variable refresh. Even frames: ps3recomp's present hold)
+            choice("V-sync", "DES_VSYNC", {{"1", "On"}, {"even", "Even frames"}},
+                "Even frames, the default, keeps every frame on screen equally long, for smoother motion. On shows "
+                "each frame at the screen's next refresh: a little sooner, but less evenly."),
+#else
             choice("V-sync", "DES_VSYNC",
                 {{"1", "On"}, {"even", "Even frames"}, {"vrr", "G-Sync / FreeSync"}, {"0", "Off"}},
                 "On waits for the display's refresh. Even frames keeps every frame on screen equally long, for smooth "
                 "motion, and moves the frame rate to one your display fits (60 becomes 72 at 144 Hz). G-Sync / "
                 "FreeSync needs a display with it, turned on in your graphics driver too. Off can tear, but shows more "
                 "fps than the refresh rate."),
+#endif
             // (drawn by this UI over the game: perf_overlay.hpp)
             own_setting(choice("Frame rate counter", "fps_counter",
                 {{"0", "Off"}, {"1", "Frame rate"}, {"2", "Frame rate and frame times"}},
@@ -680,9 +699,15 @@ std::vector<TabDesc> make_tabs() {
                 }}),
 #else
             preview({.label = "Upscaler", .key = "RSX_AA",
-                // (a runtime without the Vulkan renderer's upscalers: a build for testing, never a player's)
+                // (Android: no upscaler files for phones, docs/200. Elsewhere a runtime without the Vulkan renderer's
+                // upscalers: a build for testing, never a player's.)
+#if defined(__ANDROID__)
+                .kind = ChoiceRow{.choices = {{"0", "Off", true}, {"3", "TAA"}, {"4", "FSR 3.1", false, "not on Android"},
+                                      {"5", "DLSS", false, "not on Android"}},
+#else
                 .kind = ChoiceRow{.choices = {{"0", "Off", true}, {"3", "TAA"}, {"4", "FSR 3.1", false, "not in this build"},
                                       {"5", "DLSS", false, "not in this build"}},
+#endif
                     .counts_as = upscaler_row_value,
                     .changed = hooks::aa_changed},
                 .help = "What smooths the edges and scales the 3D picture up to the window, in place of "
@@ -1164,11 +1189,13 @@ std::vector<TabDesc> make_tabs() {
                 "Other players' bloodstains. Your own bloodstain with your souls always shows."),
             toggle("Ghosts", "DES_NET_GHOSTS", "Other players' ghosts walking through your world."),
         }},
+#if !defined(__ANDROID__)   // (Discord's app on a phone takes no status from other apps)
         {"Discord", {
             toggle("Discord status", "DES_DISCORD",
                 "Shows on your Discord profile that you are playing, the area you are in and whether you are online, "
                 "with a link to this project's page. Needs the Discord app open on this PC."),
         }},
+#endif
         {"Players", {
             action("Players you met", Opens::Players,
                 "The players you met online lately: who helped you, who you helped, and who invaded. Block one so you "
@@ -1304,6 +1331,7 @@ std::vector<TabDesc> make_tabs() {
                     return std::vector<Button>{{.text = "Open the project page",
                         .press = [] { hooks::open_url("https://github.com/JonathanDC64/Soulbrandt"); }}};
                 }},
+#if !defined(__ANDROID__)   // (a phone's copy is updated from the PC: docs/200)
             own_setting(toggle("Check for updates", "update_check",
                 "Looks for a newer version each time the game starts. It asks before it changes anything.")),
             {.label = "Updates", .kind = InfoRow{hooks::update_status, true},
@@ -1327,6 +1355,7 @@ std::vector<TabDesc> make_tabs() {
                             .press = [kept] { hooks::ask_go_back(kept); }});
                     return out;
                 }},
+#endif
             info("ps3recomp", kPs3recompVersion,
                 "The recompiler this build uses.<br/><br/>" + escape(kPs3recompVersion) + "."),
             info("Game dump",

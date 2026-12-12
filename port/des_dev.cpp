@@ -182,7 +182,8 @@ std::atomic<bool> s_used{false};
 const char* session_name(int s) { return s == kCheats ? "cheats" : s == kOnline ? "online" : "offline"; }
 
 /* ps3recomp goes online with the first two: PS3_NET_ONLINE (host sockets, cellNetCtl, NP) and PSNR_SERVER (NP's
- * server). Any value counts, as there (getenv(...) ? 1 : 0). PS3_NET_HOSTS (docs/46's planned host map) and
+ * server). Any value counts but an empty one: clear_network's "" reads as unset only through Windows' getenv
+ * cache, and stays an empty string elsewhere (Linux, Android, the Mac). PS3_NET_HOSTS (docs/46's planned host map) and
  * PS3_NET_SIGNIN (a cheat session never signs in with the install's key) are only cleared with them. */
 const char* const kNetKnobs[] = {"PS3_NET_ONLINE", "PSNR_SERVER", "PS3_NET_HOSTS", "PS3_NET_SIGNIN"};
 constexpr int kNetKnobsOnline = 2;
@@ -191,7 +192,7 @@ constexpr int kNetKnobsOnline = 2;
 const char* net_knob()
 {
     for (int i = 0; i < kNetKnobsOnline; i++)
-        if (getenv(kNetKnobs[i])) return kNetKnobs[i];
+        if (const char* v = getenv(kNetKnobs[i]); v && *v) return kNetKnobs[i];
     return nullptr;
 }
 
