@@ -228,6 +228,7 @@ SettingsPage::SettingsPage(Rml::Element* host, menu::PageHost& shell, Scope scop
 }
 
 SettingsPage::~SettingsPage() {
+    set_previewing_game_frames(false);
     compare(false);
     mInputKeys.reset();
     mRowListeners.clear();
@@ -421,6 +422,10 @@ void SettingsPage::update() {
     scroll_to_focus();
     place_list();
     place_aside();
+
+    // Preview on a Frame generation row: the game's own frames show, which frame generation goes on making (ui.hpp).
+    const RowDesc* row = focused_row();
+    set_previewing_game_frames(mModel.mode() == SettingsModel::Mode::Preview && row && row->key.rfind("RSX_FG", 0) == 0);
 }
 
 // Without the help beside the rows (looks.hpp's helpPane), what it shows that matters while a value changes goes beside
@@ -962,6 +967,7 @@ void SettingsPage::release() {
 }
 
 void SettingsPage::hidden() {
+    set_previewing_game_frames(false);
     settings::save();
 }
 
@@ -1004,6 +1010,7 @@ std::string SettingsPage::strip() const {
 }
 
 void SettingsPage::closing() {
+    set_previewing_game_frames(false);
     stop_edit(true);
     compare(false);
     settings::save();
