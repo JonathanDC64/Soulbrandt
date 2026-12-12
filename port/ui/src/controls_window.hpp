@@ -44,7 +44,7 @@ private:
     void render_pad_page(Pane& pane);
     void render_key_page(Pane& pane);
 
-    Page mPage = Page::Gamepad;
+    Page mPage;
     // The game button (gamepad page) or action and its row (keyboard page) whose input is being chosen.
     controls::Capture mCapture;
 };
