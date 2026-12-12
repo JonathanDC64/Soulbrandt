@@ -161,6 +161,8 @@ Then press **Play**.
 
 **A portable install:** put an empty file named `portable.txt` next to `Soulbrandt.exe` before its first start. Your settings, logs, saves, shader cache and setup's build then stay inside the program's folder, and you can move or rename that folder. It must be a folder you can write to, not one under Program Files: if it isn't, the game says so and doesn't start.
 
+**Started from RecompLauncher:** your settings, logs, saves, shader cache and setup's build go in the game's `recompdata` folder, which the launcher moves, backs up and removes with the game. Files an earlier start from the launcher left in the places above stay there and aren't used: to keep playing those saves, copy the `gamedata` folder from there into `recompdata` yourself.
+
 Windows may warn you the first time you start `Soulbrandt.exe` ("Windows protected your PC"), because the program isn't signed yet. Click **More info**, then **Run anyway**.
 
 If RPCS3 is set to run as administrator, setup cannot start it: untick that in `rpcs3.exe`'s Properties.

@@ -49,8 +49,9 @@ inline constexpr const char* kPythonProgram = "python/bin/python3";
 // (choose_data_dir); else the usual one: the one data folder's setup-data (in %LOCALAPPDATA%, on Linux in
 // $XDG_DATA_HOME or ~/.local/share), or the earlier versions' %LOCALAPPDATA%\DemonsSoulsRecomp when it holds a build
 // or a choice (setup_folder.hpp setup_shared_folder), as des_setup's own default; and in a portable install
-// (report::portable) data\setup-data beside the program, unless the game was built in the shared folder before
-// (setup_folder.hpp find_folders). The host
+// (report::portable) data\setup-data in its folder (beside the program, or RecompLauncher's RECOMPLAUNCHER_DATA),
+// unless the game was built in the shared folder before (setup_folder.hpp find_folders; not under RecompLauncher,
+// which keeps it in its own folder only). The host
 // always passes it to the engine. Not the player's folder of settings, logs and reports (report::data_dir): this one
 // holds the copied inputs, the lift and the build.
 const std::filesystem::path& data_dir();
@@ -126,9 +127,10 @@ std::filesystem::path disc_record();
 // write a name in other letters (a Cyrillic or Japanese folder on a Western Windows). Always true off Windows, whose
 // names are UTF-8 bytes (docs/126).
 bool folders_usable(const std::vector<std::filesystem::path>& folders, bool quiet);
-// A portable install (report::portable) keeps all its files in the program's folder (docs/164): false, said in a
-// message box unless `quiet`, when a file cannot be written there (a folder under Program Files, a read-only drive,
-// Windows' Controlled folder access). The game does not start then: no other place is taken instead.
+// A portable install (report::portable) keeps all its files in its folder (docs/164: the program's, or RecompLauncher's
+// RECOMPLAUNCHER_DATA, made here when it is missing): false, said in a message box unless `quiet`, when a file cannot be
+// written there (a folder under Program Files, a read-only drive, Windows' Controlled folder access). The game does
+// not start then: no other place is taken instead.
 bool portable_writable(bool quiet);
 // Says `text` to the player in a message box with an OK button, before there is any window of the program's own, and
 // returns when it is closed. Where no box can be shown (no display) it only goes to standard error. Not for a run

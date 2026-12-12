@@ -1017,7 +1017,7 @@ std::filesystem::path exe_dir() { return exe_path().parent_path(); }
 // Where each part of the player's files is (docs/164), in words: the paths would hold the user's name.
 std::string folders_words() {
     const auto place = [](setup::FolderSource p) -> std::string {
-        if (p == setup::FolderSource::Portable) return "portable install";
+        if (p == setup::FolderSource::Portable) return launcher_data() ? "RecompLauncher's folder" : "portable install";
         return p == setup::FolderSource::Old ? "earlier version's" : "one data folder";
     };
     const bool test = settings::harness_run();
@@ -1027,7 +1027,7 @@ std::string folders_words() {
     out += "; setup's build ";
     if (!env("DES_SETUP_DATA").empty()) out += "given";
     else if (setup::data_dir_chosen()) out += "chosen on setup's screens";
-    else if (portable()) out += "portable install";
+    else if (portable()) out += launcher_data() ? "RecompLauncher's folder" : "portable install";
     else if (setup::same_folder(setup::usual_data_dir(), setup::old_shared_folder(user_folders())))
         out += "earlier version's";
     else out += "one data folder";
@@ -1128,11 +1128,32 @@ bool replace_file(const std::filesystem::path& from, const std::filesystem::path
 }
 #endif
 
-bool portable() {
+static std::filesystem::path launcher_data_dir() {
+    // Once, at the first call (early in the start): a relative one is made absolute against the folder the program
+    // started in, as DES_DATA_DIR is (issue #667), since the game later works in another folder.
+    static const std::filesystem::path dir = [] {
+        const char* launcher = std::getenv("RECOMPLAUNCHER_DATA");
+        if (!launcher || !*launcher) return std::filesystem::path{};
+        std::filesystem::path p(widen(launcher));
+        std::error_code ec;
+        if (p.is_relative()) {
+            if (auto abs = std::filesystem::absolute(p, ec); !ec) p = abs;
+        }
+        return p.lexically_normal();
+    }();
+    return dir;
+}
+
+bool launcher_data() { return !launcher_data_dir().empty(); }
+
+std::filesystem::path portable_dir() {
+    if (auto launcher = launcher_data_dir(); !launcher.empty()) return launcher;
     std::error_code ec;
     const auto dir = exe_dir();
-    return !dir.empty() && std::filesystem::exists(dir / L"portable.txt", ec);
+    return !dir.empty() && std::filesystem::exists(dir / L"portable.txt", ec) ? dir : std::filesystem::path{};
 }
+
+bool portable() { return !portable_dir().empty(); }
 
 const std::filesystem::path& data_dir() {
     if (g_data_dir_resolved) return g_data_dir;
@@ -1159,17 +1180,19 @@ setup::UserFolders user_folders() {
 // (each found once, at its first call: the answer is what was on disk then, and later writes do not change it)
 setup::Pick settings_pick() {
     static const setup::Pick pick =
-        setup::settings_folder(user_folders(), portable() ? exe_dir() : std::filesystem::path{});
+        setup::settings_folder(user_folders(), portable_dir());
     return pick;
 }
 
 setup::Pick saves_pick() {
-    static const setup::Pick pick = setup::saves_folder(user_folders(), exe_dir(), portable());
+    static const setup::Pick pick =
+        setup::saves_folder(user_folders(), portable() ? portable_dir() : exe_dir(), portable());
     return pick;
 }
 
 setup::Pick shader_cache_pick() {
-    static const setup::Pick pick = setup::shader_cache_folder(user_folders(), exe_dir(), portable());
+    static const setup::Pick pick =
+        setup::shader_cache_folder(user_folders(), portable() ? portable_dir() : exe_dir(), portable());
     return pick;
 }
 
