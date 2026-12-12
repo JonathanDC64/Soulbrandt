@@ -43,7 +43,7 @@ file, only if a file asks for it.
 | Start | `Soulbrandt.exe`, `Soulbrandt` on Linux. Any argument that is not `--username` or `--psnr` is taken as the game file to boot (`elf_given` in des_ui.cpp, `main_elf` in des_options.cpp). | `start.program`, no arguments, no variables |
 | Settings | `settings.ini`, `KEY = value`, no sections, every key written by the menu (settings.cpp's `save`). A variable in the environment wins and locks the row (`load_and_apply_env`). | `config`, 14 `settings` |
 | Game copy | Setup asks for a folder with `PS3_GAME`, has RPCS3 unlock the encrypted files (or takes files the player decrypted), and builds the game. It cannot read an ISO yet. | nothing |
-| Saves | `gamedata/dev_hdd0/home/00000001/savedata` in the one data folder; in `<install>` instead for a portable install, or one whose own `gamedata` already holds saves (docs/164). The game works in the folder that holds them (`work_in_saves_folder`). | `saves`, both places |
+| Saves | `gamedata/dev_hdd0/home/00000001/savedata` in the one data folder; in `<install>` instead for a portable install, or one whose own `gamedata` already holds saves (docs/164). The game works in the folder that holds them (`work_in_saves_folder`). | `saves`, in `{data}` (section 2.1) |
 | Online key | `online-key.bin` in the data folder: the install's private key, which owns the online name (docs/69). | left out of `saves` on purpose |
 | Filters | The game has its own anti-aliasing, scaling filter and HDR. | `looks` off |
 | Crashes | The game's own crash window and issue report. | nothing |
@@ -58,24 +58,22 @@ The settings folder (`setup::settings_folder`, docs/164), in this order:
   `~/.local/share/DemonsSoulsRecomp/DemonsSouls` on Linux;
 - else the one data folder: `%LOCALAPPDATA%\Soulbrandt` on Windows, `~/.local/share/Soulbrandt` on Linux.
 
-On Linux `$XDG_DATA_HOME` comes before `~/.local/share`. The launcher's words for those are `{install}`, `{config}`
-(AppData\Roaming, or `~/.config`) and `{local}` (AppData\Local, or `~/.local/share`). Its file list takes the first
-entry whose `if` exists, so:
+On Linux `$XDG_DATA_HOME` comes before `~/.local/share`. That is the game started without the launcher, and it stays
+so.
 
-1. `{install}/data/settings.ini`, if `{install}/portable.txt` exists.
-2. `{config}/DemonsSoulsRecomp/DemonsSouls/settings.ini`, if that folder exists: an earlier version on Windows.
-3. `{local}/DemonsSoulsRecomp/DemonsSouls/settings.ini`, if that folder exists: an earlier version on Linux. Nothing
-   makes it on Windows, where `%LOCALAPPDATA%\DemonsSoulsRecomp` is the earlier build folder and holds only setup's
-   folders (read: this PC's).
-4. `{local}/Soulbrandt/settings.ini`: the one data folder, on both systems.
+**Started by the launcher** (since 2026-12-02): the launcher makes `{data}` (`recompdata` in the game's folder) and
+passes it as `RECOMPLAUNCHER_DATA` on every start, Skip Easy Setup too. The game then takes it as a portable install's
+folder (`report::portable_dir`; it wins over `portable.txt`): settings, the online key, mods and logs in
+`{data}/data`, setup's build in `{data}/data/setup-data`, the saves in `{data}/gamedata`, the shader cache in
+`{data}/shader_cache`. An earlier build in the shared folder is not used then. A folder given in the environment
+(`DES_DATA_DIR`, `DES_SETUP_DATA`, `PS3_SHADER_CACHE`, a save root) or chosen on setup's screens still wins. So the
+file names one place, `{data}/data/settings.ini`, on every system, and the launcher moves, backs up and removes all
+of it with the game.
 
-So a pick made in the launcher before the game's first start goes to the file the game reads. Two cases differ:
-
-- an earlier version's settings folder that exists but is empty: the game skips it, the launcher does not;
-- a Linux `$XDG_DATA_HOME` set to another folder, if the launcher's `{local}` does not follow it (question 7.7).
-
-The folder names are fixed (setup_folder.hpp's `kFolderName` and `kOneFolderName`), so a rename by PRODUCT_NAME changes
-none of these places.
+Files an earlier launcher install wrote in the places above stay there and are not read under the launcher. Players
+copy their `gamedata` folder into `{data}` by hand (the launcher is a beta). The launcher's earlier save backups do
+not follow: `saves` went from two entries to one, so a backup made before is copied into `{data}` by hand too. Setup
+builds the game again in `{data}` at the first start, from the player's copy.
 
 ### 2.2 The program starts itself again
 
@@ -89,12 +87,11 @@ Picture mode may come back over the game. The game itself goes on. Question 7.5.
 `recomplauncher.json` at the root:
 
 - `name`, and `start.program` `["Soulbrandt.exe", "Soulbrandt"]`. No `args` and no `env`.
-- `config`: `settings.ini`, the four places of section 2.1. No `always`, `ensure` or `new`, so the launcher writes a
+- `config`: `{data}/data/settings.ini` (section 2.1). No `always`, `ensure` or `new`, so the launcher writes a
   key only when the player picks a choice (inferred).
-- `saves`: the save folder, in the game's folder and in the one data folder. An install uses one of them; the other
-  is missing, or holds another install's saves on the same PC, which a backup then copies too (inferred).
-- A player who moves to the launcher's install from a folder they unpacked by hand finds no saves there at first.
-  The start screen offers to copy them from the earlier folder (docs/164 section 5), which is only read.
+- `saves`: `{data}/gamedata/dev_hdd0/home/00000001/savedata`.
+- A player who moves to the launcher's install from a folder they unpacked by hand finds no saves there at first, and
+  the start screen offers none (its list of game folders is in the data folder, a new one): they copy them by hand.
 - `looks`: off, "The game has its own anti-aliasing, scaling filter and HDR in its Settings."
 - `system`: Windows 10 with Direct3D 12; Linux with glibc 2.35 and Vulkan 1.3 (the README's needs). The launcher
   tells a player whose PC is older, and never stops the game.
@@ -146,10 +143,10 @@ settings.cpp's `kDefs` and settings_catalog.cpp's rows as text and fails when:
 - the file has a field the check does not know. Adding `game`, `prepare`, `inputs`, `mods` or the like means adding
   its checks first, so nothing that handles game files or downloads comes in unnoticed;
 - `start` has arguments or variables, or the name and program are not PRODUCT_NAME's;
-- a place in `{config}` or `{local}` is in neither of setup_folder.hpp's folders (`kFolderName`, `kOneFolderName`),
-  the last `settings.ini` is not the one data folder's, or no save folder is in it.
+- a place is not in `{data}`, `settings.ini` is not `{data}/data/settings.ini`, or no save folder is in
+  `{data}/gamedata`.
 
-It does not check which earlier places are listed, or the help texts. `check_product_name.py` leaves the file to it.
+It does not check the help texts. `check_product_name.py` leaves the file to it.
 
 The release dry run checks that the file is at the top of both downloads. It is in `release-files.txt` too, so our
 own update replaces it with the program.
@@ -158,8 +155,8 @@ own update replaces it with the program.
 
 - A new setting in the menu needs nothing here. A change to a listed row's values or default fails the check until
   the file follows.
-- **The places** are setup_folder.cpp's (docs/164). A change to where settings or saves go needs section 2.1 and the
-  file changed with it. The check fails when a folder's name changes, not when a rule does.
+- **The places** are a portable install's layout (setup_folder.cpp, docs/164) in `{data}`. A change to that layout
+  needs section 2.1 and the file changed with it. The check fails when the file leaves `{data}`, not when a rule does.
 - **The download's new name** for 0.2.1 (`Soulbrandt-X.Y.Z-windows.zip`, with the old name kept beside it) puts two
   Windows zips in one release (question 7.2).
 
