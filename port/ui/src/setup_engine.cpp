@@ -121,8 +121,8 @@ Folders& folders() {
         // folder's setup-data (setup_folder.hpp, docs/164). In %LOCALAPPDATA%, not the roaming folder, since the build
         // is large and belongs to this PC.
         // A start by RecompLauncher keeps it in the launcher's folder only, not in an earlier build's elsewhere.
-        const auto shared = env("RECOMPLAUNCHER_DATA").empty() ? setup_shared_folder(report::user_folders())
-                                                               : std::filesystem::path{};
+        const auto shared = !report::launcher_data() ? setup_shared_folder(report::user_folders())
+                                                     : std::filesystem::path{};
         // A portable install (issue #364, docs/45 section 4.4): beside the player's data, in data\ beside the program
         // (in RecompLauncher's folder, report::portable_dir).
         const auto program = report::portable_dir();
@@ -248,9 +248,12 @@ bool portable_writable(bool quiet) {
     if (!report::portable()) return true;
     const auto dir = report::portable_dir();
     if (dir.empty()) return true;
-    // A file made and removed beside the program, as the settings, the build and the saves will be.
+    // A file made and removed in that folder, as the settings, the build and the saves will be. RecompLauncher's
+    // folder may not exist yet at the first start: it is made first.
     const auto probe = dir / ".write-check";
     bool ok = false;
+    std::error_code mk;
+    std::filesystem::create_directories(dir, mk);
     {
         std::ofstream f(probe, std::ios::binary);
         ok = f && (f << "check\n") && f.flush();
@@ -258,14 +261,24 @@ bool portable_writable(bool quiet) {
     std::error_code ec;
     std::filesystem::remove(probe, ec);
     if (ok) return true;
-    std::fprintf(stderr, "[setup] launch: a portable install, but %s cannot be written: the game stops (docs/164)\n",
-                 utf8(dir).c_str());
-    if (!quiet)
-        tell(std::string(kProductName) + " cannot start",
-             "This is a portable install (portable.txt is in its folder), so it keeps its settings, its build and "
-             "your saves in that folder. But it cannot write there:\n\n" +
-                 utf8(dir) +
-                 "\n\nMove the whole folder to one you own, such as one in your user folder, and start it from there.");
+    const bool launcher = report::launcher_data();
+    std::fprintf(stderr, "[setup] launch: %s, but %s cannot be written: the game stops (docs/164)\n",
+                 launcher ? "RecompLauncher's folder" : "a portable install", utf8(dir).c_str());
+    if (!quiet) {
+        if (launcher)
+            tell(std::string(kProductName) + " cannot start",
+                 "RecompLauncher keeps this game's settings, its build and your saves in this folder, but it cannot "
+                 "be written:\n\n" +
+                     utf8(dir) +
+                     "\n\nCheck that the folder is one you own, then start the game from RecompLauncher again.");
+        else
+            tell(std::string(kProductName) + " cannot start",
+                 "This is a portable install (portable.txt is in its folder), so it keeps its settings, its build "
+                 "and your saves in that folder. But it cannot write there:\n\n" +
+                     utf8(dir) +
+                     "\n\nMove the whole folder to one you own, such as one in your user folder, and start it from "
+                     "there.");
+    }
     return false;
 }
 

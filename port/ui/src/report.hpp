@@ -33,8 +33,12 @@ void set_data_dir(const std::filesystem::path& dir);  // (the crash dialog proce
 // the whole install moves as one folder.
 bool portable();
 // That folder: RECOMPLAUNCHER_DATA when it is set, the folder the launcher keeps with the game (it wins over
-// portable.txt); else the exe's folder when portable.txt is there; else empty.
+// portable.txt; a relative one is made absolute against the folder the program started in); else the exe's folder
+// when portable.txt is there; else empty.
 std::filesystem::path portable_dir();
+// True when RecompLauncher started the game (RECOMPLAUNCHER_DATA set): the portable folder is the launcher's, not
+// one with portable.txt. For the words said to the player.
+bool launcher_data();
 // The system's folders the player's files go under: %APPDATA% and %LOCALAPPDATA%; on Linux both $XDG_DATA_HOME, else
 // ~/.local/share; on a Mac both ~/Library/Application Support. DES_USER_FOLDERS=<folder> (tests) puts them in a
 // folder of the test's: <folder>\Roaming and <folder>\Local on Windows, <folder> itself elsewhere.
