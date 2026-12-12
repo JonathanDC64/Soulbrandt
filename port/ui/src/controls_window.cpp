@@ -59,8 +59,7 @@ std::string key_cap_label(int vk) {
 }
 
 ControlsWindow::ControlsWindow() {
-    mPage = settings::get_int("DES_MOUSE_LOOK") ? Page::Keyboard
-                                                : Page::Gamepad;
+    mPage = input::menus_on_keys() ? Page::Keyboard : Page::Gamepad;
     add_tab("Buttons", [this](Rml::Element* content) { build_tab(content); });
 }
 

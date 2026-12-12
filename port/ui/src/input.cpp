@@ -247,6 +247,12 @@ prompts::Device menu_device() {
     return prompts::resolve(settings::get("DES_GLYPHS"), sDevice ? sDevice : sGameDevice, on_steam_deck());
 }
 
+bool menus_on_keys() {
+    const int used = sDevice ? sDevice : sGameDevice;
+    if (used) return used == 1;
+    return settings::get_int("DES_MOUSE_LOOK") != 0;
+}
+
 bool on_steam_deck() noexcept {
     static const bool deck = [] {
         if (const char* e = std::getenv("SteamDeck"); e && std::strcmp(e, "1") == 0) return true;

@@ -85,6 +85,9 @@ int take_captured_wheel() noexcept;
 // presses and mouse buttons (1), and the device that pressed the chord opening the menu (PAD_GLYPH_*).
 void note_device(int device) noexcept;
 prompts::Device menu_device();
+// The menus were last used with the keyboard or mouse (not a pad), whatever the Button icons row shows; before any
+// input, the Mouse look choice. Change Buttons opens on that device's tab.
+bool menus_on_keys();
 
 // This PC is a Steam Deck: Automatic then shows the Deck's buttons for an Xbox-style pad, which is how the Deck's own
 // controls reach the game. Its firmware names the maker (as cellPad's PAD_KEYBOARD_WITH_PAD default reads it on
