@@ -7,7 +7,8 @@
 # logs land in work/android/phone-<time>.
 # The game folder is PS3_VFS_ROOT and the save SAVE (default: the regression save), both from the environment or
 # from the main checkout's tools/des/local.env and work/tmp. SERIAL picks a device other than the one on USB.
-# APK picks another build of the app (default work/android/soulbrandt-arm64.apk). SPV=<folder> pushes a PC's SPIR-V
+# APK picks another build of the app (default work/android/soulbrandt-arm64.apk), MODULE another game module (default
+# work/android/mod-arm64-v8a/des_game.so). SPV=<folder> pushes a PC's SPIR-V
 # (spv_make.sh) and points the app at it, so its shader pass copies those files instead of compiling them.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
@@ -18,7 +19,7 @@ MAIN="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)"
 [ -n "${PS3_VFS_ROOT:-}" ] || { [ -f "$MAIN/tools/des/local.env" ] && . "$MAIN/tools/des/local.env"; } || true
 SAVE="${SAVE:-$MAIN/work/tmp/regress/save}"
 APK="${APK:-work/android/soulbrandt-arm64.apk}"   # (APK: another build, such as the one with the menus)
-MODULE=work/android/mod-arm64-v8a/des_game.so
+MODULE="${MODULE:-work/android/mod-arm64-v8a/des_game.so}"   # (MODULE: another build of the game module)
 PKG=org.soulbrandt.app
 SD=/storage/emulated/0
 HOME_DIR="$SD/Soulbrandt"   # (the fixed folder name)
