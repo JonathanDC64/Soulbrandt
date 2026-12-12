@@ -3,7 +3,9 @@
 #
 #   tools/android/configure.sh rt|host|module <abi>      abi: arm64-v8a, or x86_64 for the emulator only
 #
-# Build dirs: work/android/rt-<abi>, host-<abi>, mod-<abi>; with UI=1 the host's is host-ui-<abi> (the menus, port/ui). Then:
+# Build dirs: work/android/rt-<abi>, host-<abi>, mod-<abi>; with UI=1 the host's is host-ui-<abi> (the menus, port/ui);
+# DEV=1 adds -dev (host-ui-dev-<abi>): a developer host (DES_DEV=ON: the dev cheats test routes use, DES_WARP and
+# DES_KILLALL, docs/55), for test runs only and never shared. Then:
 #   ninja -C work/android/rt-<abi> ps3recomp_runtime      (only that target: the rest are PC tests)
 #   ninja -C work/android/host-<abi>                      -> libmain.so (strip --strip-debug before the APK)
 #   ninja -C work/android/mod-<abi> -j5 des_game          -> des_game.so
@@ -44,7 +46,9 @@ common=(-G Ninja -DCMAKE_BUILD_TYPE=Release
         "-DANDROID_ABI=$abi" -DANDROID_PLATFORM=android-33 -DANDROID_STL=c++_static)
 ui=OFF; hostdir="host-$abi"
 if [ "${UI:-0}" = 1 ]; then ui=ON; hostdir="host-ui-$abi"; fi
-port_common=(-DDES_SPLIT=ON -DDES_SPLIT_FREESTANDING=ON -DDES_VKD3D=OFF "-DDES_UI=$ui" -DDES_DEV=OFF)
+dev=OFF
+if [ "${DEV:-0}" = 1 ]; then dev=ON; hostdir="${hostdir%-"$abi"}-dev-$abi"; fi
+port_common=(-DDES_SPLIT=ON -DDES_SPLIT_FREESTANDING=ON -DDES_VKD3D=OFF "-DDES_UI=$ui" "-DDES_DEV=$dev")
 
 case "$what" in
 rt)
