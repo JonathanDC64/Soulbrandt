@@ -565,8 +565,13 @@ std::vector<TabDesc> make_tabs() {
                         {{"30 fps", true}, {"30 fps, real frame time"}, {"60 fps"}, {"120 fps"}, {"144 fps"},
                             {"165 fps"}, {"240 fps"}, {"Unlocked"}}),
                     .custom = ChoiceRow::Custom{"Custom", [] { return std::to_string(s::fps_custom()); }}},
+#if defined(__ANDROID__)
+                .help = "The game's frame rate. \"Real frame time\", the default, is 30 fps that copes better when a "
+                        "frame runs late. 30 fps (original) drops to 15 fps for a while after a late frame."},
+#else
                 .help = "The game's frame rate. 30 fps (original) is the PS3's. \"Real frame time\" is also 30 but "
                         "copes better when a frame runs late. Unlocked has no cap. Above 60 fps is less tested."},
+#endif
             sub({.label = "Custom frame rate", .key = "DES_FPS",
                 .kind = NumberRow{.min = s::kFpsMin, .max = s::kFpsMax, .suffix = " fps", .get = s::fps_custom,
                     .set = s::set_fps_custom, .modified = s::fps_is_custom},
@@ -576,8 +581,8 @@ std::vector<TabDesc> make_tabs() {
                 "so they don't judder. 30 fps plays them as in the original."),
 #if defined(__ANDROID__)   // (a phone's screen: no tearing, no variable refresh. Even frames: ps3recomp's present hold)
             choice("V-sync", "DES_VSYNC", {{"1", "On"}, {"even", "Even frames"}},
-                "On, the default, shows each frame at the screen's next refresh. Even frames keeps every frame on "
-                "screen equally long, for smoother motion, but the picture comes a little later."),
+                "Even frames, the default, keeps every frame on screen equally long, for smoother motion. On shows "
+                "each frame at the screen's next refresh: a little sooner, but less evenly."),
 #else
             choice("V-sync", "DES_VSYNC",
                 {{"1", "On"}, {"even", "Even frames"}, {"vrr", "G-Sync / FreeSync"}, {"0", "Off"}},
