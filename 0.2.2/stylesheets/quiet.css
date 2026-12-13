@@ -1,0 +1,101 @@
+/* The Quiet dark look (chosen 11-28): a calm dark page, a serif for headings, IBM Plex for text and code, and the
+   game's dark red as the one accent. The tokens of the mock-up, on Material's variables. */
+@import url("https://fonts.googleapis.com/css2?family=Old+Standard+TT:wght@400;700&display=swap");
+
+:root {
+  --quiet-bg: #151515;
+  --quiet-surface: #1d1d1d;
+  --quiet-edge: #303030;
+  --quiet-sunk: #0d0d0d;
+  --quiet-fg: #d6d2cc;
+  --quiet-fg-strong: #f0ece6;
+  --quiet-muted: #9d978f;
+  --quiet-accent: #8e3431;
+  --quiet-link: #e0918a;
+  --quiet-head: "Old Standard TT", "Iowan Old Style", Georgia, serif;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-default-bg-color: var(--quiet-bg);
+  --md-default-bg-color--light: var(--quiet-surface);
+  --md-default-bg-color--lighter: var(--quiet-edge);
+  --md-default-bg-color--lightest: var(--quiet-edge);
+  --md-default-fg-color: var(--quiet-fg);
+  --md-default-fg-color--light: var(--quiet-muted);
+  --md-default-fg-color--lighter: #6f6a64;
+  --md-default-fg-color--lightest: var(--quiet-edge);
+  --md-primary-fg-color: var(--quiet-surface);
+  --md-primary-fg-color--light: var(--quiet-surface);
+  --md-primary-fg-color--dark: var(--quiet-sunk);
+  --md-primary-bg-color: var(--quiet-fg-strong);
+  --md-primary-bg-color--light: var(--quiet-muted);
+  --md-accent-fg-color: var(--quiet-link);
+  --md-accent-fg-color--transparent: rgba(224, 145, 138, 0.1);
+  --md-typeset-color: var(--quiet-fg);
+  --md-typeset-a-color: var(--quiet-link);
+  --md-code-bg-color: var(--quiet-sunk);
+  --md-code-fg-color: var(--quiet-fg);
+  --md-footer-bg-color: var(--quiet-surface);
+  --md-footer-bg-color--dark: var(--quiet-sunk);
+  --md-footer-fg-color: var(--quiet-fg);
+  --md-footer-fg-color--light: var(--quiet-muted);
+  --md-footer-fg-color--lighter: #6f6a64;
+  --md-admonition-bg-color: var(--quiet-surface);
+  --md-admonition-fg-color: var(--quiet-fg);
+  --md-typeset-table-color: var(--quiet-edge);
+  --md-typeset-mark-color: rgba(142, 52, 49, 0.45);
+}
+
+body { background-color: var(--quiet-bg); }
+
+/* The header and the tabs: one surface, a line under each, the active tab underlined in the accent */
+.md-header { border-bottom: 1px solid var(--quiet-edge); box-shadow: none; }
+.md-header__topic:first-child { font-family: var(--quiet-head); font-weight: 400; letter-spacing: 0.03em; }
+.md-tabs { background-color: var(--quiet-surface); border-bottom: 1px solid var(--quiet-edge); }
+.md-tabs__link { font-size: 0.8rem; opacity: 1; color: var(--quiet-muted); margin-top: 0.5rem; padding-bottom: 0.4rem;
+  border-bottom: 3px solid transparent; }
+.md-tabs__item--active .md-tabs__link { color: var(--quiet-fg-strong); border-bottom-color: var(--quiet-accent); }
+.md-tabs__link:hover, .md-tabs__link:focus { color: var(--quiet-fg-strong); }
+
+/* The left navigation: the page you're on marked by a line in the accent */
+.md-nav__link--active, .md-nav__item .md-nav__link--active { color: var(--quiet-fg-strong); }
+.md-sidebar--primary .md-nav__link--active { box-shadow: inset 2px 0 0 var(--quiet-accent); padding-left: 0.4rem; }
+
+/* The page */
+.md-typeset { font-size: 0.8rem; line-height: 1.65; }
+.md-typeset h1, .md-typeset h2, .md-typeset h3 {
+  font-family: var(--quiet-head); font-weight: 400; color: var(--quiet-fg-strong); letter-spacing: 0.02em;
+  text-wrap: balance;
+}
+.md-typeset h1 { font-size: 1.65rem; margin-bottom: 0.8em; }
+.md-typeset h2 { font-size: 1.3rem; margin-top: 2em; }
+.md-typeset h3 { font-size: 1.05rem; }
+.md-typeset p, .md-typeset li { max-width: 68ch; }
+.md-typeset code { border-radius: 2px; }
+.md-typeset kbd { background: var(--quiet-sunk); color: var(--quiet-fg-strong); box-shadow: 0 0 0 1px var(--quiet-edge); }
+
+/* Tables: lines between rows, numbers in step */
+.md-typeset table:not([class]) { font-size: 0.75rem; font-variant-numeric: tabular-nums; border: 0;
+  box-shadow: none; }
+.md-typeset table:not([class]) th { background: transparent; color: var(--quiet-muted); font-weight: 400;
+  border-bottom: 1px solid var(--quiet-edge); }
+.md-typeset table:not([class]) td { border-top: 1px solid var(--quiet-edge); vertical-align: top; }
+
+/* Notes: a line in the accent, on the surface; one look for every kind */
+.md-typeset .admonition, .md-typeset details {
+  border: 0; border-left: 3px solid var(--quiet-accent); border-radius: 0; background: var(--quiet-surface);
+  box-shadow: none; font-size: 0.75rem;
+}
+.md-typeset .admonition-title, .md-typeset summary {
+  background: transparent; font-weight: 600; color: var(--quiet-fg-strong);
+}
+.md-typeset .admonition-title::before, .md-typeset summary::before { background-color: var(--quiet-link); }
+
+/* The version list */
+.md-version__current { font-family: var(--quiet-head); }
+.md-version__list { background: var(--quiet-surface); border: 1px solid var(--quiet-edge); }
+
+/* The footer */
+.md-footer { border-top: 1px solid var(--quiet-edge); }
+
+a:focus-visible, button:focus-visible { outline: 2px solid #e0a63c; outline-offset: 2px; }
