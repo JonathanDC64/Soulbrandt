@@ -40,3 +40,14 @@ of the old one.
 voice lines and movies in open formats play too: the app carries the same FFmpeg libraries as the Windows and Linux
 downloads. [Native plugins](../modding/plugins.md) are the exception: they are Windows and Linux only, and a Mac
 doesn't load them.
+
+On a Mac, a held key repeats instead of opening the accents menu, and the pointer is where you point in setup and the
+menus.
+
+## On both
+
+- **FSR 3.1** upscaling and frame generation work on Linux and the Mac (Settings > Picture > Upscaler and Frame
+  generation). The game downloads our own builds when you pick them, and they are never in the zip. They have had
+  little play on either system: please report what you find.
+- **DLSS** works on Linux with an NVIDIA RTX card. It is not on the Mac: the row shows it locked.
+- **Copy and paste** in the menus use the desktop's clipboard, so the co-op code can be pasted into Discord.

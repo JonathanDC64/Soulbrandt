@@ -40,6 +40,7 @@ Anyone with the code can join you and learn your internet address, so only share
 - **No port forwarding:** the server introduces the games, and they connect to each other directly. The game's data
   doesn't go through the server. When the host's router lets the game open a port itself, or the host gives a public
   address, the window also shows a **direct code**, which holds the host's internet address; keep that one private.
+- **Free camera** (Settings > Controls > Camera) keeps online play and co-op on, so friends can use it together.
 - **Mods** can be on in co-op. Before Host or Join, the game says how many are on and asks you to accept that they
   may cause problems. Everyone in the party should have the same mods.
 - **Warp and Unstuck** (F1 > Seamless co-op): warp to another player, or go back to where you arrived in the area,

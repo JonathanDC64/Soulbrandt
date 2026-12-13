@@ -7,7 +7,7 @@ hide:
 # Soulbrandt
 
 Soulbrandt is a PC port of *Demon's Souls* (PS3, 2009). The game's original code has been converted to run directly
-on Windows and Linux, with no emulator. A Mac version is new and hasn't been tested on a real Mac yet.
+on Windows and Linux, with no emulator. A Mac version is new and has had much less play than Windows and Linux.
 
 You need your own copy of the game. This project includes no game files.
 
