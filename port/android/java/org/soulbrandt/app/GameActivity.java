@@ -169,7 +169,7 @@ public class GameActivity extends SDLActivity {
 
     // ---- Why the last run ended ---------------------------------------------------------------------------------
     // A phone shows no crash dialog from a second program. Android 11 and later keep why each process ended: when the
-    // newest one ended in a crash, the low-memory killer or the like, this writes it to <Soulbrandt>/reports/
+    // newest one ended in a crash, the low-memory killer or the like, this writes it to the data folder's reports/
     // last-exit.txt (and a native crash's trace to last-exit-trace.bin), and the menus (last_exit.cpp) tell the player
     // at the start. Handed over in files, not setenv: native code does not see Java's environment under the emulator.
 
@@ -225,7 +225,7 @@ public class GameActivity extends SDLActivity {
                 word = null;   // (closed for memory while in the background, the player in another app: no crash)
             }
             if (word != null) {
-                File reports = new File(new File(Environment.getExternalStorageDirectory(), "Soulbrandt"), "reports");
+                File reports = new File(new File(Environment.getExternalStorageDirectory(), "Soulbrandt"), "reports");   // (the fixed folder name)
                 reports.mkdirs();
                 String description = info.getDescription();
                 String text = "reason: " + word + "\n"

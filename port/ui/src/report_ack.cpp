@@ -12,7 +12,7 @@ namespace ui {
 void with_zip_ack(std::function<void()> then) {
 #ifdef __ANDROID__
     const std::string where =
-        "The issue page opens in your browser. Attach the .zip from the Soulbrandt/reports folder in its \"Report "
+        "The issue page opens in your browser. Attach the .zip from the Soulbrandt/reports folder in its \"Report "   // (the fixed folder name)
         "file\" box.";
 #else
     const std::string where =

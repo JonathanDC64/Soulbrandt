@@ -1,6 +1,6 @@
 // Written for Demon's Souls. Android only: the notice at the start after a run that ended badly (docs/200). A phone
 // shows no crash dialog from a second program, so GameActivity.java writes why the last run ended (Android keeps it:
-// the exit reasons) as Soulbrandt/reports/last-exit.txt, and with a native crash its trace as last-exit-trace.bin.
+// the exit reasons) as <data folder>/reports/last-exit.txt, and with a native crash its trace as last-exit-trace.bin.
 // At the next start this makes a report zip of them and the last run's log, and the menus ask: the game closed
 // unexpectedly, the report is saved, open the issue page? Shown once: the files are renamed to last-exit-<time>.*.
 // Everything here is empty off Android.

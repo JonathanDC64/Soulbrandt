@@ -80,7 +80,7 @@ void make_report() {
     std::string details = "## System\n```\n" + report::system_summary(system) + "```\n\n";
     details += zip.empty() ? "(The report file could not be saved.)\n"
                            : "Report file: `" + report::narrow(zip.filename().wstring()) +
-                                 "` (in Soulbrandt/reports on your device). It has the log of the run that closed and "
+                                 "` (in Soulbrandt/reports on your device). It has the log of the run that closed and "   // (the fixed folder name)
                                  "what Android says about why.\n";
     std::fprintf(stderr, "[report] the last run ended unexpectedly (%s): %s\n", reason.c_str(),
                  zip.empty() ? "no report saved" : report::narrow(zip.wstring()).c_str());
@@ -135,7 +135,7 @@ void show() {
         q.answers.push_back({"Close", nullptr});
         q.safe = 0;
     } else {
-        q.body += " A report was saved in the Soulbrandt/reports folder. You can open the issue page and attach it there.";
+        q.body += " A report was saved in the Soulbrandt/reports folder. You can open the issue page and attach it there.";   // (the fixed folder name)
         q.answers.push_back({"Open the issue page", [url, zip] {
                                  with_zip_ack([url, zip] { report::open_issue(url, zip); });
                              }});

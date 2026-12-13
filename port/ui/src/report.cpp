@@ -954,7 +954,7 @@ std::string runtime_snapshot() {
 std::string folder_shown(const std::filesystem::path& dir) {
     std::string s = narrow(dir.wstring());
 #ifdef __ANDROID__
-    // "/storage/emulated/0/Soulbrandt/reports" is "Soulbrandt/reports" in a phone's file picker (its storage's top).
+    // "/storage/emulated/0/<data folder>/reports" is "<data folder>/reports" in a phone's file picker (its storage's top).
     const std::string top = "/storage/emulated/";
     if (s.compare(0, top.size(), top) == 0) {
         const size_t user_end = s.find('/', top.size());
