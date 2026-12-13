@@ -18,6 +18,7 @@
 #   DES_LIFT           the lift's recomp folder (default: work/recomp, else setup's setup-data/work/recomp)
 #   FFMPEG             rt only: an FFmpeg install for this ABI (tools/android/ffmpeg.sh's out folder). The runtime then
 #                      plays the movies through it, loaded at run time; build_apk.py --ffmpeg packs its libraries.
+#   EXTRA_CMAKE_ARGS   host only: more cmake arguments, split at spaces (CI hands it the UI sources' folders)
 set -euo pipefail
 
 what=${1:-}
@@ -64,7 +65,7 @@ host)
     [ -d "$lift" ] || { echo "configure.sh: no lift at $lift (set DES_LIFT)" >&2; exit 1; }
     cmake -S port -B "work/android/$hostdir" "${common[@]}" "${port_common[@]}" -DDES_HOST_ONLY=ON \
           -DDES_REQUIRE_PIN=OFF "-DRECOMP_DIR=$lift" \
-          "-DPS3RECOMP_SPLIT_LIB=$root/work/android/rt-$abi/libps3recomp_runtime.a"
+          "-DPS3RECOMP_SPLIT_LIB=$root/work/android/rt-$abi/libps3recomp_runtime.a" ${EXTRA_CMAKE_ARGS:-}
     ;;
 module)
     [ -d "$lift" ] || { echo "configure.sh: no lift at $lift (set DES_LIFT)" >&2; exit 1; }

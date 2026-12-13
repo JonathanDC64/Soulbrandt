@@ -1,0 +1,217 @@
+# Builds the Android APK (arm64-v8a, the menus included; docs/200) the way tools/android/ does on a developer's PC:
+# the runtime, the host (libmain.so), FFmpeg for Android, then tools/android/build_apk.py. CI never has the lift or
+# the game: the host gets ps3recomp's own HLE NID table as its stand-in lift, as host.yml's Linux job does, so the
+# APK is the player's half only (the game module comes from setup on the phone, as on the PC).
+#
+# Signing: with the four ANDROID_* secrets set, the release key; without them a key made in the job (the artifact's
+# name then ends in -test-signed). A pull request runs it only when it changes Android files; ps3recomp.pin is not
+# one of them.
+name: Android APK
+
+on:
+  push:
+    branches: [ master ]
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+  pull_request:
+    paths:
+      - 'tools/android/**'
+      - 'port/android/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+# The same FFmpeg release as host.yml (tools/android/ffmpeg.sh holds the same three values and checks them).
+env:
+  FFMPEG_VERSION: 8.1.3
+  FFMPEG_SIZE: '11732036'
+  FFMPEG_SHA256: 7138d28c96d9d3e3af4ee3d8cad72741f8ffb40da90c1112235dea3ecd3178a3
+  NDK_VERSION: 30.0.16248370
+  BUILD_TOOLS_VERSION: 35.0.0
+  ABI: arm64-v8a
+
+jobs:
+  apk:
+    name: Android APK (arm64-v8a)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0   # the version counts the commits since the last v tag (port/cmake/DesVersion.cmake)
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Read the ps3recomp pin
+        id: pin
+        run: python .github/scripts/read_pin.py >> "$GITHUB_OUTPUT"
+
+      - name: Check out the pinned ps3recomp
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ steps.pin.outputs.repo }}
+          ref: ${{ steps.pin.outputs.commit }}
+          path: ps3recomp
+          persist-credentials: false
+
+      - name: Build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+
+      # The runner has an SDK; what is missing comes from its sdkmanager.
+      - name: Android SDK and NDK
+        run: |
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          [ -d "$sdk" ] || { echo "::error::the runner has no Android SDK"; exit 1; }
+          need=()
+          [ -d "$sdk/build-tools/$BUILD_TOOLS_VERSION" ] || need+=("build-tools;$BUILD_TOOLS_VERSION")
+          [ -d "$sdk/platforms/android-35" ] || need+=("platforms;android-35")
+          [ -d "$sdk/ndk/$NDK_VERSION" ] || need+=("ndk;$NDK_VERSION")
+          if [ ${#need[@]} -gt 0 ]; then
+            echo "installing: ${need[*]}"
+            mgr="$sdk/cmdline-tools/latest/bin/sdkmanager"
+            [ -x "$mgr" ] || mgr=$(command -v sdkmanager)
+            set +o pipefail
+            yes | "$mgr" --sdk_root="$sdk" --licenses > /dev/null
+            set -o pipefail
+            "$mgr" --sdk_root="$sdk" "${need[@]}" > /dev/null
+          fi
+          ndk="$sdk/ndk/$NDK_VERSION"
+          [ -f "$ndk/build/cmake/android.toolchain.cmake" ] || { echo "::error::no NDK $NDK_VERSION"; exit 1; }
+          {
+            echo "ANDROID_HOME=$sdk"
+            echo "ANDROID_NDK_HOME=$ndk"
+          } >> "$GITHUB_ENV"
+
+      # FFmpeg cross-built with the NDK (LGPL, as host.yml's), by tools/android/ffmpeg.sh.
+      - name: Restore FFmpeg
+        id: ffmpeg-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ github.workspace }}/work/android/ffmpeg-${{ env.ABI }}
+          key: android-ffmpeg-${{ env.FFMPEG_SHA256 }}-ndk-${{ env.NDK_VERSION }}-${{ hashFiles('tools/android/ffmpeg.sh') }}-v1
+
+      - name: Build FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: |
+          # (the script's pin must be the one host.yml's env has)
+          for v in "VER=$FFMPEG_VERSION" "SIZE=$FFMPEG_SIZE" "SHA=$FFMPEG_SHA256"; do
+            grep -qx "$v" tools/android/ffmpeg.sh || { echo "::error::tools/android/ffmpeg.sh has no $v"; exit 1; }
+          done
+          tools/android/ffmpeg.sh "$ABI"
+
+      - name: Save FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ github.workspace }}/work/android/ffmpeg-${{ env.ABI }}
+          key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
+
+      # The runtime library; its configure also fetches SDL3's source (cmake/sdl3_dep.cmake), which the APK's Java glue
+      # is taken from.
+      - name: Build the runtime library
+        run: |
+          FFMPEG="$GITHUB_WORKSPACE/work/android/ffmpeg-$ABI" tools/android/configure.sh rt "$ABI"
+          ninja -C "work/android/rt-$ABI" ps3recomp_runtime
+          [ -f "work/android/rt-$ABI/_deps/sdl3-src/android-project/app/src/main/java/org/libsdl/app/SDL.java" ] \
+            || { echo "::error::no SDL3 Java sources in the runtime's build folder"; exit 1; }
+
+      # des_host takes one file from the lift folder, and it is ps3recomp's own (as in host.yml).
+      - name: The HLE NID table, from ps3recomp alone
+        run: |
+          lift="$RUNNER_TEMP/host_lift"
+          mkdir -p "$lift"
+          python ps3recomp/tools/gen_hle_nids.py --all --out "$lift/hle_nid_table.cpp"
+          echo "DES_LIFT=$lift" >> "$GITHUB_ENV"
+
+      # The wrapper UI's sources, cached as in host.yml.
+      - name: Cache the wrapper UI's sources
+        id: ui-src
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ github.workspace }}/.ci-cache/ui-src
+          key: ui-src-${{ runner.os }}-${{ hashFiles('port/ui/CMakeLists.txt', 'port/ui/cmake/rmlui_fixes.cmake') }}-v1
+
+      - name: Configure the host
+        id: host_cfg
+        run: |
+          mapfile -t src < <(python tools/ci/fetch_src.py args .ci-cache/ui-src freetype rmlui stb)
+          UI=1 EXTRA_CMAKE_ARGS="${src[*]}" tools/android/configure.sh host "$ABI"
+
+      - name: Keep the wrapper UI's sources for the cache
+        if: steps.ui-src.outputs.cache-hit != 'true' && steps.host_cfg.outcome == 'success'
+        run: python tools/ci/fetch_src.py keep .ci-cache/ui-src "work/android/host-ui-$ABI" freetype rmlui stb
+
+      - name: Build the host (libmain.so)
+        run: |
+          ninja -C "work/android/host-ui-$ABI"
+          "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip --strip-debug \
+            -o "$RUNNER_TEMP/libmain.so" "work/android/host-ui-$ABI/libmain.so"
+          ls -l "$RUNNER_TEMP/libmain.so"
+
+      # The release key when all four secrets are set, else a key made here. Passwords go through the environment only.
+      - name: Package and sign the APK
+        id: apk
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          RELEASE_KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          RELEASE_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          ks="$RUNNER_TEMP/android.keystore"
+          if [ -n "$KS_B64" ] && [ -n "$RELEASE_KS_PASS" ] && [ -n "$RELEASE_KEY_ALIAS" ] && [ -n "$RELEASE_KEY_PASS" ]; then
+            printf '%s' "$KS_B64" | base64 -d > "$ks"
+            export KS_PASS="$RELEASE_KS_PASS" KEY_PASS="$RELEASE_KEY_PASS"
+            alias="$RELEASE_KEY_ALIAS"
+            suffix=
+          else
+            pass=$(openssl rand -hex 16)
+            echo "::add-mask::$pass"
+            export KS_PASS="$pass" KEY_PASS="$pass"
+            alias=test
+            keytool -genkeypair -keystore "$ks" -storepass:env KS_PASS -keypass:env KEY_PASS -alias "$alias" \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Test key"
+            suffix=-test-signed
+          fi
+          name="soulbrandt-android-$ABI-${GITHUB_SHA:0:12}$suffix"
+          mkdir -p dist/android
+          python tools/android/build_apk.py --abi "$ABI" --lib "$RUNNER_TEMP/libmain.so" \
+            --sdl-src "work/android/rt-$ABI/_deps/sdl3-src" --ffmpeg "work/android/ffmpeg-$ABI" \
+            --keystore "$ks" --ks-pass-env KS_PASS --key-alias "$alias" --key-pass-env KEY_PASS \
+            --out "dist/android/$name.apk"
+          rm -f "$ks"
+          (cd dist/android && sha256sum "$name.apk" > "$name.apk.sha256" && cat "$name.apk.sha256")
+          echo "name=$name.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Check the APK
+        env:
+          APK: dist/android/${{ steps.apk.outputs.name }}
+        run: |
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner" verify --print-certs "$APK"
+          unzip -Z1 "$APK" > "$RUNNER_TEMP/apk_files.txt"
+          for f in libmain libavutil libavcodec libswresample libavformat; do
+            grep -qx "lib/$ABI/$f.so" "$RUNNER_TEMP/apk_files.txt" || { echo "::error::the APK has no lib/$ABI/$f.so"; exit 1; }
+          done
+          grep -qx classes.dex "$RUNNER_TEMP/apk_files.txt" || { echo "::error::the APK has no classes.dex"; exit 1; }
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: dist/android/
+          if-no-files-found: error
+          retention-days: 14

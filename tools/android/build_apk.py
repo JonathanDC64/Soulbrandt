@@ -11,8 +11,11 @@ import sys
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))).replace("\\", "/")
-SDK = os.environ.get("ANDROID_HOME") or os.path.join(os.environ["LOCALAPPDATA"], "Android", "Sdk")
-JDK = os.environ.get("JAVA_HOME") or os.path.join(os.environ["LOCALAPPDATA"], "Android", "jdk-17")
+WIN = os.name == "nt"
+EXE = ".exe" if WIN else ""
+BAT = ".bat" if WIN else ""
+SDK = os.environ.get("ANDROID_HOME") or os.path.join(os.environ.get("LOCALAPPDATA", ""), "Android", "Sdk")
+JDK = os.environ.get("JAVA_HOME") or os.path.join(os.environ.get("LOCALAPPDATA", ""), "Android", "jdk-17")
 BT = os.path.join(SDK, "build-tools", "35.0.0")
 ANDROID_JAR = os.path.join(SDK, "platforms", "android-35", "android.jar")
 APP = os.path.join(ROOT, "port", "android")
@@ -35,6 +38,11 @@ def main():
     # An FFmpeg install for this ABI (tools/android/ffmpeg.sh's out folder): its four libraries go beside libmain.so,
     # where the runtime opens them for the movies (ffmpeg_runtime.c), and its licence files into the app's assets.
     ap.add_argument("--ffmpeg")
+    # Another key: --keystore with the names of the environment variables that hold its passwords (--ks-pass-env,
+    # and --key-pass-env, the key's own, which is the keystore's when not given) and the key's alias.
+    ap.add_argument("--ks-pass-env")
+    ap.add_argument("--key-pass-env")
+    ap.add_argument("--key-alias", default="debug")
     a = ap.parse_args()
     ff_libs = []
     if a.ffmpeg:
@@ -53,9 +61,9 @@ def main():
     if not sdl_java:
         sys.exit("no SDL java files under " + a.sdl_src)
     srcs = sdl_java + glob.glob(os.path.join(APP, "java", "org", "soulbrandt", "app", "*.java"))
-    run([os.path.join(JDK, "bin", "javac.exe"), "--release", "17", "-nowarn", "-cp", ANDROID_JAR, "-d", classes] + srcs)
+    run([os.path.join(JDK, "bin", "javac" + EXE), "--release", "17", "-nowarn", "-cp", ANDROID_JAR, "-d", classes] + srcs)
     class_files = glob.glob(os.path.join(classes, "**", "*.class"), recursive=True)
-    run([os.path.join(BT, "d8.bat"), "--min-api", "33", "--lib", ANDROID_JAR, "--output", tmp] + class_files)
+    run([os.path.join(BT, "d8" + BAT), "--min-api", "33", "--lib", ANDROID_JAR, "--output", tmp] + class_files)
 
     # Manifest and resources. The app's shown name (app_name) is PRODUCT_NAME's, written here (docs/130).
     res = os.path.join(tmp, "res")
@@ -67,9 +75,9 @@ def main():
         f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
                 '    <string name="app_name">%s</string>\n</resources>\n' % label)
     res_zip = os.path.join(tmp, "res.zip")
-    run([os.path.join(BT, "aapt2.exe"), "compile", "--dir", res, "-o", res_zip])
+    run([os.path.join(BT, "aapt2" + EXE), "compile", "--dir", res, "-o", res_zip])
     base = os.path.join(tmp, "base.apk")
-    run([os.path.join(BT, "aapt2.exe"), "link", "-o", base, "-I", ANDROID_JAR,
+    run([os.path.join(BT, "aapt2" + EXE), "link", "-o", base, "-I", ANDROID_JAR,
          "--manifest", os.path.join(APP, "AndroidManifest.xml"), "--min-sdk-version", "33",
          "--target-sdk-version", "35", res_zip])
 
@@ -88,18 +96,20 @@ def main():
                 z.write(p, "assets/licenses/ffmpeg/" + os.path.basename(p))
 
     aligned = os.path.join(tmp, "aligned.apk")
-    run([os.path.join(BT, "zipalign.exe"), "-f", "-P", "16", "4", unaligned, aligned])
+    run([os.path.join(BT, "zipalign" + EXE), "-f", "-P", "16", "4", unaligned, aligned])
 
+    ks_pass = "env:" + a.ks_pass_env if a.ks_pass_env else "pass:android"
+    key_pass = "env:" + a.key_pass_env if a.key_pass_env else ks_pass
     if not os.path.isfile(a.keystore):
         os.makedirs(os.path.dirname(a.keystore), exist_ok=True)
-        run([os.path.join(JDK, "bin", "keytool.exe"), "-genkeypair", "-keystore", a.keystore,
+        run([os.path.join(JDK, "bin", "keytool" + EXE), "-genkeypair", "-keystore", a.keystore,
              "-storepass", "android", "-keypass", "android", "-alias", "debug", "-keyalg", "RSA",
              "-keysize", "2048", "-validity", "10000", "-dname", "CN=Android Debug"])
     jar = os.path.join(BT, "lib", "apksigner.jar")
-    java = os.path.join(JDK, "bin", "java.exe")
+    java = os.path.join(JDK, "bin", "java" + EXE)
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    run([java, "-jar", jar, "sign", "--ks", a.keystore, "--ks-pass", "pass:android",
-         "--key-pass", "pass:android", "--ks-key-alias", "debug", "--out", a.out, aligned])
+    run([java, "-jar", jar, "sign", "--ks", a.keystore, "--ks-pass", ks_pass,
+         "--key-pass", key_pass, "--ks-key-alias", a.key_alias, "--out", a.out, aligned])
     run([java, "-jar", jar, "verify", a.out])
     print("%s  %d bytes" % (a.out, os.path.getsize(a.out)))
 
