@@ -383,7 +383,7 @@ void place(Rml::Element* e, float cx, float cy, float w, float h) {
     e->SetProperty(Rml::PropertyId::Height, px(h));
 }
 
-// touch-controls > (touch-pad > menu-art) or touch-pad.label (words), one per control, and touch-stick(.idle) >
+// touch-controls > (touch-pad > menu-art) or (touch-pad.label > touch-words), one per control, and touch-stick(.idle) >
 // touch-knob. Under the other elements of the overlay (the notes draw over it).
 void build(Rml::ElementDocument* doc) {
     g_el = Elements{};
@@ -396,7 +396,9 @@ void build(Rml::ElementDocument* doc) {
         if (g_el.pad[i] == nullptr) continue;
         if (controls[i].label) {
             g_el.pad[i]->SetClass("label", true);
-            g_el.pad[i]->SetInnerRML(controls[i].art);
+            // (in an element of their own: RmlUi lays out no bare text in a flex box, and draws none)
+            Rml::Element* words = append(g_el.pad[i], "touch-words");
+            if (words != nullptr) words->SetInnerRML(controls[i].art);
             continue;
         }
         g_el.art[i] = append(g_el.pad[i], "menu-art");

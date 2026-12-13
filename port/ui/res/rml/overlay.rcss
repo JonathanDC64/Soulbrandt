@@ -406,6 +406,11 @@ touch-pad.label {
     color: rgba(255, 255, 255, 220);
 }
 
+touch-words {
+    display: block;
+    white-space: nowrap;
+}
+
 touch-pad.down {
     background-color: rgba(255, 255, 255, 90);
 }
