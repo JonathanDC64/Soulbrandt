@@ -482,17 +482,26 @@ extern "C" void des_prework_skip(void)
 /* The app's progress screen (GameActivity), which stands for the wrapper UI's window: while the start prepares
  * the game, "<permille>\t<line>" for its bar (-1: no count yet) and the line under it. First the shader pass
  * (des_prework_status), then the graphics pipelines, which the renderer's first present waits for (ps3recomp's
- * pso_hold, plat_android_hold_get). Null once the game can be played. */
+ * pso_hold, plat_android_hold_get). Null once the game can be played. "-2\t<why>" when the renderer could not
+ * start: the screen then says the game cannot start, and why, and stays. */
 extern "C" JNIEXPORT jstring JNICALL Java_org_soulbrandt_app_GameActivity_nativeStartStatus(JNIEnv* env, jclass)
 {
     char line[160], out[200];
     float fraction = 0.0f;
     int permille = -1;
+    unsigned done = 0, total = 0;
+    const int hold = plat_android_hold_get(&done, &total);
+    if (hold == 3) {
+        const char* why = nullptr;
+#if defined(PS3RECOMP_RSX_HAL)
+        rsx_out_renderer_info(&why);
+#endif
+        std::snprintf(out, sizeof out, "-2\t%s", why && *why ? why : "The renderer did not say why.");
+        return env->NewStringUTF(out);
+    }
     if (des_prework_status(&fraction, line, sizeof line)) {
         permille = int(std::clamp(fraction, 0.0f, 1.0f) * 1000.0f);
     } else {
-        unsigned done = 0, total = 0;
-        const int hold = plat_android_hold_get(&done, &total);
         if (hold == 2) return nullptr;
         if (hold == 1 && total) {
             permille = int(std::min(done, total) * 1000ull / total);

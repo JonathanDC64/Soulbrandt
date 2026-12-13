@@ -16,6 +16,7 @@ import android.system.Os;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -67,7 +68,9 @@ public class GameActivity extends SDLActivity {
     private final Handler mPoll = new Handler(Looper.getMainLooper());
     private LinearLayout mPrep;
     private ProgressBar mPrepBar;
+    private TextView mPrepTitle;
     private TextView mPrepLine;
+    private TextView mPrepNote;
 
     private int dp(float v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
@@ -90,7 +93,8 @@ public class GameActivity extends SDLActivity {
         mPrep.setOrientation(LinearLayout.VERTICAL);
         mPrep.setGravity(Gravity.CENTER);
         mPrep.setBackgroundColor(Color.BLACK);
-        mPrep.addView(text("Preparing the game", 22, Color.WHITE));
+        mPrepTitle = text("Preparing the game", 22, Color.WHITE);
+        mPrep.addView(mPrepTitle);
         mPrepBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         mPrepBar.setMax(1000);
         mPrepBar.setIndeterminate(true);
@@ -100,9 +104,9 @@ public class GameActivity extends SDLActivity {
         mPrep.addView(mPrepBar, bar);
         mPrepLine = text("Starting", 15, Color.LTGRAY);
         mPrep.addView(mPrepLine);
-        TextView note = text("The first start takes a minute or two. Later starts take a few seconds.", 13, Color.GRAY);
-        note.setPadding(0, dp(24), 0, 0);
-        mPrep.addView(note);
+        mPrepNote = text("The first start takes a minute or two. Later starts take a few seconds.", 13, Color.GRAY);
+        mPrepNote.setPadding(0, dp(24), 0, 0);
+        mPrep.addView(mPrepNote);
         mLayout.addView(mPrep, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         mPoll.post(this::pollPreparing);
@@ -130,6 +134,14 @@ public class GameActivity extends SDLActivity {
             permille = Integer.parseInt(tab < 0 ? s : s.substring(0, tab));
         } catch (NumberFormatException e) {
             // (a line only)
+        }
+        if (permille == -2) {   // the renderer could not start (nativeStartStatus): say so and why, and stay
+            mPrepTitle.setText("The game could not start its graphics");
+            mPrepBar.setVisibility(View.GONE);
+            mPrepLine.setText(tab < 0 ? "" : s.substring(tab + 1));
+            mPrepNote.setText("This device's graphics may not run the game. Close the app to leave.");
+            Log.w(TAG, "the graphics could not start: " + mPrepLine.getText());
+            return;
         }
         mPrepBar.setIndeterminate(permille < 0);
         if (permille >= 0) {
