@@ -83,6 +83,10 @@ void uncover_top_document() noexcept;
 Document* find_document(DocumentScope scope) noexcept;
 void close_all_documents() noexcept;
 bool any_document_visible() noexcept;
+// Settings' Preview on a Frame generation row: the menu is set aside and the game's own frames show, so the UI is not
+// repainted between them (des_ui.cpp), which would pause frame generation (the core pauses it while a menu repaints).
+void set_previewing_game_frames(bool on) noexcept;
+bool previewing_game_frames() noexcept;
 bool is_prelaunch_open() noexcept;
 bool game_obscured_below(const Document& doc) noexcept;
 Document* top_document() noexcept;

@@ -59,6 +59,7 @@ std::string key_cap_label(int vk) {
 }
 
 ControlsWindow::ControlsWindow() {
+    mPage = input::menus_on_keys() ? Page::Keyboard : Page::Gamepad;
     add_tab("Buttons", [this](Rml::Element* content) { build_tab(content); });
 }
 
@@ -114,6 +115,8 @@ void ControlsWindow::build_tab(Rml::Element* content) {
             pane.clear();
             pane.add_text("Puts all buttons and keys back to the defaults.");
         });
+
+    leftPane.set_selected_item(static_cast<int>(mPage));
     render_page(rightPane, mPage);
 }
 

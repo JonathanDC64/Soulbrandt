@@ -158,6 +158,18 @@ bool any_document_visible() noexcept {
         [](const auto& doc) { return doc && doc->visible() && !doc->pending_close(); });
 }
 
+namespace {
+bool sPreviewingGameFrames = false;
+}
+
+void set_previewing_game_frames(bool on) noexcept {
+    sPreviewingGameFrames = on;
+}
+
+bool previewing_game_frames() noexcept {
+    return sPreviewingGameFrames;
+}
+
 bool is_prelaunch_open() noexcept {
     return std::any_of(sDocumentStack.begin(), sDocumentStack.end(), [](const auto& doc) {
         const auto* prelaunch = dynamic_cast<const Prelaunch*>(doc.get());

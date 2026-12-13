@@ -757,7 +757,8 @@ std::vector<TabDesc> make_tabs() {
 #if defined(_WIN32) || DES_RSX_VK_UPSCALERS
             // Frame generation: Off / FSR 3.1 / DLSS. The engines that cannot run here are not listed; a saved one keeps its
             // name, and the note says why it makes no frames.
-            {.label = "Frame generation", .key = "RSX_FG",
+            // Preview: frame generation goes on making frames while the menu is set aside (SettingsPage::update).
+            preview({.label = "Frame generation", .key = "RSX_FG",
                 .kind = ChoiceRow{
                     .live = [](const std::string& current) {
                         hooks::fg_seen(current);
@@ -769,8 +770,8 @@ std::vector<TabDesc> make_tabs() {
                     .changed = hooks::fg_changed,
                     .again = hooks::fg_again},
                 .help = kFgHelp,
-                .notes = fg_notes},
-            only(fg_on, sub({.label = "Amount", .key = "RSX_FG_MULT",
+                .notes = fg_notes}),
+            only(fg_on, sub(preview({.label = "Amount", .key = "RSX_FG_MULT",
                 .kind = ChoiceRow{.live = [](const std::string& current) {
                     std::vector<Choice> list = {{"0", "Auto"}, {"2", "2x"}};
                     if (fg_most() >= 3) list.push_back({"3", "3x"});
@@ -783,8 +784,8 @@ std::vector<TabDesc> make_tabs() {
                 .help = "How many frames are shown for each frame the game draws. Auto picks the most that fit your "
                         "display at the game's frame rate. For more frames than the display shows, pick an amount and "
                         "turn V-sync off. FSR 3.1 makes 2x; DLSS up to what the card makes. Frame generation pauses "
-                        "while this menu is open.",
-                .notes = fg_amount_notes})),
+                        "while this menu is open, except in Preview.",
+                .notes = fg_amount_notes}))),
             reflex_row(),
 #endif
         }},

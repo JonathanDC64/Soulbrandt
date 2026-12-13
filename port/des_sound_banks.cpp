@@ -1,6 +1,6 @@
 /* Character sound banks past the game's 16, with mods (docs/184 stage 6b, docs/185 8.11).
  *
- * The sound module's object (its pointer at TOC-0x7930, then -0x8000) has 16 slots for the characters' sound banks
+ * The sound module's object (its pointer at the module's TOC slot "anchor", then the anchor's global) has 16 slots for the characters' sound banks
  * (ds_se_c<ID>): their IDs at +0x14..+0x50 (-1 when free) and use counts at +0x54..+0x90. func_003DF118 loads one: a
  * match adds 1 to its count, else the first free slot k takes it and the bank goes into the sound engine's bank set
  * k + 4. With all 16 taken nothing is loaded, and that character has no sound effects. A mod that adds enemy kinds
@@ -19,7 +19,7 @@
  *   0x003DEF18  (r31 the object): the slots here are released too.
  * The bank's name is built as the game builds it, in a frame below the caller's: the module's heap (func_00B39FD0),
  * its vtable +0x10 and check (func_00A34C48), a UTF-16 string the game's format writes (func_00028ED8 with the
- * module's TOC-0x7EF0 text), then the loader (func_003D8B40: name, bank set), or the lookup and release
+ * anchor's text), then the loader (func_003D8B40: name, bank set), or the lookup and release
  * (func_003D8520: name -> bank, func_003D8968: bank), then the string's free (its allocator's vtable +0x38).
  *
  * IDs past 8999: func_003DF118 and func_003DE9B0 (release) take only IDs 1 to 8999 (their first test), though a
@@ -27,6 +27,12 @@
  * slots here on, an ID from 9000 to 9999 gets its bank too when one is there for the game to open (sound/
  * ds_se_c<ID>.mowb, a mod's): the load's test (through des_limits.cpp, des_sound_banks_id) and the release's
  * (0x003DE9C8) say "in range" for it. Without the bank the game does what it did (no bank, and des_limits' line).
+ *
+ * The three offsets (TOC slot, global, text: -0x7930, -0x8000, -0x7EF0 on the US disc) are not the same on every disc
+ * (the Japanese and Asian programs moved them), so they are read from the game's own instructions at the first use:
+ * the lwz of the TOC slot and of the global in func_003DF118 (US 0x003DF12C, 0x003DF150) and of the text where it
+ * builds the bank's name (0x003DF340), each at the running disc's address (port/regions). An instruction that is not
+ * the same load (opcode and registers) turns the slots here off for the whole run, with one line on stderr.
  *
  * Knob (tests): DES_SOUND_BANKS_FILL=<1-16> puts stand-ins (IDs 10001 up, which the game never loads or releases) in
  * that many of the game's 16 free slots at the first load, so the slots here are used with fewer characters. It
@@ -79,7 +85,51 @@ uint32_t s_owner = 0;   /* the module's object the slots belong to */
 int s_most = 0;         /* the most slots here in use at once, this run */
 bool s_filled = false;
 
-bool on() { return des_mods_bank_sets() >= kFirstSet + kExtra; }
+/* The offsets the game's code uses (see the header), read once at the first use; ok false when any check failed. */
+struct Offsets {
+    bool ok = false;
+    int32_t toc = 0, global = 0, text = 0;
+};
+
+const Offsets& offsets()
+{
+    static Offsets o;
+    static std::once_flag once;
+    std::call_once(once, [] {
+        /* (the running disc's address of the load, its US word: the opcode and registers must be the same) */
+        struct Probe { uint32_t at, word; };
+        const Probe p[3] = {
+            {DES_AT(0x003DF12Cu), 0x83C286D0u},   /* lwz r30,-0x7930(r2) */
+            {DES_AT(0x003DF150u), 0x835E8000u},   /* lwz r26,-0x8000(r30) */
+            {DES_AT(0x003DF340u), 0x809E8110u},   /* lwz r4,-0x7EF0(r30) */
+        };
+        uint32_t w[3];
+        for (int i = 0; i < 3; i++) {
+            w[i] = vm_read32(p[i].at);
+            if ((w[i] >> 16) != (p[i].word >> 16)) {
+                std::fprintf(stderr, "[sound] extra bank slots off: the game's instruction at 0x%08X is not the expected load (0x%08X)\n",
+                             p[i].at, w[i]);
+                return;
+            }
+        }
+        const uint32_t toc_reg = (w[0] >> 21) & 31u;
+        for (int i = 1; i < 3; i++)
+            if (((w[i] >> 16) & 31u) != toc_reg) {
+                std::fprintf(stderr, "[sound] extra bank slots off: the load at 0x%08X does not use the TOC slot's register\n",
+                             p[i].at);
+                return;
+            }
+        o.toc = int16_t(w[0] & 0xFFFFu);
+        o.global = int16_t(w[1] & 0xFFFFu);
+        o.text = int16_t(w[2] & 0xFFFFu);
+        o.ok = true;
+        std::fprintf(stderr, "[sound] extra bank slots: offsets from the game's code: TOC -0x%X, -0x%X, -0x%X\n",
+                     unsigned(-o.toc), unsigned(-o.global), unsigned(-o.text));
+    });
+    return o;
+}
+
+bool on() { return des_mods_bank_sets() >= kFirstSet + kExtra && offsets().ok; }
 
 /* An ID from 9000 to 9999 whose bank the game would find (sound/ds_se_c<ID>.mowb: the disc's, or a mod's in its
  * place), with the slots here on. Each answer is kept. */
@@ -105,8 +155,10 @@ bool id_past_8999(int32_t id)
 
 uint32_t module_object(const ppu_context* ctx)
 {
-    const uint32_t anchor = vm_read32(uint32_t(ctx->gpr[2]) - 0x7930u);
-    const uint32_t global = vm_read32(anchor - 0x8000u);
+    const Offsets& o = offsets();
+    if (!o.ok) return 0;
+    const uint32_t anchor = vm_read32(uint32_t(ctx->gpr[2]) + o.toc);
+    const uint32_t global = vm_read32(anchor + o.global);
     return global ? vm_read32(global) : 0;
 }
 
@@ -169,7 +221,9 @@ bool bank(ppu_context* ctx, int32_t id, int set, bool* there = nullptr)
 {
     Regs keep(ctx);
     const uint32_t toc = uint32_t(ctx->gpr[2]);
-    const uint32_t anchor = vm_read32(toc - 0x7930u);
+    const Offsets& o = offsets();
+    if (!o.ok) return false;
+    const uint32_t anchor = vm_read32(toc + o.toc);
     const uint32_t frame = (uint32_t(ctx->gpr[1]) - 0x1000u) & ~0xFu;
     const uint32_t tmp = frame + 0x70u, str = frame + 0x74u;
     ctx->gpr[1] = frame;
@@ -188,7 +242,7 @@ bool bank(ppu_context* ctx, int32_t id, int set, bool* there = nullptr)
     vm_write32(str + 0x14u, 0);
     vm_write32(str + 0x18u, 7);
     vm_write8(str + 0x1Cu, 1);
-    call(ctx, DES_AT(kFormat), toc, {str, vm_read32(anchor - 0x7EF0u), uint32_t(id)});
+    call(ctx, DES_AT(kFormat), toc, {str, vm_read32(anchor + o.text), uint32_t(id)});
     const bool big = vm_read32(str + 0x18u) > 7u;
     const uint32_t name = big ? vm_read32(str + 0x04u) : str + 0x04u;
     if (set >= 0) {

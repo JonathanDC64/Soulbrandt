@@ -61,6 +61,7 @@ std::vector<Bracket> sBrackets;  // (one page shows at a time)
 }  // namespace
 
 ControlsPage::ControlsPage(Rml::Element* host, menu::PageHost& shell) : mHost(host), mShell(shell) {
+    mKeys = input::menus_on_keys();
     mTabs = append(mHost, "menu-tabs");
     Rml::Element* body = append(mHost, "menu-body");
     mRows = append(body, "menu-rows");

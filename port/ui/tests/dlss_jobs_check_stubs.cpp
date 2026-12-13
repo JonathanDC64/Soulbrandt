@@ -24,6 +24,12 @@ setup::UserFolders user_folders() {
 bool portable() {
     return false;
 }
+std::filesystem::path portable_dir() {
+    return {};
+}
+bool launcher_data() {
+    return false;
+}
 setup::Pick saves_pick() {
     return {};
 }
