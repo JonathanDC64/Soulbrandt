@@ -1,6 +1,6 @@
 # Privacy note
 
-Version 3, 19 November 2026
+Version 4, 13 December 2026
 
 This note covers this project's online server, the one the game uses when Settings > Network > Server is
 "Soulbrandt". The project's maintainer runs it, on a DigitalOcean server in New York, United States. Offline play
@@ -71,6 +71,10 @@ may not be able to tell that the name is yours.
 
 - **The update check** asks GitHub for the newest release at each start, so GitHub sees your IP address. Turn it off
   in Settings > About.
+- **Upscaler and frame generation files:** when you pick FSR 3.1 or DLSS, the game downloads files from GitHub, so
+  GitHub sees your IP address. These are AMD's FidelityFX SDK files on Windows, this project's own FSR 3.1 builds on
+  Linux and the Mac, and NVIDIA's DLSS and Streamline files for DLSS. Setup's optional NVIDIA and AMD files page
+  downloads the same files if you tick them.
 - **Crash and problem reports** are saved on your PC. Nothing is sent unless you send it yourself.
 - **Seamless co-op:** while your game hosts, it tells this project's server its internet and home-network
   addresses, and the server keeps them only while you host. When a friend uses your room code, the server gives

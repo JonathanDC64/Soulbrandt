@@ -9,7 +9,7 @@ maintainer sees the report.
 
 Please include:
 
-- the version (the release name, or the commit if you built it yourself) and your system (Windows or Linux);
+- the version (the release name, or the commit if you built it yourself) and your system (Windows, Linux or macOS);
 - which part it's in: the game program, setup, updates, or online play;
 - what happens, and the steps to make it happen;
 - what someone could do with it;

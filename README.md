@@ -61,7 +61,7 @@ Press **F1** (or **L3 + R3** on a controller, or Select + Start: Settings > Inte
 - A frame rate counter, with a graph of frame times if you like, to see how a mod or a setting runs (Settings > Display > Frame rate counter). Off by default.
 - Render resolution from 50% (for handhelds) up to 300% (4K), ultrawide aspect ratios (21:9 and 32:9), and 16:10 for the Steam Deck's screen.
 - Anti-aliasing (FXAA or SMAA), anisotropic filtering up to 16x, texture filtering and a sharp scaling filter.
-- Upscalers (Settings > Picture > Upscaler): TAA, FSR 3.1 on any graphics card, or DLSS on an NVIDIA RTX card (Windows and Linux). FSR 3.1 and DLSS are downloaded when you pick them, never bundled. Off by default.
+- Upscalers (Settings > Picture > Upscaler): TAA, FSR 3.1 on any graphics card (Windows, Linux and the Mac), or DLSS on an NVIDIA RTX card (Windows and Linux; DLSS is not on the Mac). FSR 3.1 and DLSS are downloaded when you pick them, never bundled. Off by default.
 - Frame generation, FSR 3.1 or DLSS, for smoother motion, with NVIDIA Reflex on NVIDIA cards (Settings > Picture > Frame generation). DLSS frame generation needs an RTX 40 series or newer. Off by default.
 - Optional effects, all off or as in the original by default: ambient occlusion, contact shadows, bloom strength, motion blur that follows moving objects, shadow resolution up to 8192 and soft shadow edges, depth of field and motion blur at the render resolution, and the HUD and menus drawn sharp at the window's size.
 - HDR on HDR displays, with settings for brightness, peak and shadows. On Linux: a Steam Deck OLED in Game Mode, or a desktop with HDR on for the display (KDE Plasma 6).
@@ -91,7 +91,7 @@ Press **F1** (or **L3 + R3** on a controller, or Select + Start: Settings > Inte
 
 **Game**
 - Skip the logos and the opening movie, and go straight into your last save.
-- **Free camera**: the developers' camera, to fly around with time stopped or running (Settings > Controls > Camera). Off by default; online play is off while it's on.
+- **Free camera**: the developers' camera, to fly around with time stopped or running (Settings > Controls > Camera). Off by default. Online play and co-op stay on while it's on, so friends can use it together.
 - **Stat respec**: the Maiden in Black, or the statue in front of where you wake in the Nexus, puts your stats back to your class's and gives back the souls your levels cost, to spend again. Off by default: turn on **Stat respec in the Nexus** in Settings > Game.
 - Use several soul items at once, as Drop does. On by default: turn off **Use several souls at once** in Settings > Game for the original's one at a time.
 - **Change Appearance** at the statue in front of where you wake in the Nexus: the game's own Edit Appearance, with your character. Off by default: turn on **Change appearance in the Nexus** in Settings > Game.
@@ -159,7 +159,7 @@ These steps are for the release download.
    - **I have decrypted files**: for game files that are already prepared: your disc copy, plus the 27 prepared files (`EBOOT.elf` and the `.sdat` files).
    - **Show me how**: step by step, with free tools only.
 4. Start the build. It runs on your PC and can take a while; setup shows an estimate first. You can stop it and carry on later. Setup builds in AppData on Windows (`~/.local/share` on Linux, `~/Library/Application Support` on a Mac) and needs about 4 GB free there; to build on another drive, press **Change** next to **Build folder** first. On Linux that drive must be formatted for Linux: setup can't build on a FAT32 or exFAT drive.
-5. Pick a preset: **Original** plays as on the PS3; **Enhanced** sets 60 fps, a resolution that fits your display, SMAA, 16x anisotropic filtering, the sharp scaling filter, borderless fullscreen, and HDR when Windows has HDR on for your display. Then a few choices (HDR among them, on Windows) and your online name. You can change anything later in Settings.
+5. Pick a preset: **Original** plays as on the PS3; **Enhanced** sets 60 fps, a resolution that fits your display, SMAA, 16x anisotropic filtering, the sharp scaling filter, borderless fullscreen, and HDR when Windows has HDR on for your display. Then a few choices (HDR among them, on Windows) and your online name. Setup may also offer an optional page, **NVIDIA and AMD files**, with the files FSR 3.1 and DLSS need: tick what you want and press **Download**, or press **Skip**. Nothing is downloaded unless you tick it, and the game asks when you first pick FSR 3.1 or DLSS. You can change anything later in Settings.
 
 Then press **Play**.
 

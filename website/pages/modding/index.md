@@ -69,7 +69,7 @@ should have the same mods.
 | Two versions | The game's folders in two places: usually two versions or options in one download | Keep one; move the other into a folder of its own |
 | Fix it (changes the program) | A changed program (`EBOOT.BIN`), or an xdelta or bsdiff file that makes one, that setup hasn't read yet | Press it: setup keeps what the mod changes as a patch file, in a few seconds. See [Changed programs](making-mods.md#changed-programs-xdelta-and-bsdiff-files) |
 | Changed program file | Setup read the mod's changed program and couldn't use it; the card gives the reason | A version of the mod without it may work |
-| Locked files | Files locked as on the PS3 (an `NPD` `.sdat` or `.edat`), other than unchanged copies of the game's | A copy of the mod with the files unlocked, if there is one |
+| Locked files | Files locked as on the PS3 (an `NPD` `.sdat` or `.edat`), other than a game file the mod carries unchanged, or with its plain copy beside it | A copy of the mod with files that aren't locked, if there is one |
 | Empty | Its folders hold no files | |
 | Too many files | More than 200,000 | Check it is one mod |
 | Rename its folder | A vertical bar in the name of its folder, or of a folder or file in it that the game reads: the list of mods that are on uses vertical bars between names. Only on Linux and Mac, as Windows names can't have one | Rename it without the vertical bar, then **Refresh the list** |

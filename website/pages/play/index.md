@@ -44,7 +44,10 @@
    drive. On Linux that drive must be formatted for Linux (not FAT32 or exFAT).
 5. Pick a preset: **Original** plays as on the PS3; **Enhanced** sets 60 fps, a resolution that fits your display,
    SMAA, 16x anisotropic filtering, the sharp scaling filter, borderless fullscreen, and HDR when Windows has HDR on
-   for your display. Then a few choices and your online name. You can change anything later in Settings.
+   for your display. Then a few choices and your online name.
+   Setup may also offer an optional page, **NVIDIA and AMD files**, with the files FSR 3.1 and DLSS need. Tick what
+   you want and press **Download**, or press **Skip**: nothing is downloaded unless you tick it, and the game asks
+   when you first pick FSR 3.1 or DLSS. You can change anything later in Settings.
 
 Then press **Play**.
 
@@ -73,7 +76,7 @@ not one under Program Files.
 ## Updates
 
 The game checks for a new version at start and asks before changing anything. Your saves and settings are kept, and
-you can go back one version. The Mac app doesn't update itself: download the new app and put it in place of the old
+you can go back one version. After an update, setup builds the game once more, as on the first start. The Mac app doesn't update itself: download the new app and put it in place of the old
 one.
 
 ## The menu
