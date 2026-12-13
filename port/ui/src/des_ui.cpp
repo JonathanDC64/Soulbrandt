@@ -28,6 +28,7 @@
 #include "keys.hpp"
 #include "heat_notice.hpp"
 #include "last_exit.hpp"
+#include "touch_controls.hpp"
 #include "menu_pages.hpp"
 #include "menu_shell.hpp"
 #include "mods.hpp"
@@ -362,6 +363,19 @@ void map_mouse(HWND hwnd, LPARAM lp, int& x, int& y) {
 
 int wndproc(void*, void* hwnd_, unsigned msg, unsigned long long wp, long long lp, long long* result) {
     HWND hwnd = static_cast<HWND>(hwnd_);
+    constexpr unsigned WM_RSX_FINGER = 0x8000u + 0x54u;  // the runtime's finger (rsx_d3d12_backend.h: WM_APP + 0x54)
+    if (msg == WM_RSX_FINGER) {  // (Android: the touch controls, or the mouse for a finger off them)
+        int cw = 0, ch = 0;
+        ui::mouse::client_size(hwnd_, cw, ch);
+        if (ui::touch::on_finger(wp, lp, cw, ch, [&](unsigned m, unsigned long long w, long long l) {
+                long long r = 0;
+                wndproc(nullptr, hwnd_, m, w, l, &r);
+            })) {
+            *result = 0;
+            return 1;
+        }
+        return 0;
+    }
     if (ui::mouse::wndproc(hwnd_, msg, wp, lp, result)) return 1;
     const bool capturing = sCapturing.load(std::memory_order_acquire);
     switch (msg) {
@@ -1210,7 +1224,7 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
         !sCustomServerNotice.load(std::memory_order_relaxed) && !sModsNotice.load(std::memory_order_relaxed) &&
         !sAreaMoved.load(std::memory_order_relaxed) &&
         !ui::report::saved_notice_pending() && !ui::last_exit::pending() &&
-        !ui::heat_notice::pending() && ui::perf::mode() == ui::perf::Mode::Off) {
+        !ui::heat_notice::pending() && ui::perf::mode() == ui::perf::Mode::Off && !ui::touch::visible()) {
         return;
     }
 

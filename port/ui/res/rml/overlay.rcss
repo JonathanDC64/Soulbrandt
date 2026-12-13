@@ -364,3 +364,54 @@ perf.times perf-scale {
         top: 20dp;
     }
 }
+
+/* The touch controls (touch_controls.hpp, Android): buttons and two sticks over the game, placed by touch_controls.cpp.
+   Fingers reach them through the window, not RmlUi, so they take no pointer. A pad's picture is a <menu-art>; a held
+   control (.down) is brighter; a stick's base is dim (.idle) while nobody holds it. */
+touch-controls {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    display: block;
+    pointer-events: none;
+}
+
+touch-controls.off {
+    display: none;
+}
+
+touch-pad,
+touch-stick,
+touch-knob {
+    position: absolute;
+    display: flex;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(0, 0, 0, 90);
+    border-width: 2dp;
+    border-color: rgba(255, 255, 255, 110);
+    border-radius: 999dp;
+}
+
+touch-pad.square {
+    border-radius: 6dp;
+}
+
+touch-pad.label {
+    color: rgba(255, 255, 255, 220);
+}
+
+touch-pad.down {
+    background-color: rgba(255, 255, 255, 90);
+}
+
+touch-stick.idle {
+    opacity: 0.5;
+}
+
+touch-knob {
+    background-color: rgba(255, 255, 255, 70);
+}

@@ -970,6 +970,11 @@ std::vector<TabDesc> make_tabs() {
                 .help = "The gamepad the game and these menus read, when more than one is connected. Automatic: "
                         "the one you used last plays, and the button icons follow it."},
             toggle("Vibration", "PAD_RUMBLE", "Lets the game make your gamepad vibrate."),
+#if defined(__ANDROID__)   // (on-screen buttons: touch_controls.hpp)
+            own_setting(choice("Touch controls", "touch_controls",
+                {{"auto", "Automatic"}, {"on", "On"}, {"off", "Off"}},
+                "Buttons on the screen for playing without a controller. Automatic shows them while no controller is connected.")),
+#endif
             stick_row("Left stick deadzone", "PAD_DEADZONE_LEFT", 0,
                 "How far you tilt the left stick before it counts, the same on every controller. Default is how the "
                 "game has always played with this controller. Very low values can let a worn stick drift."),
