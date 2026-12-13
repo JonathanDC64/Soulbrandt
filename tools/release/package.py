@@ -15,9 +15,9 @@
       <out>/<name>-<version>-symbols.zip, the hosts' linker maps, which symbolize crash addresses in a
       player's report.
 
-The player's downloads also go out under the earlier name, DemonsSoulsRecomp-<version>-windows.zip and
--linux.tar.xz: the same bytes, in SHA256SUMS too. The 0.1 versions' updates look for that name alone; each version's
-update takes the one folder in the download, whatever its name (docs/130).
+Up to 0.2.1 the downloads were DemonsSoulsRecomp-<version>-...; from 0.2.2 they are only under NAME. The 0.2 versions'
+updates take the one download under another name (docs/105); the 0.1 versions' look for the earlier name alone, so
+they update to 0.2.1 first. Each version's update takes the one folder in the download, whatever its name (docs/130).
 
 The zip, under <name>-<version>/: the port's tracked files at REV (without .github/, .claude/, .trail/ and
 docs/); in ps3recomp/, the fork's tracked files at the pinned commit (without .github/, .trail/, docs/, scratch/,
@@ -65,7 +65,6 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 NAME = "Soulbrandt"   # the downloads and their top folder, docs/130 (the downloads' fixed name)
-EARLIER_NAME = "DemonsSoulsRecomp"   # the player's downloads again under it, for the 0.1 versions' updates
 TAG_RE = re.compile(r"^v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)$")
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$")
 FORK_TAG_RE = re.compile(r"^des-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$")
@@ -511,8 +510,6 @@ def cmd_build(args):
         sums.append(f"{digest}  {zip_name}\n")
         size = os.path.getsize(os.path.join(out, zip_name))
         print(f"package: {zip_name}: {len(zipped)} files, {size / 1e6:.1f} MB, sha256 {digest}")
-        if zip_name.endswith("-windows.zip"):
-            sums.append(earlier_copy(out, zip_name, digest))
 
     for system, folder in (("linux", args.linux_host), ("macos", args.macos_host)):
         if not folder:
@@ -531,21 +528,10 @@ def cmd_build(args):
         sums.append(f"{digest}  {tar_name}\n")
         size = os.path.getsize(os.path.join(out, tar_name))
         print(f"package: {tar_name}: {len(tarred)} files, {size / 1e6:.1f} MB, sha256 {digest}")
-        if system == "linux":
-            sums.append(earlier_copy(out, tar_name, digest))
     with open(os.path.join(out, "SHA256SUMS"), "w", encoding="ascii", newline="\n") as f:
         f.writelines(sums)
     print(f"package: version {version}" + (f", ps3recomp {pin.get('tag')} ({pin['commit'][:12]})" if pin else ""))
     return 0
-
-
-def earlier_copy(out, name, digest):
-    """A copy of the player's download `name` (NAME-...) under EARLIER_NAME, for the 0.1 versions' updates, which
-    look for that name alone; its SHA256SUMS line."""
-    copy = EARLIER_NAME + name[len(NAME):]
-    shutil.copyfile(os.path.join(out, name), os.path.join(out, copy))
-    print(f"package: {copy}: a copy of {name}")
-    return f"{digest}  {copy}\n"
 
 
 def main(argv=None):
