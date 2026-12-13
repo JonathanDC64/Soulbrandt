@@ -71,13 +71,8 @@ jobs:
           cmp dist/SHA256SUMS dist2/SHA256SUMS
           cat dist/SHA256SUMS
           name=$(python tools/release/package.py name)   # the downloads' name (package.py's NAME)
-          # The players' downloads again under the earlier name: the same bytes, in SHA256SUMS too (docs/130).
-          for end in windows.zip linux.tar.xz; do
-            new=$(cd dist && ls $name-*-$end)
-            old="DemonsSoulsRecomp${new#$name}"
-            cmp "dist/$new" "dist/$old"
-            (cd dist && grep -qxF "$(sha256sum "$old")" SHA256SUMS)
-          done
+          # No copies under the earlier name any more (from 0.2.2, docs/105).
+          ! ls dist/DemonsSoulsRecomp-* 2>/dev/null
           program=$(tr -d '\r\n' < PRODUCT_NAME)
           unzip -l dist/$name-*-windows.zip | grep -E " $name-[^/]+/$program\.exe\$"
           unzip -l dist/$name-*-windows.zip | grep -E " $name-[^/]+/setup/tools/setup/run_setup\.py\$"
