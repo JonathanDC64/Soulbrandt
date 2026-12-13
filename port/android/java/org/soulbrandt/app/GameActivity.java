@@ -1,8 +1,12 @@
 package org.soulbrandt.app;
 
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
@@ -18,6 +22,12 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import java.io.File;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.time.Instant;
+import java.util.List;
 
 import org.libsdl.app.SDLActivity;
 
@@ -35,6 +45,7 @@ public class GameActivity extends SDLActivity {
         // The environment must be set before super.onCreate: that is where SDL loads libmain.so
         // and starts the native thread.
         setupEnvironment();
+        noteLastExit();   // (before the native side starts: it looks for the note at its start)
         super.onCreate(savedInstanceState);
         showPreparing();
         askForAllFilesAccess();
@@ -141,6 +152,95 @@ public class GameActivity extends SDLActivity {
             // (The native side reads the developer knobs in <home>/knobs.txt: plat_android.c.)
         } catch (Exception e) {
             Log.e(TAG, "environment setup failed: " + e);
+        }
+    }
+
+    // ---- Why the last run ended ---------------------------------------------------------------------------------
+    // A phone shows no crash dialog from a second program. Android 11 and later keep why each process ended: when the
+    // newest one ended in a crash, the low-memory killer or the like, this writes it to <Soulbrandt>/reports/
+    // last-exit.txt (and a native crash's trace to last-exit-trace.bin), and the menus (last_exit.cpp) tell the player
+    // at the start. Handed over in files, not setenv: native code does not see Java's environment under the emulator.
+
+    private static String exitWord(int reason) {
+        switch (reason) {
+            case ApplicationExitInfo.REASON_CRASH:
+                return "crash";
+            case ApplicationExitInfo.REASON_CRASH_NATIVE:
+                return "native crash";
+            case ApplicationExitInfo.REASON_LOW_MEMORY:
+                return "low memory";
+            case ApplicationExitInfo.REASON_ANR:
+                return "not responding";
+            case ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE:
+                return "too many resources";
+            case ApplicationExitInfo.REASON_INITIALIZATION_FAILURE:
+                return "failed to start";
+            default:
+                return null;   // (swiped away, the game's own exit, a system restart: not a problem to report)
+        }
+    }
+
+    private static long readLong(File f) {
+        try {
+            return Long.parseLong(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim());
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private void noteLastExit() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return;
+        }
+        try {
+            if (!Environment.isExternalStorageManager()) {
+                return;   // (the visible folder cannot be written yet: the next start)
+            }
+            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            List<ApplicationExitInfo> list = am.getHistoricalProcessExitReasons(getPackageName(), 0, 1);
+            if (list == null || list.isEmpty()) {
+                return;
+            }
+            ApplicationExitInfo info = list.get(0);
+            long stamp = info.getTimestamp();
+            File handled = new File(getFilesDir(), "last-exit-handled.txt");
+            if (stamp <= readLong(handled)) {
+                return;
+            }
+            String word = exitWord(info.getReason());
+            if (info.getReason() == ApplicationExitInfo.REASON_LOW_MEMORY
+                    && info.getImportance() > ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE) {
+                word = null;   // (closed for memory while in the background, the player in another app: no crash)
+            }
+            if (word != null) {
+                File reports = new File(new File(Environment.getExternalStorageDirectory(), "Soulbrandt"), "reports");
+                reports.mkdirs();
+                String description = info.getDescription();
+                String text = "reason: " + word + "\n"
+                        + "description: " + (description == null ? "" : description.replace('\n', ' ')) + "\n"
+                        + "timestamp: " + stamp + "\n"
+                        + "time: " + Instant.ofEpochMilli(stamp) + "\n"
+                        + "pid: " + info.getPid() + "\n"
+                        + "pss_kb: " + info.getPss() + "\n"
+                        + "rss_kb: " + info.getRss() + "\n"
+                        + "status: " + info.getStatus() + "\n"
+                        + "importance: " + info.getImportance() + "\n";
+                Files.write(new File(reports, "last-exit.txt").toPath(), text.getBytes(StandardCharsets.UTF_8));
+                File trace = new File(reports, "last-exit-trace.bin");
+                InputStream in = info.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE
+                        ? info.getTraceInputStream() : null;
+                if (in != null) {
+                    try (InputStream src = in) {
+                        Files.copy(src, trace.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    }
+                } else {
+                    trace.delete();   // (one left from an exit nobody handled: not this one's)
+                }
+                Log.i(TAG, "the last run ended: " + word);
+            }
+            Files.write(handled.toPath(), Long.toString(stamp).getBytes(StandardCharsets.UTF_8));
+        } catch (Throwable t) {
+            Log.e(TAG, "last exit note failed: " + t);
         }
     }
 

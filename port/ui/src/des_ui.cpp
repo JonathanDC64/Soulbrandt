@@ -26,6 +26,7 @@
 #include "host.hpp"
 #include "input.hpp"
 #include "keys.hpp"
+#include "last_exit.hpp"
 #include "menu_pages.hpp"
 #include "menu_shell.hpp"
 #include "mods.hpp"
@@ -1207,7 +1208,7 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
         !sHangNotice.load(std::memory_order_relaxed) &&
         !sCustomServerNotice.load(std::memory_order_relaxed) && !sModsNotice.load(std::memory_order_relaxed) &&
         !sAreaMoved.load(std::memory_order_relaxed) &&
-        !ui::report::saved_notice_pending() && ui::perf::mode() == ui::perf::Mode::Off) {
+        !ui::report::saved_notice_pending() && !ui::last_exit::pending() && ui::perf::mode() == ui::perf::Mode::Off) {
         return;
     }
 
@@ -1227,6 +1228,7 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
         sModsNotice.store(false);
         sAreaMoved.store(0);  // (the log has the [des] line)
         ui::report::take_saved_notice();  // (the zip and its link are saved; only the toast is lost)
+        ui::last_exit::discard();         // (Android: the report is saved; only the question is lost)
         if (ui::privacy::asking()) ui::privacy::answer(false);  // (no way to ask: offline, and the start goes on)
         sActive = false;
         std::lock_guard<std::mutex> lock(sQueueLock);
@@ -1252,6 +1254,7 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
     if (sModsNotice.exchange(false)) push_mods_notice();
     if (const unsigned area = sAreaMoved.exchange(0)) push_area_moved_notice(area);
     if (ui::report::saved_notice_pending()) push_report_saved_notice();
+    if (ui::last_exit::pending() && !prework) ui::last_exit::show();  // (Android: the last run ended unexpectedly)
 
     if (privacy) {
         sPrivacyShown = true;
@@ -1807,6 +1810,7 @@ extern "C" void des_ui_early_init(void) {
                                                               !env_on("DES_SKIP_UI") && !ui::settings::scripted_run()));
     sStartUp.store(sStartScreen);
     ui::mouse::set_ui_open(sStartScreen);  // (until the first frame pushes it)
+    if (!sSetupOnly && !sCrashDialog && !ui::settings::unattended_run()) ui::last_exit::start();  // (Android only)
 
     sCloseAsks = !sSetupOnly && !ui::settings::unattended_run();  // (setup alone: nothing to lose, it carries on next time)
     ui::app().quit = [] {
