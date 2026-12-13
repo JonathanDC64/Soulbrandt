@@ -2,12 +2,17 @@
 // Controls, Touch controls: Automatic shows them while no controller is connected, On always, Off never). Drawn in the
 // overlay document (overlay.hpp), and given to the game as port 0's pad by the runtime (cellPad_host_touch).
 //
-// The window's thread hands every finger here (WM_RSX_FINGER: on_finger). A finger that goes down on a button is that
-// button's until it lifts. Elsewhere on the left of the screen it is the left stick, on the right the camera stick: each
-// is placed where the finger came down, and the finger's offset from there is the stick. The Menu button opens this
-// UI's menu, as F1 does (the controller's chord needs L3). Any other finger does nothing while playing, as the mouse's
-// clicks would reach the game. In the game's own menus a finger off the controls is the
-// mouse, and so is every finger while the controls are hidden, as SDL's own touch-to-mouse was (one at a time).
+// The window's thread hands every finger here (WM_RSX_FINGER: on_finger). The layout is docs/204's action arc: R1
+// under the right thumb with Circle, R2, L1 and L2 round it and Cross, Square and Triangle further out, lock-on (R3)
+// above, the D-pad as four words on the left edge (L. Hand, R. Hand, Spell, Item), Select, Start and Menu at the top.
+// A finger that goes down on a button is that button's until it lifts. Elsewhere on the lower left it is the stick,
+// placed where it came down (pushed past its ring it holds Circle, the run, when Run with the touch stick is on).
+// Anywhere else it turns the camera as the mouse does (des_touch_look_take, for mouse look's des_mouse_look), and two
+// quick taps there lock on. The Menu button opens this UI's menu, as F1 does. A press buzzes (GameActivity.buzz)
+// unless Touch buzz is off; Touch controls opacity fades them all.
+// While a menu of the game is up the fight's controls go: a tap there clicks (the mouse in the game's menus, which the
+// controls turn on: des_touch_controls_on), a drag up or down is the wheel, and a Back button (Circle) shows. Every
+// finger is the mouse while the controls are hidden, as SDL's own touch-to-mouse was (one at a time).
 //
 // Everything here is empty off Android: on_finger takes no finger there.
 #pragma once

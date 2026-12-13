@@ -72,6 +72,10 @@ constexpr Def kDefs[] = {
     {"DES_VSYNC", "1", Apply::Live},           // 1, 0, even, vrr; des_options.cpp sets RSX_VSYNC from it at each flip
 #endif
     {"touch_controls", "auto", Apply::UiOnly},  // touch_controls.cpp (Android): "auto" shows them with no controller
+    {"touch_look_speed", "2", Apply::UiOnly},  // touch_controls.cpp: how far a drag turns the camera, 1 slow .. 4
+    {"touch_opacity", "100", Apply::UiOnly},   // touch_controls.cpp: the controls' opacity, % of their own look
+    {"touch_buzz", "1", Apply::UiOnly},        // touch_controls.cpp: a short buzz on each press
+    {"touch_stick_run", "0", Apply::UiOnly},   // touch_controls.cpp: the stick pushed past its ring holds Circle
     {"fps_counter", "0", Apply::UiOnly},       // perf_overlay.cpp: 1 = the frame rate in a corner, 2 = with frame times
     {"fps_counter_at", "", Apply::UiOnly},     // its place on the top edge: "" = the right, "centre", "left"
     {"DES_SKIP_INTRO", "0", Apply::Live},      // 1 = no logos, 2 = the last logo only; read at each logo update

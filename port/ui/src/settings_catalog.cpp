@@ -974,6 +974,16 @@ std::vector<TabDesc> make_tabs() {
             own_setting(choice("Touch controls", "touch_controls",
                 {{"auto", "Automatic"}, {"on", "On"}, {"off", "Off"}},
                 "Buttons on the screen for playing without a controller. Automatic shows them while no controller is connected.")),
+            own_setting(choice("Touch camera speed", "touch_look_speed",
+                {{"1", "Slow"}, {"2", "Medium"}, {"3", "Fast"}, {"4", "Very fast"}},
+                "How far the camera turns when you drag on the screen. Medium is the default.")),
+            own_setting(choice("Touch controls opacity", "touch_opacity",
+                {{"40", "Faint"}, {"70", "Light"}, {"100", "Normal"}},
+                "How strongly the touch controls show over the game. Normal is the default.")),
+            own_setting(toggle("Touch buzz", "touch_buzz",
+                "A short buzz when you press a touch button. On by default.")),
+            own_setting(toggle("Run with the touch stick", "touch_stick_run",
+                "Push the touch stick past its ring to run, as holding Circle does. Off by default.")),
 #endif
             stick_row("Left stick deadzone", "PAD_DEADZONE_LEFT", 0,
                 "How far you tilt the left stick before it counts, the same on every controller. Default is how the "

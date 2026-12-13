@@ -11,6 +11,9 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.provider.Settings;
 import android.system.Os;
 import android.util.Log;
@@ -47,6 +50,8 @@ public class GameActivity extends SDLActivity {
         // and starts the native thread.
         setupEnvironment();
         noteLastExit();   // (before the native side starts: it looks for the note at its start)
+        VibratorManager vibrators = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+        sVibrator = vibrators != null ? vibrators.getDefaultVibrator() : null;
         super.onCreate(savedInstanceState);
         showPreparing();
         askForAllFilesAccess();
@@ -56,6 +61,18 @@ public class GameActivity extends SDLActivity {
     protected void onDestroy() {
         mPoll.removeCallbacksAndMessages(null);
         super.onDestroy();
+    }
+
+    // ---- The touch controls' buzz ---------------------------------------------------------------------------------
+
+    private static volatile Vibrator sVibrator;
+
+    /** A short buzz, ms long, for a touch control's press (touch_controls.cpp, through JNI). Any thread. */
+    @SuppressWarnings("unused")
+    public static void buzz(int ms) {
+        final Vibrator v = sVibrator;
+        if (v == null || !v.hasVibrator()) return;
+        v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
     }
 
     // ---- The progress screen ------------------------------------------------------------------------------------

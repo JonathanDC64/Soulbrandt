@@ -3778,7 +3778,12 @@ extern "C" void des_mouse_look(ppu_context* ctx, uint32_t addr)
     if (!guest_ptr_ok(cam) || !vm_read8(cam + (aim ? kAimInput : kCamActive))) return;
     int dx = 0, dy = 0;
     des_mouse_take(&dx, &dy);   /* (with mouse look off too: the game has the mouse's buttons while the camera runs) */
-    if (!on) return;
+    int tdx = 0, tdy = 0;       /* a drag on the touch screen turns it as the mouse does (docs/204) */
+    const int touch = des_touch_look_take(sens, &tdx, &tdy);
+    if (!on && !touch) return;
+    if (!on) dx = dy = 0;
+    dx += tdx;
+    dy += tdy;
     static unsigned last_flip = 0;   /* (both entries: one of the two cameras runs a game frame) */
     const unsigned flip = s_flips.load(std::memory_order_relaxed);
     const bool stale = flip - last_flip > kMouseStaleFlips;

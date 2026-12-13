@@ -365,9 +365,10 @@ perf.times perf-scale {
     }
 }
 
-/* The touch controls (touch_controls.hpp, Android): buttons and two sticks over the game, placed by touch_controls.cpp.
-   Fingers reach them through the window, not RmlUi, so they take no pointer. A pad's picture is a <menu-art>; a held
-   control (.down) is brighter; a stick's base is dim (.idle) while nobody holds it. */
+/* The touch controls (touch_controls.hpp, Android): buttons and the stick over the game, placed by touch_controls.cpp.
+   Fingers reach them through the window, not RmlUi, so they take no pointer. A pad's picture is a <menu-art>, or words
+   (.label); a held control (.down) is brighter; the stick's base is dim (.idle) while nobody holds it; the controls of
+   the set not in use (the fight's in a menu of the game, the menu's while playing) are .gone. */
 touch-controls {
     position: absolute;
     left: 0;
@@ -396,8 +397,9 @@ touch-knob {
     border-radius: 999dp;
 }
 
-touch-pad.square {
-    border-radius: 6dp;
+touch-pad.gone,
+touch-stick.gone {
+    display: none;
 }
 
 touch-pad.label {

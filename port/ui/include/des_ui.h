@@ -112,6 +112,19 @@ void des_mouse_take(int* dx, int* dy);
  * mouse to match, soon after. Any thread. */
 void des_mouse_refresh(void);
 
+/* The touch controls (port/ui/src/touch_controls.cpp, Android; docs/204): 1
+ * while they show (Touch controls On, or Automatic with no controller). The
+ * game's menus then take taps (des_menu_mouse.cpp), as they take the mouse's
+ * clicks with DES_MENU_MOUSE on. Any thread. */
+int des_touch_controls_on(void);
+
+/* The camera's turn dragged on the touch screen since the last call, in
+ * counts of sens degrees (mouse look's sensitivity; x right, y down), the
+ * rest kept for the next call. 1 while the touch controls show: des_mouse_look
+ * then turns the camera by them, with mouse look off too. 0 otherwise. Any
+ * thread. */
+int des_touch_look_take(float sens, int* dx, int* dy);
+
 /* A level's script archive opened (des_options.cpp's file hook, the file
  * thread): map is its mNN. The Discord status shows that map's area
  * (port/ui/src/discord_presence.hpp). Any thread. */

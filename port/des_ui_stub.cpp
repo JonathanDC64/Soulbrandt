@@ -59,6 +59,14 @@ void des_mouse_take(int* dx, int* dy) {
 
 void des_mouse_refresh(void) {}
 
+int des_touch_controls_on(void) { return 0; }
+
+int des_touch_look_take(float, int* dx, int* dy) {
+    *dx = 0;
+    *dy = 0;
+    return 0;
+}
+
 int des_ui_start_screen_up(void) {
     return 0;
 }

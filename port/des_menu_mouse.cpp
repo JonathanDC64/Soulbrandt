@@ -38,7 +38,8 @@
  * The presses go in through cellPad's title hook (des_mm_pad_buttons, from
  * des_options.cpp), so the game sees them exactly as a pad's, sounds and all.
  *
- * Experimental: off unless DES_MENU_MOUSE=1 (Settings, Controls). DES_MENU_MOUSE_LOG=1
+ * Experimental: off unless DES_MENU_MOUSE=1 (Settings, Controls), or the touch
+ * controls show (Android: a tap clicks, docs/204). DES_MENU_MOUSE_LOG=1
  * prints the menus each time they change (and those left out, and why), and
  * each walk and slide; 2 the arrow pieces too; 3 every visible dialog with its
  * pieces. DES_MENU_MOUSE_PRESS is the frames a press is held. A test run clicks
@@ -48,8 +49,10 @@
 #include "des_region.h"      /* DES_AT: the running disc's addresses */
 #include "des_game_calls.h"
 #include "ps3emu/ps3_knob.h"
+#include "ui/include/des_ui.h"   /* des_touch_controls_on */
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -352,7 +355,8 @@ struct Menu {
 
 /* ---- The game's thread: the frame's draws and the menus in them. ---- */
 
-int s_on = 0, s_log = 0, s_walk_only = 0;
+std::atomic<int> s_on{0};   /* (des_menu_mouse_open reads it on the UI's thread) */
+int s_log = 0, s_walk_only = 0;
 std::vector<Drawn> s_draws;
 thread_local unsigned t_pad_reads = 0;   /* the pad reads this thread made (des_mm_pad_buttons, each read of pad 0) */
 std::vector<Menu> s_menus;
@@ -1834,9 +1838,12 @@ void end_frame(ppu_context* ctx)
 /* For each dialog the game draws (des_hud.cpp's wrapper of 0x00F60BD0), on the game's thread. */
 extern "C" void des_mm_draw_enter(ppu_context* ctx, uint32_t dlg)
 {
-    PS3_KNOB(s_on, ps3_env_int("DES_MENU_MOUSE", 0));
+    static int knob = 0;
+    PS3_KNOB(knob, ps3_env_int("DES_MENU_MOUSE", 0));
     PS3_KNOB(s_log, ps3_env_int("DES_MENU_MOUSE_LOG", 0));
-    if (!s_on || !guest_ok(dlg, 4)) return;
+    const int on = knob || des_touch_controls_on();   /* (the touch controls tap in the game's menus: docs/204) */
+    s_on.store(on, std::memory_order_relaxed);
+    if (!on || !guest_ok(dlg, 4)) return;
     /* The first draw after this thread read the pad: the game has begun its next frame, and the pass before is whole.
      * Each frame it reads the pad once, then draws its own layers (the pause menu, the inventory) and then the
      * system's (the prompts, over them). Else, where it read none (a loading screen), a dialog drawn again.
@@ -1902,7 +1909,7 @@ extern "C" unsigned des_mm_pad_buttons(void)
 extern "C" int des_menu_mouse_open(void)
 {
     std::lock_guard<std::mutex> lk(s_pub_mu);
-    return s_pub_open && s_on && des_flip_count() - s_pub_flip < kStaleFlips ? 1 : 0;
+    return s_pub_open && s_on.load(std::memory_order_relaxed) && des_flip_count() - s_pub_flip < kStaleFlips ? 1 : 0;
 }
 
 /* The canvas the picture shows: left, top, right, bottom. */
