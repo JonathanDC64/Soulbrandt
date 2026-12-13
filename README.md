@@ -28,19 +28,20 @@
 
 </div>
 
-Soulbrandt is a PC port of *Demon's Souls* (PS3, 2009). The game's original code has been converted to run directly on Windows and Linux, with no emulator. A Mac version is new and has never been tested on a real Mac.
+Soulbrandt is a PC port of *Demon's Souls* (PS3, 2009). The game's original code has been converted to run directly on Windows and Linux, with no emulator. A Mac version is new and has had much less play than Windows and Linux.
 
 You need your own copy of the game: the US version, **BLUS30443**, or the European version, **BLES00932** (both version 1.00, on disc or from the PlayStation Store), or the Japanese or Asian disc, **BCJS30022** or **BCAS20071**, with its 1.04 update. This project includes no game files.
 
 ## Status
 
-**0.2.1, the current release, is an alpha.** Download it from the [Releases](https://github.com/JonathanDC64/Soulbrandt/releases) page.
+**0.2.2, the current release, is an alpha.** Download it from the [Releases](https://github.com/JonathanDC64/Soulbrandt/releases) page.
 
 The game plays from start to finish (a tester has beaten it), but not every part has been tried on every setting, so expect bugs. Seamless co-op is new in 0.2.0 and still being tested. The [Mac version](#mac) is new in 0.2.1 and has had less play than Windows and Linux, so expect more rough edges there. What [isn't supported yet](#not-supported-yet) is below; please [report](#problems) anything you find. Guides to playing, modding and fixing problems are on the [docs site](https://jonathandc64.github.io/Soulbrandt/). Questions and help: [Discord](https://discord.gg/BzmwDeca8s).
 
 ## Highlights
 
 - Up to 240 fps or unlocked, with the game's timing fixed. Up to 4K, ultrawide, 16:10 and HDR.
+- Optional graphics upgrades, all off by default: FSR 3.1 and DLSS upscaling, frame generation, ambient occlusion, contact shadows and sharper shadows.
 - The US, European, Japanese and Asian versions, each with its languages, plus Japanese on the US disc and Japanese, Chinese and Korean on the European disc.
 - Online play on this project's own server: messages, bloodstains, ghosts, co-op, invasions and the Pantheon.
 - Seamless co-op (still being tested): play the whole game with up to three friends in the host's world, joined with a room code. No port forwarding needed.
@@ -60,6 +61,9 @@ Press **F1** (or **L3 + R3** on a controller, or Select + Start: Settings > Inte
 - A frame rate counter, with a graph of frame times if you like, to see how a mod or a setting runs (Settings > Display > Frame rate counter). Off by default.
 - Render resolution from 50% (for handhelds) up to 300% (4K), ultrawide aspect ratios (21:9 and 32:9), and 16:10 for the Steam Deck's screen.
 - Anti-aliasing (FXAA or SMAA), anisotropic filtering up to 16x, texture filtering and a sharp scaling filter.
+- Upscalers (Settings > Picture > Upscaler): TAA, FSR 3.1 on any graphics card, or DLSS on an NVIDIA RTX card (Windows and Linux). FSR 3.1 and DLSS are downloaded when you pick them, never bundled. Off by default.
+- Frame generation, FSR 3.1 or DLSS, for smoother motion, with NVIDIA Reflex on NVIDIA cards (Settings > Picture > Frame generation). DLSS frame generation needs an RTX 40 series or newer. Off by default.
+- Optional effects, all off or as in the original by default: ambient occlusion, contact shadows, bloom strength, motion blur that follows moving objects, shadow resolution up to 8192 and soft shadow edges, depth of field and motion blur at the render resolution, and the HUD and menus drawn sharp at the window's size.
 - HDR on HDR displays, with settings for brightness, peak and shadows. On Linux: a Steam Deck OLED in Game Mode, or a desktop with HDR on for the display (KDE Plasma 6).
 - Turn off the game's depth of field and motion blur.
 - Window, borderless fullscreen, or exclusive fullscreen on Windows (Settings > Display > Display mode). Alt+Enter switches.
@@ -121,6 +125,8 @@ Press **F1** (or **L3 + R3** on a controller, or Select + Start: Settings > Inte
 - Put mods in the mods folder (Mods in the menu or on the start screen, then Open the mods folder) and turn each one on or off there. Mods for the PS3 game or RPCS3 that replace the game's files work, and the game's own files are never changed.
 - A mod that changes how the game plays keeps you offline, so you never meet players without it. Mods that only change the look or sound keep online play. Seamless co-op works with any mod; everyone in the party should have the same ones.
 - When two mods change the same thing, the one higher in the list wins; the arrows on each mod move it. The list is kept in `mods\load_order.txt`, which mod managers can use too (docs/143).
+- When two mods change the same parameter file, text file or equipment piece, the game gets one file with both mods' changes.
+- Mods can replace the music and voices with WAV, FLAC, Ogg Vorbis or Opus files and the movies with WebM files, carry RPCS3 patch files, and bring native plugins, which load only after you allow them (a plugin keeps you off the server; seamless co-op still works). A mod profile file from a mod manager can set which mods are on and their order.
 - With any mod on, the game gets more memory than a PS3 has (video memory up to 512 MB, a file loader that takes bigger files, and bigger memory areas for the world, graphics, effects, sound and menus), so big texture mods load. Without mods nothing changes.
 - After you turn mods on or off, **Restart now** restarts the game with them and goes straight back into your game. Closing the menu with mod changes waiting asks whether to restart.
 
@@ -191,7 +197,7 @@ Online play is on by default and uses this project's own server. Setup asks for 
 
 - The Japanese and Asian discs without their 1.04 update, the Japanese PlayStation Store version (NPJA00102) and the US demo don't work.
 - Setup can't read ISO files, and it needs RPCS3 to prepare the game's files (or files that are already prepared).
-- The Mac version has never been tested on a real Mac, and Intel Macs aren't supported. Linux and the Steam Deck are less tested than Windows.
+- The Mac version has had much less play than Windows and Linux, and Intel Macs aren't supported. Linux and the Steam Deck are less tested than Windows.
 
 ### Problems
 
