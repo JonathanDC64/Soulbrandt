@@ -85,10 +85,13 @@ void make_report() {
     std::fprintf(stderr, "[report] the last run ended unexpectedly (%s): %s\n", reason.c_str(),
                  zip.empty() ? "no report saved" : report::narrow(zip.wstring()).c_str());
 
-    // Shown once: the files are kept under the time of the exit.
+    // Shown once: the files go, as the report file has them, or stay under the time of the exit when it could not be
+    // saved.
     const auto kept = [&](const char* stem, const char* ext, const std::filesystem::path& from) {
         std::error_code e;
-        if (std::filesystem::exists(from, e)) report::replace_file(from, reports / report::widen(stem + stamp + ext));
+        if (!std::filesystem::exists(from, e)) return;
+        if (!zip.empty()) std::filesystem::remove(from, e);
+        else report::replace_file(from, reports / report::widen(stem + stamp + ext));
     };
     kept("last-exit-", ".txt", info_path);
     kept("last-exit-trace-", ".bin", trace_path);
