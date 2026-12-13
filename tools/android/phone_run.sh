@@ -32,6 +32,11 @@ abis="$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')"   # (an x86-64 e
 case ",$abis," in *,arm64-v8a,*) ;; *) echo "The device runs $abis; this build is arm64-v8a." >&2; exit 1 ;; esac
 [ -f "$APK" ] && [ -f "$MODULE" ] || { echo "Build the arm64 app and module first (docs/200)." >&2; exit 1; }
 echo "phone $serial ($(adb shell getprop ro.product.model | tr -d '\r'), Android $(adb shell getprop ro.build.version.release | tr -d '\r'))"
+# A locked phone pauses the app before the game starts (and the wait below runs out): wake the screen, and stop here
+# while the lock screen shows.
+adb shell input keyevent KEYCODE_WAKEUP
+locked="$(adb shell "dumpsys window | grep -c 'isKeyguardShowing=true'" | tr -d '\r' || true)"
+[ "${locked:-0}" = 0 ] || { echo "The phone is locked: unlock it, then run this again." >&2; exit 1; }
 
 push=tools/android/spike_push.sh
 adb shell am force-stop "$PKG" || true
