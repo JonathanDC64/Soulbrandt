@@ -26,6 +26,7 @@
 #include "host.hpp"
 #include "input.hpp"
 #include "keys.hpp"
+#include "heat_notice.hpp"
 #include "last_exit.hpp"
 #include "menu_pages.hpp"
 #include "menu_shell.hpp"
@@ -1208,7 +1209,8 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
         !sHangNotice.load(std::memory_order_relaxed) &&
         !sCustomServerNotice.load(std::memory_order_relaxed) && !sModsNotice.load(std::memory_order_relaxed) &&
         !sAreaMoved.load(std::memory_order_relaxed) &&
-        !ui::report::saved_notice_pending() && !ui::last_exit::pending() && ui::perf::mode() == ui::perf::Mode::Off) {
+        !ui::report::saved_notice_pending() && !ui::last_exit::pending() &&
+        !ui::heat_notice::pending() && ui::perf::mode() == ui::perf::Mode::Off) {
         return;
     }
 
@@ -1229,6 +1231,7 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
         sAreaMoved.store(0);  // (the log has the [des] line)
         ui::report::take_saved_notice();  // (the zip and its link are saved; only the toast is lost)
         ui::last_exit::discard();         // (Android: the report is saved; only the question is lost)
+        ui::heat_notice::discard();
         if (ui::privacy::asking()) ui::privacy::answer(false);  // (no way to ask: offline, and the start goes on)
         sActive = false;
         std::lock_guard<std::mutex> lock(sQueueLock);
@@ -1255,6 +1258,7 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
     if (const unsigned area = sAreaMoved.exchange(0)) push_area_moved_notice(area);
     if (ui::report::saved_notice_pending()) push_report_saved_notice();
     if (ui::last_exit::pending() && !prework) ui::last_exit::show();  // (Android: the last run ended unexpectedly)
+    if (ui::heat_notice::pending()) ui::heat_notice::show();  // (Android: the phone is hot)
 
     if (privacy) {
         sPrivacyShown = true;
