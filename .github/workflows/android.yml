@@ -113,7 +113,7 @@ jobs:
           for v in "VER=$FFMPEG_VERSION" "SIZE=$FFMPEG_SIZE" "SHA=$FFMPEG_SHA256"; do
             grep -qx "$v" tools/android/ffmpeg.sh || { echo "::error::tools/android/ffmpeg.sh has no $v"; exit 1; }
           done
-          tools/android/ffmpeg.sh "$ABI"
+          bash tools/android/ffmpeg.sh "$ABI"
 
       - name: Save FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
@@ -126,7 +126,7 @@ jobs:
       # is taken from.
       - name: Build the runtime library
         run: |
-          FFMPEG="$GITHUB_WORKSPACE/work/android/ffmpeg-$ABI" tools/android/configure.sh rt "$ABI"
+          FFMPEG="$GITHUB_WORKSPACE/work/android/ffmpeg-$ABI" bash tools/android/configure.sh rt "$ABI"
           ninja -C "work/android/rt-$ABI" ps3recomp_runtime
           [ -f "work/android/rt-$ABI/_deps/sdl3-src/android-project/app/src/main/java/org/libsdl/app/SDL.java" ] \
             || { echo "::error::no SDL3 Java sources in the runtime's build folder"; exit 1; }
@@ -151,7 +151,7 @@ jobs:
         id: host_cfg
         run: |
           mapfile -t src < <(python tools/ci/fetch_src.py args .ci-cache/ui-src freetype rmlui stb)
-          UI=1 EXTRA_CMAKE_ARGS="${src[*]}" tools/android/configure.sh host "$ABI"
+          UI=1 EXTRA_CMAKE_ARGS="${src[*]}" bash tools/android/configure.sh host "$ABI"
 
       - name: Keep the wrapper UI's sources for the cache
         if: steps.ui-src.outputs.cache-hit != 'true' && steps.host_cfg.outcome == 'success'
