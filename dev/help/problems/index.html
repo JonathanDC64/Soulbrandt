@@ -994,6 +994,15 @@ in.</p>
 <h2 id="playing">Playing<a class="headerlink" href="#playing" title="Permanent link">&para;</a></h2>
 <p><strong>Pauses when a new area loads, on Linux.</strong> Vulkan couldn't start, so the game fell back to its older renderer,
 which compiles shaders as it goes. Check your Vulkan driver.</p>
+<p><strong>Only the HUD shows on Intel HD or UHD graphics, on Vulkan.</strong> Intel's older driver may draw only the HUD over a flat
+colour. Use Settings &gt; Display &gt; Renderer and pick D3D12.</p>
+<p><strong>I picked FSR 3.1 or DLSS but TAA runs.</strong> The files aren't there yet, and the row says why. Pick the option again to
+get them.</p>
+<p><strong>DLSS makes no frames.</strong> An old NVIDIA driver may do that, and the row says so. Update the NVIDIA driver, or pick TAA or FSR 3.1.</p>
+<p><strong>The frame rate drops with the new graphics options.</strong> Ambient occlusion, motion blur with objects, frame generation
+and the other new options cost frame rate, most on integrated graphics and handhelds. Turn on only what your PC holds.</p>
+<p><strong>The Mac version, and FSR 3.1 and frame generation on the Mac and Linux, have had little play.</strong> Report what you find
+(F1 &gt; Report an issue), and tell us when it works too.</p>
 <p><strong>A Steam Deck ignores the keyboard.</strong> Keys and the mouse stay out of the game while the Deck's controls are on.
 To use a keyboard on a docked Deck, set <code>PAD_KEYBOARD_WITH_PAD=1</code>.</p>
 <p><strong>A controller's back buttons do nothing.</strong> They work when the controller reports them to the game; not every
