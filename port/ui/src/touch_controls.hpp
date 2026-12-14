@@ -53,4 +53,15 @@ bool visible();
 // name the Menu button. The UI's thread.
 bool wanted();
 
+// Which keyboard a text box shows on Android: the last input decides. A finger on the screen since the last press on a
+// real controller (the handheld's own buttons or a pad; the touch buttons are not one) gives Android's own keyboard,
+// a controller the pad keyboard (OskWindow), which Android's cannot be worked with. note_finger: the window's thread,
+// each finger that comes down. note_pads: the UI's thread, each frame (asleep too), the real pads' buttons.
+// typing_by_touch: false before any input, and always off Android. finger_count: the fingers so far, so that a new one
+// can bring Android's keyboard back once the player put it away.
+void note_finger() noexcept;
+void note_pads(unsigned buttons, unsigned extra) noexcept;
+bool typing_by_touch() noexcept;
+unsigned finger_count() noexcept;
+
 }  // namespace ui::touch

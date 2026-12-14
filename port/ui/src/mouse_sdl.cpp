@@ -210,6 +210,7 @@ void on_button(int i, bool down) {
 // is on for the window's whole life, rsxc_window.inc, and the desktop's keyboard needs nothing.)
 void text_input_now(bool on) {
     if (!sWindow) return;
+    if (log_on()) std::fprintf(stderr, "[mouse] on-screen keyboard %s\n", on ? "up" : "down");
     if (!on) {
         SDL_StopTextInput(sWindow);
         return;

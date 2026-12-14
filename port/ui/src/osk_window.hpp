@@ -58,6 +58,7 @@ private:
     void close();
     void refresh();
     void move(int dx, int dy);
+    void phone_keyboard(bool want);
 
     Props mProps;
     std::u16string mText;
@@ -72,6 +73,8 @@ private:
     unsigned long long mSquareNext = 0, mTriangleNext = 0;  // when a held Square / Triangle repeats (0 = not held)
     Rml::Element* mTextElem = nullptr;
     Rml::Element* mCountElem = nullptr;
+    bool mPhoneKeys = false;    // Android's own keyboard asked for (the last input a finger: touch_controls.hpp)
+    unsigned mFingersSeen = 0;  // touch::finger_count() when it was last asked for
 };
 
 // The keyboard that is up, or null.

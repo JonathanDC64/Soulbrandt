@@ -104,6 +104,8 @@ private:
     void pick();
     void open(const catalog::RowDesc& row);
     void start_edit();
+    void edit_on_pad_keyboard(const catalog::RowDesc& row, const std::string& text);
+    std::string take_field();
     void stop_edit(bool commit);
     void compare(bool on);
 

@@ -368,6 +368,8 @@ int wndproc(void*, void* hwnd_, unsigned msg, unsigned long long wp, long long l
     HWND hwnd = static_cast<HWND>(hwnd_);
     constexpr unsigned WM_RSX_FINGER = 0x8000u + 0x54u;  // the runtime's finger (rsx_d3d12_backend.h: WM_APP + 0x54)
     if (msg == WM_RSX_FINGER) {  // (Android: the touch controls, or the mouse for a finger off them)
+        constexpr unsigned long long kFingerAsk = 1ull << 18;  // (the window's question, no finger: touch_controls.hpp)
+        if (!(wp & kFingerAsk) && ((wp >> 16) & 3) == 0) ui::touch::note_finger();  // a finger came down
         int cw = 0, ch = 0;
         ui::mouse::client_size(hwnd_, cw, ch);
         if (ui::touch::on_finger(wp, lp, cw, ch, [&](unsigned m, unsigned long long w, long long l) {
@@ -543,6 +545,22 @@ ui::input::PadState read_pads(bool& neutral) {
     if (ui::stick_preview_takes_left()) pad.lx = pad.ly = 0.f;  // (being tried out in Settings: the D-pad moves the menu)
     return pad;
 }
+
+#if defined(__ANDROID__)
+// The real pads' buttons for the keyboard's choice (touch_controls.hpp's note_pads): every pad, whatever PAD_ONLY says,
+// and never the touch buttons (cellPad_host_pads has only the pads).
+void note_real_pads() {
+    if (ui::settings::no_user_input() || !cellPad_host_pads_on()) return;
+    CellPadHostPad pads[8];
+    const int n = cellPad_host_pads(pads, 8);
+    unsigned buttons = 0, extra = 0;
+    for (int i = 0; i < n; i++) {
+        buttons |= pads[i].buttons;
+        extra |= pads[i].extra;
+    }
+    ui::touch::note_pads(buttons, extra);
+}
+#endif
 
 // The buttons the menu chord is looked for in over the game: the game's own pad 0 read (with Same buttons as the game,
 // the chord's game buttons wherever Change Buttons put them), or the pad's own while the chord's game buttons have
@@ -1269,6 +1287,9 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
     const bool chordDown = (chord_buttons() & mask) == mask;
     const bool chordEdge = chordDown && !sChordWasDown;
     sChordWasDown = chordDown;
+#if defined(__ANDROID__)
+    note_real_pads();  // (asleep too: the keyboard's choice, touch_controls.hpp)
+#endif
     // The startup work (des_prework.cpp) runs before the game, with its window over the blank frames. So does the
     // privacy note's question (des_ui_privacy_wait), first.
     static bool sPreworkShown = false;
