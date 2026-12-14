@@ -67,9 +67,9 @@ constexpr uint32_t kDownPressed = 0x81u, kDownHeld = 0x79u, kUpPressed = 0x80u, 
 
 /* The menus' object, *(*(*(TOC - 0x72F0) - 0x8000)), and its variables at +0x14 + 4n (des_respec.cpp's menus()). */
 constexpr uint32_t kMenusRoot = 0x019ADD50u;
-/* The profile manager, *(*(*(*(TOC - 0x6FCC) - 0x8000)) + 0x2C) (0x0090BD10). US disc only for now: the slot is not
- * in port/regions yet. */
-constexpr uint32_t kProfilesRootUs = 0x019AE074u;
+/* The profile manager, *(*(*(*(TOC - 0x6FCC) - 0x8000)) + 0x2C) (0x0090BD10; the Japanese and Asian programs' slot is
+ * TOC - 0x6FD0). */
+constexpr uint32_t kProfilesRoot = 0x019AE074u;
 constexpr uint32_t kProfUsed = 0x10u, kProfSummary = 0x20u, kSummarySize = 0x140u, kSummaryLevel = 0x24u;
 constexpr uint32_t kNameChars = 16;
 
@@ -94,8 +94,7 @@ uint32_t menus()
 
 uint32_t profiles()
 {
-    if (des_region() != DesRegion::US) return 0;
-    const uint32_t h = deref(kProfilesRootUs);
+    const uint32_t h = deref(DES_AT(kProfilesRoot));
     const uint32_t m = guest_ok(h) ? deref(deref(h - 0x8000u)) : 0u;
     const uint32_t p = guest_ok(m) ? deref(m + 0x2Cu) : 0u;
     return guest_ok(p) ? p : 0u;
