@@ -109,6 +109,8 @@ These options cost frame rate, most on integrated graphics and handhelds.
     - **Change tendency** of any world, or your character's.
 - **Use several souls at once,** as Drop does. On by default.
 - **Escaped crystal lizards come back** the next time their area loads. Off by default, as in the original.
+- **More than four characters**: make as many as you like, and Load Game lists them all, four rows at a time,
+  scrolling and wrapping around. The ones past four are kept in a folder next to the save folder. Off by default.
 - **Language** (Settings > Game > Language). The European disc has English, French, German, Spanish and Italian,
   plus Japanese, Chinese (Traditional) and Korean; the US disc has English and Japanese; the Asian disc has English,
   Chinese (Traditional) and Korean. A change needs a restart.
