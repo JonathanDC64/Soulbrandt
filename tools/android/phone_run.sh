@@ -26,7 +26,17 @@ HOME_DIR="$SD/Soulbrandt"   # (the fixed folder name)
 LOGS="$HOME_DIR/logs"
 
 serial="${SERIAL:-$("$ADB" -d get-serialno 2>/dev/null || true)}"   # (SERIAL: another device, such as the emulator)
-[ -n "$serial" ] && [ "$serial" != unknown ] || { echo "No phone on USB: connect it, unlock it and allow USB debugging." >&2; exit 1; }
+if [ -z "$serial" ] || [ "$serial" = unknown ]; then
+  # adb names no device when two or more are on USB: list them, so the message says which to pick.
+  usb="$("$ADB" devices -l 2>/dev/null | tr -d '\r' | awk 'NR > 1 && $2 == "device" && $1 !~ /^emulator-|:/ {
+    m = ""; for (i = 3; i <= NF; i++) if ($i ~ /^model:/) m = substr($i, 7); print "  " $1 (m != "" ? " (" m ")" : "") }')"
+  if [ "$(printf '%s\n' "$usb" | grep -c .)" -gt 1 ]; then
+    printf 'More than one device on USB; pick one with SERIAL=<serial> or unplug the others:\n%s\n' "$usb" >&2
+  else
+    echo "No phone on USB: connect it, unlock it and allow USB debugging." >&2
+  fi
+  exit 1
+fi
 adb() { "$ADB" -s "$serial" "$@"; }
 abis="$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')"   # (an x86-64 emulator lists arm64-v8a when it translates)
 case ",$abis," in *,arm64-v8a,*) ;; *) echo "The device runs $abis; this build is arm64-v8a." >&2; exit 1 ;; esac
