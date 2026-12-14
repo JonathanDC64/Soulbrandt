@@ -6,7 +6,7 @@
   python -m des_setup run [GAME] [--decrypted DIR]... [--firmware FILE] [--rpcs3 PATH] [--data DIR] [-j N]
                           [--app VERSION] [--check-only | --unlock-only] [--cc CLANG-CL --ld LLD-LINK]
                           [--import ITEMS | --no-import] [--gamedata DIR] [--host EXE] [--disc-anyway]
-  python -m des_setup compile [--data DIR] [-j N] [--cc CLANG-CL --ld LLD-LINK]
+  python -m des_setup compile [--data DIR] [-j N] [--cc CLANG-CL --ld LLD-LINK] [--android]
   python -m des_setup status [--data DIR] [--json [--app VERSION]]
   python -m des_setup tools
   python -m des_setup fetch NAME [--data DIR]
@@ -534,7 +534,8 @@ def _check_run_args(p, a):
 
 def cmd_compile(a) -> int:
     """The lift compiled and linked into des_game.dll (compile.py), each object
-    skipped when done. The lift must have run."""
+    skipped when done. The lift must have run. --android: the Android module, data/android/des_game.so, with the
+    same pinned LLVM and no NDK (compile.py)."""
     data = Path(a.data)
     jr = journal.Journal(data / "setup" / "journal.json")
     shown = {}
@@ -545,8 +546,13 @@ def cmd_compile(a) -> int:
             print(f"@progress {step} {done}/{total}", flush=True)
 
     try:
-        cc, ld = compile_step.toolchain(data, a.cc, a.ld)
-        dll = compile_step.Compile(data, jr, cc, ld, jobs=a.jobs, progress=prog).run_all()
+        if a.android:
+            cc, ld = compile_step.android_toolchain(data, a.cc, a.ld)
+            comp = compile_step.Compile(data, jr, cc, ld, desc=compile_step.ANDROID_DESC, jobs=a.jobs, progress=prog)
+        else:
+            cc, ld = compile_step.toolchain(data, a.cc, a.ld)
+            comp = compile_step.Compile(data, jr, cc, ld, jobs=a.jobs, progress=prog)
+        dll = comp.run_all()
     except fetch.FetchError as e:
         print(f"FIX  {e}")
         return 1
@@ -686,6 +692,8 @@ def main(argv=None) -> int:
     sp.add_argument("-j", "--jobs", type=int, default=0,
                     help="compiler jobs at a time, whatever the memory (default: as many as the memory holds)")
     toolchain_args(sp)
+    sp.add_argument("--android", action="store_true", help="build the Android module (data/android/des_game.so) "
+                    "instead of the PC's; --ld is then an ld.lld, or an lld-link run as one")
     sp.set_defaults(fn=cmd_compile)
     sp = sub.add_parser("program-mods", help="build the game with the mods' changes to its program's code "
                         "(docs/184 stage 5b; resumes where it stopped)")
