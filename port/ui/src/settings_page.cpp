@@ -14,7 +14,6 @@
 #include "menu_shell.hpp"
 #include "modal.hpp"
 #include "osk_window.hpp"
-#include "platform.hpp"
 #include "players_page.hpp"
 #include "players_window.hpp"
 #include "privacy_window.hpp"
@@ -34,6 +33,33 @@
 
 namespace ui {
 namespace {
+
+// The pad keyboard's text (UTF-16) as the rows take it (UTF-8). (Not platform.hpp's: on Windows it brings
+// <windowsx.h>, whose GetFirstChild macro breaks Rml's.)
+std::string to_utf8(const std::u16string& text) {
+    std::string out;
+    for (size_t i = 0; i < text.size(); i++) {
+        unsigned cp = text[i];
+        if (cp >= 0xD800 && cp < 0xDC00 && i + 1 < text.size() && text[i + 1] >= 0xDC00 && text[i + 1] < 0xE000)
+            cp = 0x10000 + ((cp - 0xD800) << 10) + (text[++i] - 0xDC00);
+        if (cp < 0x80) {
+            out += char(cp);
+        } else if (cp < 0x800) {
+            out += char(0xC0 | cp >> 6);
+            out += char(0x80 | (cp & 0x3F));
+        } else if (cp < 0x10000) {
+            out += char(0xE0 | cp >> 12);
+            out += char(0x80 | (cp >> 6 & 0x3F));
+            out += char(0x80 | (cp & 0x3F));
+        } else {
+            out += char(0xF0 | cp >> 18);
+            out += char(0x80 | (cp >> 12 & 0x3F));
+            out += char(0x80 | (cp >> 6 & 0x3F));
+            out += char(0x80 | (cp & 0x3F));
+        }
+    }
+    return out;
+}
 
 // Where Settings was when it last closed, so it opens there again while the game runs (from the F1 menu, the start
 // screen or setup alike): the tab shown, and on each tab the row with the focus, by its label, as rows come and go (a
@@ -938,7 +964,7 @@ void SettingsPage::edit_on_pad_keyboard(const RowDesc& row, const std::string& u
                 const RowDesc* now = focused_row();
                 mModel.edit_done();
                 if (ok && now && now->key == key)
-                    play_sound(rows::commit_edit(*now, utf16_to_utf8(typed)) ? kSoundItemChange : kSoundClick);
+                    play_sound(rows::commit_edit(*now, to_utf8(typed)) ? kSoundItemChange : kSoundClick);
             },
     }));
 }
