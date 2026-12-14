@@ -177,11 +177,64 @@ public class GameActivity extends SDLActivity {
             Os.setenv("PS3_GAME_MODULE", new File(files, "des_game.so").getAbsolutePath(), true);
             // (the menus' settings.ini, logs and problem reports: the same visible folder)
             Os.setenv("DES_DATA_DIR", home.getAbsolutePath(), false);
+            takeInSent(files);
             Log.i(TAG, "DES_ANDROID_FILES=" + files + " DES_ANDROID_HOME=" + home);
             // (The native side reads the developer knobs in <home>/knobs.txt: plat_android.c.)
         } catch (Exception e) {
             Log.e(TAG, "environment setup failed: " + e);
         }
+    }
+
+    // ---- What the PC sent ---------------------------------------------------------------------------------------
+    // The PC's "Install on my Android device" (android_send.cpp, docs/203 section 7) puts the module, its pipeline
+    // lists, setup's prepared copies and the game in Soulbrandt-Android. The module and the lists are copied into the
+    // app's own folder (a library loads only from there) when they differ in size or time; the game and the copies are
+    // read in place. A developer's knobs.txt, read later on the native side, still names other folders.
+
+    private static void takeInSent(File files) throws Exception {
+        File sent = new File(Environment.getExternalStorageDirectory(), "Soulbrandt-Android");   // (the fixed folder name)
+        if (!sent.isDirectory()) {
+            return;
+        }
+        try {
+            copyIfNew(new File(sent, "des_game.so"), new File(files, "des_game.so"), true);
+            File[] lists = new File(sent, "pso_index").listFiles((dir, name) -> name.endsWith(".tsv"));
+            if (lists != null && lists.length > 0) {
+                File into = new File(files, "setup/port/data/pso_index");
+                into.mkdirs();
+                for (File f : lists) {
+                    copyIfNew(f, new File(into, f.getName()), false);
+                }
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "taking in the sent files failed: " + t);
+        }
+        File game = new File(sent, "game");
+        File inputs = new File(sent, "inputs");
+        if (new File(game, "PS3_GAME").isDirectory() && inputs.isDirectory()) {
+            Os.setenv("PS3_VFS_ROOT", game.getAbsolutePath(), false);
+            Os.setenv("PS3_EDAT_PLAIN", inputs.getAbsolutePath(), false);
+            Os.setenv("DES_ANDROID_ELF", new File(inputs, "PS3_GAME/USRDIR/EBOOT.elf").getAbsolutePath(), false);
+        }
+    }
+
+    // `from` into `to` by way of a .part file, when `to` is missing or differs in size or time; then read-only for a
+    // library.
+    private static void copyIfNew(File from, File to, boolean readOnly) throws Exception {
+        if (!from.isFile()) {
+            return;
+        }
+        if (to.isFile() && to.length() == from.length() && to.lastModified() == from.lastModified()) {
+            return;
+        }
+        File part = new File(to.getPath() + ".part");
+        Files.copy(from.toPath(), part.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        part.setLastModified(from.lastModified());
+        Files.move(part.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        if (readOnly) {
+            to.setWritable(false, false);
+        }
+        Log.i(TAG, "took in " + from + " (" + from.length() + " bytes)");
     }
 
     // ---- Why the last run ended ---------------------------------------------------------------------------------
