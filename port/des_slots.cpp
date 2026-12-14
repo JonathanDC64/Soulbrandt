@@ -14,9 +14,11 @@
  * game looks for a free slot (new_game_check). With nothing beside the save and a free slot, the list is the game's
  * own.
  *
- * DES_SLOTS_LOG=1 (a diagnostic knob, no settings row) logs the Load Game list as the game draws it: the cursor's
- * row, the list's mode and in-use bytes, the title's menu variables, and the profile manager's four slots (in-use
- * byte, name, level) whenever one of them changes, and the window as it moves. =2 also logs each dialog class the
+ * Each move of files, and each delete the list closes up after, is one "[des] slots:" line in the log. DES_SLOTS_LOG=1
+ * (a diagnostic knob, no settings row) also logs the Load Game list as the game draws it: the cursor's row, the
+ * list's mode and in-use bytes, each row's preview (its shown byte, and m when it has a model), the title's menu
+ * variables, and the profile manager's four slots (in-use byte, name, level) whenever one of them changes, and the
+ * window as it moves. =2 also logs each dialog class the
  * first time it is drawn, and the variables while any dialog is up. The save files' reads and writes are in
  * cellSaveData's own "[cellSaveData] file op=" lines. */
 
@@ -270,15 +272,13 @@ void list_opening(ppu_context* ctx, uint32_t dlg, uint32_t p)
     for (int k = 0; k < 4; k++)
         if (w.list[(size_t)k].live != k) w.synced = -1;
     w.active = true;
-    if (logging()) {
-        uint32_t used = 0, beside = 0;
-        for (const Entry& e : w.list) {
-            used += e.used;
-            beside += e.live < 0 && e.id;
-        }
-        fprintf(stderr, "[des] slots: list of %u characters in %u rows (%u entries beside the save)\n", used, w.rows,
-                beside);
+    uint32_t used = 0, beside = 0;
+    for (const Entry& e : w.list) {
+        used += e.used;
+        beside += e.live < 0 && e.id;
     }
+    fprintf(stderr, "[des] slots: list of %u characters in %u rows (%u entries beside the save)\n", used, w.rows,
+            beside);
     show_window(ctx, dlg, p);
 }
 
@@ -293,9 +293,8 @@ void bring_in(ppu_context* ctx, uint32_t dlg, uint32_t p)
     if (des::slots::sync(w.store, w.list, w.first, &why)) {
         w.synced = (int)w.first;
         if (!why.empty()) fprintf(stderr, "[des] slots: %s\n", why.c_str());
-        if (logging())
-            fprintf(stderr, "[des] slots: characters %u-%u moved into the save's slots (row %u chosen)\n", w.first + 1,
-                    w.first + 4, vm_read32(dlg + kRow));
+        fprintf(stderr, "[des] slots: characters %u-%u moved into the save's slots (row %u chosen)\n", w.first + 1,
+                w.first + 4, vm_read32(dlg + kRow));
         return;
     }
     fprintf(stderr, "[des] slots: could not move characters %u-%u into the save's slots: %s\n", w.first + 1,
@@ -324,7 +323,7 @@ void close_gap(ppu_context* ctx, uint32_t dlg, uint32_t p)
     w.synced = (int)w.first;
     for (uint32_t k = 0; k < 4; k++)
         if (w.list[w.first + k].live != (int)k) w.synced = -1;
-    if (logging()) fprintf(stderr, "[des] slots: a character was deleted, the list closes up\n");
+    fprintf(stderr, "[des] slots: a character was deleted, the list closes up (%u rows)\n", w.rows);
     show_window(ctx, dlg, p);
 }
 
@@ -348,7 +347,7 @@ void fill_empty_save(uint32_t p)
     for (uint32_t k = 0; k < 4; k++) write_slot(p, k, w.list[k]);
     w.first = 0;
     w.synced = 0;
-    if (logging()) fprintf(stderr, "[des] slots: the save's slots were all free: characters 1-4 moved in\n");
+    fprintf(stderr, "[des] slots: the save's slots were all free: characters 1-4 moved in\n");
 }
 
 bool input_on(ppu_context* ctx, uint32_t dlg, uint32_t code)
@@ -408,6 +407,14 @@ void profile_update(ppu_context* ctx)
         list_opening(ctx, dlg, p);
         return;
     }
+    /* A delete frees the row's slot but leaves its preview up until the list opens again (the game's own list does
+     * this too: "No profile data found." beside the deleted character's face). With the setting on, a free row shows
+     * no preview, whether the rows are a window or the game's own. */
+    if (more_on())
+        for (uint32_t k = 0; k < 4; k++) {
+            const uint32_t shown_at = dlg + kLooks + 0x10u * k + kLookShown;
+            if (!vm_read8(dlg + kRowUsed + k) && vm_read8(shown_at)) vm_write8(shown_at, 0);
+        }
     if (!w || !p) return;
     const int32_t v1d = var(m, 0x1D);
     const bool chose = vm_read8(dlg + kBusy) && !busy_was && v1d != 3;
@@ -487,9 +494,8 @@ void make_room(uint32_t step, uint32_t p)
     }
     vm_write32(step + kStepSlotsUsed, used);
     if (s_win) s_win->active = false;   /* (the list reads the files again when it next opens) */
-    if (logging())
-        fprintf(stderr, "[des] slots: New Game: characters %zu-%zu moved into the save's slots, slot %zu free\n",
-                first + 1, first + 4, free_at - first);
+    fprintf(stderr, "[des] slots: New Game: characters %zu-%zu moved into the save's slots, slot %zu free\n", first + 1,
+            first + 4, free_at - first);
 }
 
 void new_game_check(ppu_context* ctx)
@@ -504,6 +510,7 @@ void new_game_check(ppu_context* ctx)
 
 struct Seen {
     uint32_t dlg = 0, row = ~0u, mode = ~0u, used = ~0u, busy = ~0u;
+    std::string looks;      /* each row's preview: its shown byte and whether it has a model */
     int32_t v11 = -100, v1d = -100, v14 = -100, v59 = -100, vfb = -100;
     std::string mgr;
 };
@@ -552,15 +559,22 @@ extern "C" void des_slots_dialog_drawn(uint32_t dlg)
     now.used = (uint32_t)vm_read8(dlg + kRowUsed) << 24 | (uint32_t)vm_read8(dlg + kRowUsed + 1) << 16 |
                (uint32_t)vm_read8(dlg + kRowUsed + 2) << 8 | vm_read8(dlg + kRowUsed + 3);
     now.busy = (uint32_t)vm_read8(dlg + kBusy) << 8 | vm_read8(dlg + kBusy + 1);
+    for (uint32_t k = 0; k < 4; k++) {
+        const uint32_t look_at = dlg + kLooks + 0x10u * k;
+        now.looks += (char)('0' + vm_read8(look_at + kLookShown));
+        now.looks += vm_read32(look_at + 4u) ? 'm' : '-';
+    }
     const uint32_t m = menus();
     now.v11 = var(m, 0x11); now.v1d = var(m, 0x1D); now.v14 = var(m, 0x14); now.v59 = var(m, 0x59); now.vfb = var(m, 0xFB);
     now.mgr = manager_line(profiles());
     if (now.dlg != was.dlg)
         fprintf(stderr, "[des] slots: Load Game list at %08x (manager %08x)\n", dlg, profiles());
-    if (now.row != was.row || now.mode != was.mode || now.used != was.used || now.busy != was.busy || now.v11 != was.v11 ||
-        now.v1d != was.v1d || now.v14 != was.v14 || now.v59 != was.v59 || now.vfb != was.vfb)
-        fprintf(stderr, "[des] slots: row %u mode %u rows used %08x busy %04x | var 11=%d 1d=%d 14=%d 59=%d fb=%d\n",
-                now.row, now.mode, now.used, now.busy, now.v11, now.v1d, now.v14, now.v59, now.vfb);
+    if (now.row != was.row || now.mode != was.mode || now.used != was.used || now.busy != was.busy ||
+        now.looks != was.looks || now.v11 != was.v11 || now.v1d != was.v1d || now.v14 != was.v14 || now.v59 != was.v59 ||
+        now.vfb != was.vfb)
+        fprintf(stderr,
+                "[des] slots: row %u mode %u rows used %08x looks %s busy %04x | var 11=%d 1d=%d 14=%d 59=%d fb=%d\n",
+                now.row, now.mode, now.used, now.looks.c_str(), now.busy, now.v11, now.v1d, now.v14, now.v59, now.vfb);
     if (now.mgr != was.mgr) fprintf(stderr, "[des] slots: manager %s\n", now.mgr.c_str());
     was = now;
 }
