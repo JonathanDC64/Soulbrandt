@@ -39,7 +39,7 @@ and the other new options cost frame rate, most on integrated graphics and handh
 (F1 > Report an issue), and tell us when it works too.
 
 **A Steam Deck ignores the keyboard.** Keys and the mouse stay out of the game while the Deck's controls are on.
-To use a keyboard on a docked Deck, set `PAD_KEYBOARD_WITH_PAD=1`.
+To use a keyboard on a docked Deck, set **Keyboard and mouse with a gamepad** to **On** (Settings > Controls).
 
 **A controller's back buttons do nothing.** They work when the controller reports them to the game; not every
 controller does.
