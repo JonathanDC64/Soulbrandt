@@ -339,6 +339,7 @@ void OskWindow::update() {
 // Android's keyboard shown for the text (given its box, so the system keeps the text in sight above the keyboard) or
 // put away. What is typed on it comes as on_char and on_key, as from a physical keyboard. Nothing off Android.
 void OskWindow::phone_keyboard(bool want) {
+#if defined(__ANDROID__)
     if (!want) {
         if (mPhoneKeys) mouse::text_input(false, 0.f, 0.f, 0.f, 0.f, 0);
         mPhoneKeys = false;
@@ -353,6 +354,9 @@ void OskWindow::phone_keyboard(bool want) {
     mFingersSeen = touch::finger_count();
     mPhoneKeys = true;
     mouse::text_input(true, at.x / size.x, at.y / size.y, box.x / size.x, box.y / size.y, 0);
+#else
+    (void)want;
+#endif
 }
 
 }  // namespace ui
