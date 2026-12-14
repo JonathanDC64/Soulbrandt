@@ -429,8 +429,15 @@ bool input_on(ppu_context* ctx, uint32_t dlg, uint32_t code)
  * The layout is found from a dialog drawn before the list opens (the title's): a piece's record (+0x1C) is in the
  * file, which starts at the loaded magic before it. The port never frees what it adds; with the setting off, the
  * record gets its own words back. */
-constexpr uint32_t kLoadedMagic = 0x00627264u;   /* "\0brd" */
-constexpr uint32_t kTagStr = 0x00525453u, kTagDlg = 0x00474C44u, kTagDlgo = 0x4F474C44u, kTagEnd = 0x00444E45u;
+/* (four characters as the loaded file holds them, as a big-endian word: written as text, not as a number that reads
+ * like a game address) */
+constexpr uint32_t tag4(char a, char b, char c, char d) {
+    return uint32_t(uint8_t(a)) << 24 | uint32_t(uint8_t(b)) << 16 | uint32_t(uint8_t(c)) << 8 | uint32_t(uint8_t(d));
+}
+constexpr uint32_t kLoadedMagic = tag4('\0', 'b', 'r', 'd');
+constexpr uint32_t kTagStr = tag4('\0', 'R', 'T', 'S'), kTagDlg = tag4('\0', 'G', 'L', 'D'),
+                   kTagDlgo = tag4('O', 'G', 'L', 'D'), kTagEnd = tag4('\0', 'D', 'N', 'E');
+static_assert(kLoadedMagic == 0x627264u && kTagStr == 0x525453u && kTagDlgo == 0x4F474C44u, "the tags' words");
 constexpr uint32_t kDlgStride = 0x40u, kDlgCount = 0x20u, kDlgFirst = 0x24u;   /* a dialog record */
 constexpr uint32_t kObjStride = 0x20u, kObjShape = 0x4u;                       /* a piece's record */
 constexpr uint32_t kShapeData = 0x4u;          /* a shape entry: its type's name, then its data (x1 y1 x2 y2 first) */
