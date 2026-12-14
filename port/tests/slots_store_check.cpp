@@ -157,12 +157,21 @@ int main()
         CHECK(!des::slots::needs_more(list));
     }
 
-    // Four characters: a fifth row, free, for New Game.
+    // The rows: the characters, four at least, with the free entry after them kept but not shown.
+    {
+        std::vector<Entry> five = {entry(1, 'A'), entry(0, 0), entry(1, 'B'), entry(1, 'C'), entry(1, 'D'), entry(1, 'E')};
+        CHECK(des::slots::arrange(five) == 5 && five.size() == 6 && names(five, five.size()) == "ABCDE.");
+        std::vector<Entry> two = {entry(0, 0), entry(1, 'A'), entry(1, 'B')};
+        CHECK(des::slots::arrange(two) == 4 && two.size() == 4 && names(two, two.size()) == "AB..");
+    }
+
+    // Four characters in the save and none beside it: the game's own list. Four rows show; a fifth entry, free and not
+    // shown, is there for New Game.
     std::vector<Entry> list = des::slots::read_list(st, slots);
-    CHECK(des::slots::needs_more(list));
+    CHECK(!des::slots::needs_more(list));
     size_t rows = des::slots::arrange(list);
-    CHECK(rows == 5 && list.size() == 5);
-    CHECK(names(list, rows) == "ABCD.");
+    CHECK(rows == 4 && list.size() == 5);
+    CHECK(names(list, rows) == "ABCD");
     CHECK(list[4].live == -1 && list[4].id == 0 && !list[4].used);
 
     // Rows 2-5 into the slots: A goes beside the save, B to D move up a slot, the free row gets blank files.
@@ -186,11 +195,13 @@ int main()
     }
     for (const auto& f : fs::directory_iterator(st.save)) CHECK(f.path().filename().string()[0] != '.');
 
-    // Read again (the slots as the list file now has them): A first, as the index says.
+    // Read again (the slots as the list file now has them): A first, as the index says. A is beside the save now, so
+    // the list needs more than the four slots.
     slots_from_list(st.save, slots);
     list = des::slots::read_list(st, slots);
+    CHECK(des::slots::needs_more(list));
     rows = des::slots::arrange(list);
-    CHECK(names(list, rows) == "ABCD.");
+    CHECK(rows == 4 && names(list, list.size()) == "ABCD.");
     CHECK(list[0].live == -1 && list[0].id == 1 && list[0].used == 1);
 
     // Back to rows 1-4: A to D in slots 0 to 3 again, the free slot's blank files beside the save.
@@ -210,7 +221,7 @@ int main()
     slots_from_list(st.save, slots);
     list = des::slots::read_list(st, slots);
     rows = des::slots::arrange(list);
-    CHECK(rows == 5 && list.size() == 5 && list[4].id != 0);
+    CHECK(rows == 4 && list.size() == 5 && list[4].id != 0);
 
     // A move that fails at its last step (the index can't be written): every file goes back where it was.
     fs::create_directory(st.more / ".slots-INDEX.TXT");   // (in the way of the index's new copy)

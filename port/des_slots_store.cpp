@@ -261,13 +261,9 @@ std::vector<Entry> read_list(const Store& st, const Entry slots[4])
 
 bool needs_more(const std::vector<Entry>& list)
 {
-    size_t used = 0;
-    for (const Entry& e : list) {
-        if (!e.used) continue;
-        if (e.live < 0) return true;
-        used++;
-    }
-    return used >= 4;
+    for (const Entry& e : list)
+        if (e.used && e.live < 0) return true;
+    return false;
 }
 
 size_t arrange(std::vector<Entry>& list)
@@ -275,9 +271,8 @@ size_t arrange(std::vector<Entry>& list)
     std::stable_partition(list.begin(), list.end(), [](const Entry& e) { return e.used != 0; });
     size_t used = 0;
     while (used < list.size() && list[used].used) used++;
-    const size_t rows = std::max<size_t>(4, used + 1);
-    while (list.size() < rows) list.push_back(Entry{});
-    return rows;
+    while (list.size() < std::max<size_t>(4, used + 1)) list.push_back(Entry{});
+    return std::max<size_t>(4, used);
 }
 
 bool sync(const Store& st, std::vector<Entry>& list, size_t first, std::string* why)

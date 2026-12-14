@@ -47,13 +47,14 @@ size_t drop_blank(const Store& st);
  * an index line whose folder has no files is dropped. */
 std::vector<Entry> read_list(const Store& st, const Entry slots[4]);
 
-/* Whether the list needs more than the save's four slots: a character beside the save, or all four slots in use (a
- * fifth row is then free for New Game). */
+/* Whether the list needs more than the save's four slots: a character beside the save. (With the four slots in use
+ * and none beside, the list is the game's own; New Game makes room itself, des_slots.cpp's make_room.) */
 bool needs_more(const std::vector<Entry>& list);
 
 /* The list as the Load Game screen shows it: the characters first, in order, then the free rows, so a deleted
- * character's row closes up. Returns how many rows show: the characters and one free row, four at least. A new free
- * row (id 0, live -1) is added when there are too few. */
+ * character's row closes up. Returns how many rows show: the characters, four at least (free rows show only to make
+ * up the four, as in the game's own list). The list always keeps one free entry after the characters, for New Game:
+ * a new free row (id 0, live -1) is added when there is none. */
 size_t arrange(std::vector<Entry>& list);
 
 /* Moves files so that list[first + k] is in the save's slot k (k = 0 to 3); a character in a slot that isn't one of
