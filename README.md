@@ -28,19 +28,20 @@
 
 </div>
 
-Soulbrandt is a PC port of *Demon's Souls* (PS3, 2009). The game's original code has been converted to run directly on Windows and Linux, with no emulator. A Mac version is new and has never been tested on a real Mac.
+Soulbrandt is a PC port of *Demon's Souls* (PS3, 2009). The game's original code has been converted to run directly on Windows and Linux, with no emulator. A Mac version is new and has had much less play than Windows and Linux.
 
 You need your own copy of the game: the US version, **BLUS30443**, or the European version, **BLES00932** (both version 1.00, on disc or from the PlayStation Store), or the Japanese or Asian disc, **BCJS30022** or **BCAS20071**, with its 1.04 update. This project includes no game files.
 
 ## Status
 
-**0.2.1, the current release, is an alpha.** Download it from the [Releases](https://github.com/JonathanDC64/Soulbrandt/releases) page.
+**0.2.2, the current release, is an alpha.** Download it from the [Releases](https://github.com/JonathanDC64/Soulbrandt/releases) page.
 
 The game plays from start to finish (a tester has beaten it), but not every part has been tried on every setting, so expect bugs. Seamless co-op is new in 0.2.0 and still being tested. The [Mac version](#mac) is new in 0.2.1 and has had less play than Windows and Linux, so expect more rough edges there. What [isn't supported yet](#not-supported-yet) is below; please [report](#problems) anything you find. Guides to playing, modding and fixing problems are on the [docs site](https://jonathandc64.github.io/Soulbrandt/). Questions and help: [Discord](https://discord.gg/BzmwDeca8s).
 
 ## Highlights
 
 - Up to 240 fps or unlocked, with the game's timing fixed. Up to 4K, ultrawide, 16:10 and HDR.
+- Optional graphics upgrades, all off by default: FSR 3.1 and DLSS upscaling, frame generation, ambient occlusion, contact shadows and sharper shadows.
 - The US, European, Japanese and Asian versions, each with its languages, plus Japanese on the US disc and Japanese, Chinese and Korean on the European disc.
 - Online play on this project's own server: messages, bloodstains, ghosts, co-op, invasions and the Pantheon.
 - Seamless co-op (still being tested): play the whole game with up to three friends in the host's world, joined with a room code. No port forwarding needed.
@@ -60,6 +61,9 @@ Press **F1** (or **L3 + R3** on a controller, or Select + Start: Settings > Inte
 - A frame rate counter, with a graph of frame times if you like, to see how a mod or a setting runs (Settings > Display > Frame rate counter). Off by default.
 - Render resolution from 50% (for handhelds) up to 300% (4K), ultrawide aspect ratios (21:9 and 32:9), and 16:10 for the Steam Deck's screen.
 - Anti-aliasing (FXAA or SMAA), anisotropic filtering up to 16x, texture filtering and a sharp scaling filter.
+- Upscalers (Settings > Picture > Upscaler): TAA, FSR 3.1 on any graphics card (Windows, Linux and the Mac), or DLSS on an NVIDIA RTX card (Windows and Linux; DLSS is not on the Mac). FSR 3.1 and DLSS are downloaded when you pick them, never bundled. Off by default.
+- Frame generation, FSR 3.1 or DLSS, for smoother motion, with NVIDIA Reflex on NVIDIA cards (Settings > Picture > Frame generation). DLSS frame generation needs an RTX 40 series or newer. Off by default.
+- Optional effects, all off or as in the original by default: ambient occlusion, contact shadows, bloom strength, motion blur that follows moving objects, shadow resolution up to 8192 and soft shadow edges, depth of field and motion blur at the render resolution, and the HUD and menus drawn sharp at the window's size.
 - HDR on HDR displays, with settings for brightness, peak and shadows. On Linux: a Steam Deck OLED in Game Mode, or a desktop with HDR on for the display (KDE Plasma 6).
 - Turn off the game's depth of field and motion blur.
 - Window, borderless fullscreen, or exclusive fullscreen on Windows (Settings > Display > Display mode). Alt+Enter switches.
@@ -87,13 +91,14 @@ Press **F1** (or **L3 + R3** on a controller, or Select + Start: Settings > Inte
 
 **Game**
 - Skip the logos and the opening movie, and go straight into your last save.
-- **Free camera**: the developers' camera, to fly around with time stopped or running (Settings > Controls > Camera). Off by default; online play is off while it's on.
+- **Free camera**: the developers' camera, to fly around with time stopped or running (Settings > Controls > Camera). Off by default. Online play and co-op stay on while it's on, so friends can use it together.
 - **Stat respec**: the Maiden in Black, or the statue in front of where you wake in the Nexus, puts your stats back to your class's and gives back the souls your levels cost, to spend again. Off by default: turn on **Stat respec in the Nexus** in Settings > Game.
 - Use several soul items at once, as Drop does. On by default: turn off **Use several souls at once** in Settings > Game for the original's one at a time.
 - **Change Appearance** at the statue in front of where you wake in the Nexus: the game's own Edit Appearance, with your character. Off by default: turn on **Change appearance in the Nexus** in Settings > Game.
 - **Change Name** and **Change Body** at the same statue, with Change appearance on: a new name for your character, or the other body. Armour the new body can't wear comes off and stays in your inventory.
 - **Change Tendency** at the same statue: set any world's tendency, or your character's, from Pure White to Pure Black. A world's new tendency takes effect the next time you enter it. Off by default: turn on **Change tendency in the Nexus** in Settings > Game.
 - **Escaped crystal lizards come back**: a crystal lizard that gets away is back the next time its area loads, and only a kill uses up one of its returns. Off by default, as in the original game, where getting away uses one up too: turn it on in Settings > Game.
+- **More than four characters**: make as many characters as you like; Load Game lists them all, four rows at a time, scrolling and wrapping around. Characters past the save's four are kept in a folder next to the save folder (`savedata-more`). Off by default: turn it on in Settings > Game.
 - Choose the language in Settings > Game > Language. The European disc has English, French, German, Spanish and Italian, plus Japanese, Chinese (Traditional) and Korean; the US disc has English and Japanese; the Asian disc has English, Chinese (Traditional) and Korean. It starts in your PC's language when it can. A change needs a restart.
 
 **Online**
@@ -121,6 +126,8 @@ Press **F1** (or **L3 + R3** on a controller, or Select + Start: Settings > Inte
 - Put mods in the mods folder (Mods in the menu or on the start screen, then Open the mods folder) and turn each one on or off there. Mods for the PS3 game or RPCS3 that replace the game's files work, and the game's own files are never changed.
 - A mod that changes how the game plays keeps you offline, so you never meet players without it. Mods that only change the look or sound keep online play. Seamless co-op works with any mod; everyone in the party should have the same ones.
 - When two mods change the same thing, the one higher in the list wins; the arrows on each mod move it. The list is kept in `mods\load_order.txt`, which mod managers can use too (docs/143).
+- When two mods change the same parameter file, text file or equipment piece, the game gets one file with both mods' changes.
+- Mods can replace the music and voices with WAV, FLAC, Ogg Vorbis or Opus files and the movies with WebM files, carry RPCS3 patch files, and bring native plugins, which load only after you allow them (a plugin keeps you off the server; seamless co-op still works). A mod profile file from a mod manager can set which mods are on and their order.
 - With any mod on, the game gets more memory than a PS3 has (video memory up to 512 MB, a file loader that takes bigger files, and bigger memory areas for the world, graphics, effects, sound and menus), so big texture mods load. Without mods nothing changes.
 - After you turn mods on or off, **Restart now** restarts the game with them and goes straight back into your game. Closing the menu with mod changes waiting asks whether to restart.
 
@@ -153,7 +160,7 @@ These steps are for the release download.
    - **I have decrypted files**: for game files that are already prepared: your disc copy, plus the 27 prepared files (`EBOOT.elf` and the `.sdat` files).
    - **Show me how**: step by step, with free tools only.
 4. Start the build. It runs on your PC and can take a while; setup shows an estimate first. You can stop it and carry on later. Setup builds in AppData on Windows (`~/.local/share` on Linux, `~/Library/Application Support` on a Mac) and needs about 4 GB free there; to build on another drive, press **Change** next to **Build folder** first. On Linux that drive must be formatted for Linux: setup can't build on a FAT32 or exFAT drive.
-5. Pick a preset: **Original** plays as on the PS3; **Enhanced** sets 60 fps, a resolution that fits your display, SMAA, 16x anisotropic filtering, the sharp scaling filter, borderless fullscreen, and HDR when Windows has HDR on for your display. Then a few choices (HDR among them, on Windows) and your online name. You can change anything later in Settings.
+5. Pick a preset: **Original** plays as on the PS3; **Enhanced** sets 60 fps, a resolution that fits your display, SMAA, 16x anisotropic filtering, the sharp scaling filter, borderless fullscreen, and HDR when Windows has HDR on for your display. Then a few choices (HDR among them, on Windows) and your online name. Setup may also offer an optional page, **NVIDIA and AMD files**, with the files FSR 3.1 and DLSS need: tick what you want and press **Download**, or press **Skip**. Nothing is downloaded unless you tick it, and the game asks when you first pick FSR 3.1 or DLSS. You can change anything later in Settings.
 
 Then press **Play**.
 
@@ -191,7 +198,7 @@ Online play is on by default and uses this project's own server. Setup asks for 
 
 - The Japanese and Asian discs without their 1.04 update, the Japanese PlayStation Store version (NPJA00102) and the US demo don't work.
 - Setup can't read ISO files, and it needs RPCS3 to prepare the game's files (or files that are already prepared).
-- The Mac version has never been tested on a real Mac, and Intel Macs aren't supported. Linux and the Steam Deck are less tested than Windows.
+- The Mac version has had much less play than Windows and Linux, and Intel Macs aren't supported. Linux and the Steam Deck are less tested than Windows.
 
 ### Problems
 

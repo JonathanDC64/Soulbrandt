@@ -552,9 +552,9 @@ Nothing is published. You read the draft and publish it. Only this workflow has 
 
 ### 8.2a The player's zip (10-23)
 
-- **Name.** `Soulbrandt-<version>-windows.zip`, beside the source zip, and listed in the same `SHA256SUMS`. The same
-  file is there again as `DemonsSoulsRecomp-<version>-windows.zip` (and the Linux one as `-linux.tar.xz`), also in
-  `SHA256SUMS`: the updates of 0.1.x look for that name alone (docs/105).
+- **Name.** `Soulbrandt-<version>-windows.zip`, beside the source zip, and listed in the same `SHA256SUMS`. Up to
+  0.2.1 it was `DemonsSoulsRecomp-<version>-windows.zip`; there are no copies under that name from 0.2.2 (the 0.1.x
+  updates go to 0.2.1 first, docs/105).
 - **Holds what the program needs and no more** (since 11-04; section 8.5).
 - **The exe** is host.yml's, built from the tag. release.yml calls host.yml as its first job (`workflow_call`), with all of host.yml's checks: no Visual C++ runtime DLL among the imports, not a developer build, and the game-file check with the host's allow list. The draft job downloads that artifact.
 - **`package.py build --host <exe>`** writes it. The map beside the exe goes in `-symbols.zip` (section 8.5). The zip is as deterministic as the source zip, apart from the exe's own bytes.

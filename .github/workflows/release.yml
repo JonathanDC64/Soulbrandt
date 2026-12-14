@@ -149,10 +149,8 @@ jobs:
           pre=""
           case "$TAG" in *-*) pre="--prerelease" ;; esac
           name=$(python tools/release/package.py name)   # the downloads' name (package.py's NAME)
-          # (the title has the name people see, PRODUCT_NAME, and the files package.py's NAME, docs/130; the
-          # players' Windows and Linux downloads are there again under the earlier name, DemonsSoulsRecomp-*, for the
-          # 0.1 versions' updates)
+          # (the title has the name people see, PRODUCT_NAME, and the files package.py's NAME, docs/130)
           gh release create "$TAG" --draft --verify-tag $pre --title "$(tr -d '\r\n' < PRODUCT_NAME) ${TAG#v}" \
             --notes-file dist/notes.md dist/$name-*-source.zip dist/$name-*-windows.zip \
             dist/$name-*-linux.tar.xz dist/$name-*-macos.zip dist/$name-*-symbols.zip \
-            dist/DemonsSoulsRecomp-*-windows.zip dist/DemonsSoulsRecomp-*-linux.tar.xz dist/SHA256SUMS
+            dist/SHA256SUMS

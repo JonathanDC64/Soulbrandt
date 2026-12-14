@@ -74,9 +74,10 @@ screen does not offer it straight back.
   the one named `<name>-X.Y.Z-windows.zip` (Linux `-linux.tar.xz`) counts, `<name>` one word of letters, digits,
   `.` and `_`, and its one folder is the release's. Two such names and none counts. The versions before 0.2.0 look for
   `DemonsSoulsRecomp-` alone, so a renamed release keeps that copy beside the new one while players may still
-  update from them. From 0.2.2 the downloads are `Soulbrandt-...` and each release has the Windows and Linux ones
-  again as `DemonsSoulsRecomp-...`, the same bytes (package.py); the updates of 0.2.2 on look for `Soulbrandt-`
-  first.
+  update from them. From 0.2.2 the downloads are `Soulbrandt-...` only (12-13, the maintainer: no copies under the
+  earlier name). 0.2.0 and 0.2.1 take them as the other name; the 0.1 versions skip them and update to 0.2.1, the
+  newest release with `DemonsSoulsRecomp-` downloads, and from there to the newest. The updates of 0.2.2 on look for
+  `Soulbrandt-` first.
 - **Signed:** for the newest newer release the check downloads `SHA256SUMS` and `SHA256SUMS.sig` (a few hundred
   bytes) and checks the signature (section 7). One that fails is passed over with a `note version X is not offered:
   <why>` line, and the next newer one is tried, at most 3.

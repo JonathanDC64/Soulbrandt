@@ -24,6 +24,20 @@ in.
 **Pauses when a new area loads, on Linux.** Vulkan couldn't start, so the game fell back to its older renderer,
 which compiles shaders as it goes. Check your Vulkan driver.
 
+**Only the HUD shows on Intel HD or UHD graphics, on Vulkan.** Intel's older driver may draw only the HUD over a flat
+colour. Use Settings > Display > Renderer and pick D3D12.
+
+**I picked FSR 3.1 or DLSS but TAA runs.** The files aren't there yet, and the row says why. Pick the option again to
+get them.
+
+**DLSS makes no frames.** An old NVIDIA driver may do that, and the row says so. Update the NVIDIA driver, or pick TAA or FSR 3.1.
+
+**The frame rate drops with the new graphics options.** Ambient occlusion, motion blur with objects, frame generation
+and the other new options cost frame rate, most on integrated graphics and handhelds. Turn on only what your PC holds.
+
+**The Mac version, and FSR 3.1 and frame generation on the Mac and Linux, have had little play.** Report what you find
+(F1 > Report an issue), and tell us when it works too.
+
 **A Steam Deck ignores the keyboard.** Keys and the mouse stay out of the game while the Deck's controls are on.
 To use a keyboard on a docked Deck, set `PAD_KEYBOARD_WITH_PAD=1`.
 

@@ -499,6 +499,14 @@ jobs:
           cmake --build build/host --target pantheon_check
           build/host/pantheon_check.exe
 
+      # More than four characters (docs/205): des_slots_store.cpp's moves in and out of the save's four slots, on
+      # made-up save folders (port/tests/slots_store_check.cpp). Linux runs it below.
+      - name: Characters beside the save
+        shell: bash
+        run: |
+          cmake --build build/host --target slots_store_check
+          build/host/slots_store_check.exe
+
       # Both routes: the runtime has the Vulkan backend, and des_host links the route switch, the core on D3D12
       # and on Vulkan, and the Vulkan start's fallback (the port finds PS3RECOMP_RSX_HAL itself, DES_RSX_HAL=AUTO).
       - name: Both routes in des_host
@@ -1103,6 +1111,12 @@ jobs:
         run: |
           cmake --build build/host --target pantheon_check
           build/host/pantheon_check
+
+      # Characters beside the save, as on Windows above.
+      - name: Characters beside the save
+        run: |
+          cmake --build build/host --target slots_store_check
+          build/host/slots_store_check
 
       # The player's program has no decryptor and no keys: it opens the decrypted copies setup made.
       - name: No decryptor in des_host

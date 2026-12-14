@@ -194,6 +194,8 @@ add_executable(des_boot
     "${CMAKE_CURRENT_SOURCE_DIR}/des_guest_exit.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/des_souls_use.cpp"         # DES_SOULS_AT_ONCE: Use several soul items at once
     "${CMAKE_CURRENT_SOURCE_DIR}/des_respec.cpp"            # DES_RESPEC: stat respec at the Nexus statue and the Maiden
+    "${CMAKE_CURRENT_SOURCE_DIR}/des_slots.cpp"             # more than four characters in the Load Game list (docs/205)
+    "${CMAKE_CURRENT_SOURCE_DIR}/des_slots_store.cpp"       # the characters beyond the save's four slots, on disk
     "${CMAKE_CURRENT_SOURCE_DIR}/des_dbgmenu.cpp"           # DES_DBGMENU: the game's own debug menus, offline (docs/180)
     "${CMAKE_CURRENT_SOURCE_DIR}/des_keybinds.cpp"          # the port's own keys (Kick, the item slots)
     "${CMAKE_CURRENT_SOURCE_DIR}/des_item_hotkeys.cpp"      # the Keyboard page's Item slot keys
@@ -276,6 +278,8 @@ else()
             "${CMAKE_CURRENT_SOURCE_DIR}/des_guest_exit.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/des_souls_use.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/des_respec.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/des_slots.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/des_slots_store.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/des_dbgmenu.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/des_item_hotkeys.cpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/des_luagc.cpp"
@@ -1041,6 +1045,14 @@ target_include_directories(pantheon_check BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE
 if(MSVC)
     target_compile_options(pantheon_check PRIVATE /EHsc /Zc:__cplusplus)
     target_compile_definitions(pantheon_check PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+
+# slots_store_check (port/tests): des_slots_store.cpp's moves of characters in and out of the save's four slots
+# (docs/205), on made-up save folders in a temporary folder, in a program that runs no game. Built only when asked for.
+add_executable(slots_store_check EXCLUDE_FROM_ALL tests/slots_store_check.cpp des_slots_store.cpp)
+if(MSVC)
+    target_compile_options(slots_store_check PRIVATE /EHsc /Zc:__cplusplus)
+    target_compile_definitions(slots_store_check PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 
 message(STATUS "des_boot: renderer calls through the route switch (DES_RSX_HAL=${DES_RSX_HAL}): ${_des_hal}")
