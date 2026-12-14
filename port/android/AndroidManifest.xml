@@ -50,5 +50,14 @@
                 <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
             </intent-filter>
         </activity>
+
+        <!-- The game started again (a setting, seamless co-op): waits in a process of its own for the game's to end,
+             then starts it in a new one (RestartActivity.java) -->
+        <activity android:name="org.soulbrandt.app.RestartActivity"
+            android:process=":restart"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:exported="false" />
     </application>
 </manifest>
