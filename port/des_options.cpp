@@ -3147,14 +3147,15 @@ extern "C" void des_gesture_frame_step(ppu_context* ctx)
 
 /* DES_GESTURE_KEYS: a press latches Action (Cross) on, and the gestures menu opens at once
  * (des_gesture_frame_step). It stays open while a player selects a gesture with D-pad Up/Down. Pressing a Gesture
- * key again or Action then releases Cross to perform it.
+ * key again or Action then releases Cross to perform it. So does a click in the menu (des_menu_mouse.cpp walks the
+ * cursor to the gesture, then presses Cross: `mouse`): the click's own press is then let go, as Action would be.
  *
  * Before the menu opens, movement, kGestureCancelMask input, loss of focus, leaving gameplay or the game stopping its
  * own hold drop the hold. Once open, only the game closing the menu or the player leaving does.
  *
  * In a scripted run (PS3_NO_USER_INPUT) DES_GESTURE_TEST=1 stands for a held Gesture key, and 2 for one press that
  * is let go as soon as the hold starts. */
-static unsigned des_gesture_buttons()
+static unsigned des_gesture_buttons(unsigned mouse)
 {
     enum class HoldState { Idle, Holding, Open, Suppressing };
 
@@ -3187,6 +3188,10 @@ static unsigned des_gesture_buttons()
                                               : (host_live && des_keys_held(action_keys)) ||
                                                 (action_pad && (cellPad_host_pad_raw(0) & action_pad) != 0);
     const bool gesture_pressed = keys_down_now && !keys_down;
+    static bool mouse_down = false;
+    const bool mouse_down_now = (mouse & kPadCross) != 0;
+    const bool mouse_pressed = mouse_down_now && !mouse_down;
+    mouse_down = mouse_down_now;
     const bool action_pressed = action_down_now && !action_down;
     keys_down = keys_down_now;
     action_down = action_down_now;
@@ -3245,7 +3250,7 @@ static unsigned des_gesture_buttons()
     case HoldState::Open:
         if (!has_player || !gestures_open)
             state = dropped, why = !has_player ? "no player" : "the menu closed";
-        else if (gesture_pressed || action_pressed)
+        else if (gesture_pressed || action_pressed || mouse_pressed)
             state = HoldState::Suppressing;   /* released: performs the highlighted gesture */
         break;
 
@@ -3271,7 +3276,8 @@ static unsigned des_gesture_buttons()
 
 unsigned title_buttons()
 {
-    return auto_continue_buttons() | des_mm_pad_buttons() | des_route_buttons() | des_gesture_buttons();
+    const unsigned mouse = des_mm_pad_buttons();   /* (before the Gestures key, which reads its clicks) */
+    return auto_continue_buttons() | mouse | des_route_buttons() | des_gesture_buttons(mouse);
 }
 
 /* The game's error report, 0x00A9DD58(file, line, message), from paths such as
