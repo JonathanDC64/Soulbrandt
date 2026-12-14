@@ -235,8 +235,12 @@ DES_REGION_ADDR(0x002EDEB0, 0x002EEC88)  /* hook des_dev_hook */
 DES_REGION_ADDR(0x002F5B14, 0x002F68EC)  /* hook des_ik_rate */
 DES_REGION_ADDR(0x002F5CCC, 0x002F6AA4)  /* hook des_ik_rate */
 DES_REGION_ADDR(0x002F5DB8, 0x002F6B90)  /* hook des_ik_rate */
+DES_REGION_ADDR(0x002F7DD8, 0x002F8BB0)  /* hook des_gesture_roll */
+DES_REGION_ADDR(0x002F7DE4, 0x002F8BBC)  /* hook des_gesture_roll */
+DES_REGION_ADDR(0x002FC9E4, 0x002FD7BC)  /* hook des_gesture_roll */
 DES_REGION_ADDR(0x002FF8F0, 0x003006C8)  /* hook des_roll_dir */
 DES_REGION_ADDR(0x00300BAC, 0x00301984)  /* hook des_kick */
+DES_REGION_ADDR(0x00300E30, 0x00301C08)  /* hook des_gesture_roll */
 DES_REGION_ADDR(0x00301C24, 0x003029FC)  /* hook des_roll_dir */
 DES_REGION_ADDR(0x0030C2DC, 0x0030D0B4)  /* hook des_net_sync */
 DES_REGION_ADDR(0x0030C330, 0x0030D108)  /* hook des_net_sync */
