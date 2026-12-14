@@ -215,6 +215,7 @@ constexpr Def kDefs[] = {
     {"DES_CAM_RESET", "1", Apply::Live},       // des_options.cpp, each camera update: 0 = lock on with no target leaves the camera
     {"DES_FREECAM", "0", Apply::Restart},      // des_dbgmenu.cpp, at start: 1 = the debug camera (Cross held + L3)
     {"DES_KICK", "0", Apply::Live},            // des_kick, at each attack: 1 = attacking never kicks, the Kick key does
+    {"DES_GESTURE_ROLL", "0", Apply::Live},    // des_gesture_roll, each frame of a gesture: 1 = a roll or backstep ends it
     {"keys_layout", "souls", Apply::UiOnly},   // the layout PAD_KEYS changes; a file without this line is older
     {"DES_MOUSE_LOOK", "0", Apply::Live},      // mouse look (des_mouse_look; port/ui/src/mouse.cpp), read each frame
     {"DES_MOUSE_SENS", "0.09", Apply::Live},   // mouse look's degrees per mouse count
