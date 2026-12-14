@@ -3131,7 +3131,8 @@ static bool gesture_hold_blocked(uint32_t m)
  * Before the menu opens, movement, kGestureCancelMask input, loss of focus, leaving gameplay or the game stopping its
  * own hold drop the hold. Once open, only the game closing the menu or the player leaving does.
  *
- * In a scripted run (PS3_NO_USER_INPUT) DES_GESTURE_TEST=1 stands for a held Gesture key. */
+ * In a scripted run (PS3_NO_USER_INPUT) DES_GESTURE_TEST=1 stands for a held Gesture key, and 2 for one press that
+ * is let go as soon as the hold starts. */
 static unsigned des_gesture_buttons()
 {
     enum class HoldState { Idle, Holding, Open, Suppressing };
@@ -3143,6 +3144,7 @@ static unsigned des_gesture_buttons()
     static unsigned action_pad = kPadCross;
     static HoldState state = HoldState::Idle;
     static int test = 0;
+    static bool test_let_go = false;
 
     PS3_KNOB(keys, des_keys_parse(std::getenv("DES_GESTURE_KEYS"), nullptr));
     const bool scripted_run = !!ps3_no_user_input();
@@ -3157,7 +3159,7 @@ static unsigned des_gesture_buttons()
         PS3_KNOB(test, ps3_env_int("DES_GESTURE_TEST", 0));
 
     const bool host_live = cellPad_host_keys_live() != 0;
-    const bool keys_down_now = scripted_run ? test != 0
+    const bool keys_down_now = scripted_run ? test != 0 && !test_let_go
                                             : host_live && des_keys_held(keys);
     const bool action_down_now = scripted_run ? false
                                               : (host_live && des_keys_held(action_keys)) ||
@@ -3183,29 +3185,44 @@ static unsigned des_gesture_buttons()
     /* a dropped hold waits for its keys' release when they are still down */
     const HoldState dropped = (keys_down_now || action_down_now) ? HoldState::Suppressing : HoldState::Idle;
     const HoldState prev = state;
+    const char* why = nullptr;
+    char why_buf[128];
 
     switch (state) {
     case HoldState::Idle:
-        if (can_start && (scripted_run || host_live) && !cancel)
+        if (can_start && (scripted_run || host_live) && !cancel) {
             state = HoldState::Holding;
-        else if (scripted_run)
+            test_let_go = scripted_run && test == 2;
+        } else if (scripted_run)
             keys_down = false;   /* re-arm the test press until it can start */
         break;
 
     case HoldState::Holding:
-        if ((!scripted_run && !host_live) || !has_player)
-            state = dropped;
+        if (!scripted_run && !host_live)
+            state = dropped, why = "the window lost the keyboard";
+        else if (!has_player)
+            state = dropped, why = "no player";
         else if (gestures_open)
             state = HoldState::Open;
-        else if (cancel || !m || gesture_hold_blocked(m))
+        else if (cancel) {
             state = dropped;
-        else if (action_pressed)
-            state = HoldState::Suppressing;   /* handed over to the Action input */
+            std::snprintf(why_buf, sizeof why_buf, "cancelled: buttons %04X, left stick %d,%d",
+                          g_pad0_buttons & kGestureCancelMask, stick_x, stick_y);
+            why = why_buf;
+        } else if (!m)
+            state = dropped, why = "no menus object";
+        else if (gesture_hold_blocked(m)) {
+            state = dropped;
+            std::snprintf(why_buf, sizeof why_buf, "the game stopped its hold: menu %d, var 0x0F %08X, var 0xAC %X",
+                          menu_open(m) ? 1 : 0, menu_var(m, kVarHoldIdle), menu_var(m, kVarHoldBlock));
+            why = why_buf;
+        } else if (action_pressed)
+            state = HoldState::Suppressing, why = "Action pressed";   /* handed over to the Action input */
         break;
 
     case HoldState::Open:
         if (!has_player || !gestures_open)
-            state = dropped;
+            state = dropped, why = !has_player ? "no player" : "the menu closed";
         else if (gesture_pressed || action_pressed)
             state = HoldState::Suppressing;   /* released: performs the highlighted gesture */
         break;
@@ -3218,7 +3235,13 @@ static unsigned des_gesture_buttons()
 
     if (state != prev) {
         static const char* const kNames[] = {"idle", "holding", "open", "suppressing"};
-        fprintf(stderr, "[des] gesture: %s -> %s\n", kNames[(int)prev], kNames[(int)state]);
+        static uint64_t since = 0;
+        const uint64_t now = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+                                 std::chrono::steady_clock::now().time_since_epoch()).count();
+        fprintf(stderr, "[des] gesture: %s -> %s after %llu ms, key %s%s%s\n", kNames[(int)prev], kNames[(int)state],
+                (unsigned long long)(prev == HoldState::Idle ? 0 : now - since), keys_down_now ? "down" : "up",
+                why ? ": " : "", why ? why : "");
+        since = now;
     }
     return (state == HoldState::Holding || state == HoldState::Open) ? kPadCross : 0;
 }
