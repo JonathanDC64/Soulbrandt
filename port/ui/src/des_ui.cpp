@@ -394,6 +394,13 @@ int wndproc(void*, void* hwnd_, unsigned msg, unsigned long long wp, long long l
     case WM_KEYDOWN:
     case WM_KEYUP: {
         const bool down = msg == WM_KEYDOWN;
+        // The Back key (VK_BROWSER_BACK: Android's Back button or gesture, a keyboard's Back key) is Esc in these
+        // pages, so it goes back as the pad's B does; in the game it does nothing, as before.
+        constexpr unsigned long long kVkBack = 0xA6;
+        if (wp == kVkBack) {
+            if (!capturing) return 0;
+            wp = VK_ESCAPE;
+        }
         if (is_menu_key(wp) || (capturing && !(wp >= VK_F9 && wp <= VK_F12))) {
             if (!(down && (lp & (1LL << 30)) && is_menu_key(wp) && !capturing)) {  // no auto-repeat opening
                 push_event({down ? InputEvent::KeyDown : InputEvent::KeyUp, int(wp), 0, ui::keys::modifiers()});
