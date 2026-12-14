@@ -48,10 +48,15 @@ public class NoticeActivity extends Activity {
         box.addView(body, around);
         Button close = new Button(this);
         close.setText("Close");
+        close.setMinWidth(dp(200));
         close.setOnClickListener(v -> close());
-        box.addView(close);
+        box.addView(close, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(box);
-        close.requestFocus();   // (a controller's A presses it)
+        // Focused even in touch mode, so a controller's first A (or Enter) presses it: without, Android spends that
+        // press on leaving touch mode. A tap still presses it at once, as it has the focus already.
+        close.setFocusableInTouchMode(true);
+        close.requestFocus();
     }
 
     @Override
