@@ -9,10 +9,11 @@
  * DES_MORE_CHARACTERS=1 (Settings > Game; off by default, as in the original game) turns it on. The characters
  * beyond the save's four slots are kept beside the save (des_slots_store.h). The window is only shown: when a row is
  * chosen or about to be deleted, the window's four characters are moved into the save's four slots first, so the
- * game acts on the files the rows show, and the save stays an ordinary four-slot save. New Game shows no list: with
- * the save's four slots in use, the list's last window, which ends with a free row, is moved into them before the
- * game looks for a free slot (new_game_check). With nothing beside the save and a free slot, the list is the game's
- * own.
+ * game acts on the files the rows show, and the save stays an ordinary four-slot save. The rows are the characters,
+ * four at least: a free row shows only to make up the four, as in the game's own list. New Game shows no list: with
+ * the save's four slots in use, the list's last three characters and a free row after them are moved into them before
+ * the game looks for a free slot (new_game_check). With nothing beside the save, the list is the game's own. While
+ * the rows are a window, a scrollbar like the game's other lists' shows beside them (The scrollbar, below).
  *
  * Each move of files, and each delete the list closes up after, is one "[des] slots:" line in the log. DES_SLOTS_LOG=1
  * (a diagnostic knob, no settings row) also logs the Load Game list as the game draws it: the cursor's row, the
@@ -27,6 +28,7 @@
 #include "des_game_calls.h"
 #include "ps3emu/ps3_knob.h"
 #include "des_slots_store.h"
+#include "des_guest.h"       /* des_guest_data */
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -38,6 +40,7 @@
 #ifndef PS3_GAME_SPLIT   /* DES_SPLIT: the game DLL's (ps3emu/game_split.h) */
 extern "C" PPU_THREAD_LOCAL void (*g_trampoline_fn)(void*);
 #endif
+extern "C" void ds_malloc(ppu_context* ctx);   /* des_heap.cpp: the guest heap */
 
 namespace {
 
@@ -174,6 +177,16 @@ Window* s_win;              /* the game's main thread only: the list's update */
 /* The rows' picture pieces, found when the list opens (the game's main thread only). */
 uint32_t s_pic_dlg, s_pic_items, s_pic[4];
 
+/* The layout's names are UTF-16 (big-endian). */
+bool name_is(uint32_t a, const char* want)
+{
+    if (!des_guest_data(a) || (a & 1u)) return false;
+    uint32_t c = 0;
+    for (; want[c]; c++)
+        if (vm_read16(a + 2u * c) != (uint8_t)want[c]) return false;
+    return vm_read16(a + 2u * c) == 0;
+}
+
 uint32_t find_picture(uint32_t dlg, uint32_t k)
 {
     const uint32_t items = vm_read32(dlg + kPieces), n = vm_read32(dlg + kPieceCount);
@@ -182,11 +195,7 @@ uint32_t find_picture(uint32_t dlg, uint32_t k)
     want[sizeof want - 2] = (char)('0' + k);
     for (uint32_t i = 0; i < n; i++) {
         const uint32_t piece = deref(items + 4u * i);
-        const uint32_t name = guest_ok(piece) ? deref(deref(piece + kPieceName)) : 0u;
-        if (name < 0x00010000u || name >= 0xD0000000u || (name & 1u)) continue;
-        uint32_t c = 0;
-        while (want[c] && vm_read16(name + 2u * c) == (uint8_t)want[c]) c++;
-        if (!want[c] && vm_read16(name + 2u * c) == 0) return piece;
+        if (guest_ok(piece) && name_is(deref(deref(piece + kPieceName)), want)) return piece;
     }
     return 0;
 }
@@ -406,6 +415,280 @@ bool input_on(ppu_context* ctx, uint32_t dlg, uint32_t code)
     return (call_game(ctx, func_00F55A18, {dlg, code}) & 0xFFu) != 0;
 }
 
+/* ---- The scrollbar ----
+ *
+ * The game's other long lists have a scrollbar: a track ("Scrollbar_BG", a black rectangle) and a thumb
+ * ("scrollbar", a sprite of the menus' texture Menu00). The Load Game list's layout has none: its dialog "T01-00"
+ * in menu.drb has 21 pieces. The layout file stays in memory as it was loaded (0x00F99438 checks its magic, turns the
+ * offsets of each section into pointers in place and writes "\0brd" over the magic), and a dialog's pieces are made
+ * from its records each time it opens. With the setting on, T01-00's record points at a longer list of records: its
+ * own 21, then copies of the track and the thumb with shapes of their own, to the right of the rows. The list shows
+ * them only while it scrolls (rows > 4) and moves the thumb with the window (in the piece's rect: a piece takes its
+ * shape's when it is made).
+ *
+ * The layout is found from a dialog drawn before the list opens (the title's): a piece's record (+0x1C) is in the
+ * file, which starts at the loaded magic before it. The port never frees what it adds; with the setting off, the
+ * record gets its own words back. */
+constexpr uint32_t kLoadedMagic = 0x00627264u;   /* "\0brd" */
+constexpr uint32_t kTagStr = 0x00525453u, kTagDlg = 0x00474C44u, kTagDlgo = 0x4F474C44u, kTagEnd = 0x00444E45u;
+constexpr uint32_t kDlgStride = 0x40u, kDlgCount = 0x20u, kDlgFirst = 0x24u;   /* a dialog record */
+constexpr uint32_t kObjStride = 0x20u, kObjShape = 0x4u;                       /* a piece's record */
+constexpr uint32_t kShapeData = 0x4u;          /* a shape entry: its type's name, then its data (x1 y1 x2 y2 first) */
+constexpr uint32_t kShapeCopy = 0x20u;         /* (a Sprite's data is 28 bytes, a MonoRect's 20) */
+constexpr uint32_t kMaxPieces = 256u;          /* (T01-00 has 21; a mod's layout may have others) */
+constexpr uint32_t kScanBack = 0x100000u;      /* how far before a record the file's start is looked for (menu.drb's
+                                                * records end 0x89000 into it) */
+/* The bar, in the layout's 1280x720: right of the rows (x 208-1073), from the first row's top to the last's bottom.
+ * The game's own: a 6-pixel track and a 5-pixel thumb (C05_01, magic_frame10). */
+constexpr int16_t kBarLeft = 1085, kBarRight = 1091, kThumbRight = 1090, kBarTop = 152, kBarBottom = 632;
+/* A Sprite piece takes its rect from its shape when it is made, as floats x1 y1 x2 y2 at +0x4C; it draws from those. */
+constexpr uint32_t kSpriteRect = 0x4Cu;
+
+struct Bar {
+    uint32_t file = 0;            /* the menus' layout file, once found */
+    uint32_t rec = 0;             /* its record "T01-00" */
+    uint32_t own_count = 0, own_first = 0;
+    uint32_t list = 0;            /* the longer list: T01-00's own records, the track's, the thumb's; then two shape
+                                   * entries and their data */
+    uint32_t pieces = 0, room = 0;   /* T01-00's own count, and how many the list has room for */
+    bool in = false;              /* the record points at the longer list */
+    bool failed = false;          /* the layout isn't as expected: no bar */
+    uint32_t tried[32] = {};      /* dialog classes whose pieces aren't in a layout file with T01-00 */
+    uint32_t tried_n = 0;
+    uint32_t dlg = 0, items = 0, track = 0, thumb = 0;   /* the open list's bar pieces */
+    bool thumb_moves = false;     /* the thumb's rect is where kSpriteRect says */
+    int16_t y0 = 0, y1 = 0;
+};
+Bar s_bar;
+
+/* A layout file loaded at f with `inside` in it: its sections walked to the end. */
+bool layout_holds(uint32_t f, uint32_t inside)
+{
+    if (vm_read32(f) != kLoadedMagic || vm_read32(f + 0x10u) != kTagStr) return false;
+    uint32_t c = f + 0x10u;
+    for (int i = 0; i < 64; i++) {
+        if (!des_guest_data(c) || !des_guest_data(c + 0x10u)) return false;
+        if (vm_read32(c) == kTagEnd) return inside >= f && inside < c;
+        const uint32_t size = vm_read32(c + 4u);
+        if (size > 0x1000000u) return false;
+        c += 0x10u + size;
+    }
+    return false;
+}
+
+/* A section's data and its entry count. */
+uint32_t section(uint32_t f, uint32_t tag, uint32_t* count)
+{
+    uint32_t c = f + 0x10u;
+    for (int i = 0; i < 64 && vm_read32(c) != kTagEnd; i++) {
+        if (vm_read32(c) == tag) {
+            *count = vm_read32(c + 8u);
+            return c + 0x10u;
+        }
+        c += 0x10u + vm_read32(c + 4u);
+    }
+    return 0;
+}
+
+uint32_t find_record(uint32_t data, uint32_t count, uint32_t stride, const char* name)
+{
+    for (uint32_t i = 0; data && i < count && i < 0x10000u; i++)
+        if (name_is(deref(data + stride * i), name)) return data + stride * i;
+    return 0;
+}
+
+void bar_failed(const char* why)
+{
+    s_bar.failed = true;
+    fprintf(stderr, "[des] slots: no scrollbar for the Load Game list: %s\n", why);
+}
+
+void copy_words(uint32_t to, uint32_t from, uint32_t bytes)
+{
+    for (uint32_t i = 0; i < bytes; i += 4) vm_write32(to + i, vm_read32(from + i));
+}
+
+uint32_t float_bits(float f)
+{
+    uint32_t u;
+    memcpy(&u, &f, sizeof u);
+    return u;
+}
+
+void put_rect(uint32_t data, int16_t x1, int16_t y1, int16_t x2, int16_t y2)
+{
+    vm_write16(data + 0u, (uint16_t)x1); vm_write16(data + 2u, (uint16_t)y1);
+    vm_write16(data + 4u, (uint16_t)x2); vm_write16(data + 6u, (uint16_t)y2);
+}
+
+uint32_t guest_alloc(ppu_context* ctx, uint32_t size)   /* for good (des_heap.cpp's ds_malloc); 0 if none */
+{
+    const uint64_t r3 = ctx->gpr[3];
+    ctx->gpr[3] = size;
+    ds_malloc(ctx);
+    const uint32_t a = (uint32_t)ctx->gpr[3];
+    ctx->gpr[3] = r3;
+    return a;
+}
+
+/* The layout file holding the record `rec`: T01-00 and the game's own bar records in it, the longer list made. */
+bool bar_build(ppu_context* ctx, uint32_t f)
+{
+    uint32_t n_dlg = 0, n_obj = 0;
+    const uint32_t dlgs = section(f, kTagDlg, &n_dlg), objs = section(f, kTagDlgo, &n_obj);
+    const uint32_t rec = find_record(dlgs, n_dlg, kDlgStride, "T01-00");
+    if (!rec) return false;   /* another layout file */
+    const uint32_t count = vm_read32(rec + kDlgCount), first = vm_read32(rec + kDlgFirst);
+    const uint32_t track_src = find_record(objs, n_obj, kObjStride, "Scrollbar_BG");
+    const uint32_t thumb_src = find_record(objs, n_obj, kObjStride, "scrollbar");
+    if (!count || count > kMaxPieces || first < objs || first + count * kObjStride > objs + n_obj * kObjStride ||
+        !track_src || !thumb_src) {
+        if (logging())
+            fprintf(stderr, "[des] slots: T01-00 at %08x: %u pieces from %08x (records %08x, %u), bar %08x %08x\n", rec,
+                    count, first, objs, n_obj, track_src, thumb_src);
+        bar_failed("the menus' layout is not as expected");
+        return true;
+    }
+    if (!s_bar.list || s_bar.room < count) {
+        s_bar.list = guest_alloc(ctx, (count + 2u) * kObjStride + 2u * 8u + 2u * kShapeCopy);
+        s_bar.room = count;
+        if (!s_bar.list) {
+            bar_failed("no memory");
+            return true;
+        }
+    }
+    s_bar.pieces = count;
+    const uint32_t shapes = s_bar.list + (count + 2u) * kObjStride, datas = shapes + 2u * 8u;
+    copy_words(s_bar.list, first, count * kObjStride);
+    const uint32_t src[2] = {track_src, thumb_src};
+    for (uint32_t k = 0; k < 2; k++) {
+        const uint32_t to = s_bar.list + (count + k) * kObjStride;
+        const uint32_t shape = deref(src[k] + kObjShape);
+        const uint32_t data = shape ? vm_read32(shape + kShapeData) : 0u;
+        if (!des_guest_data(shape) || !des_guest_data(data)) {
+            bar_failed("the bar's shapes are not where expected");
+            return true;
+        }
+        copy_words(to, src[k], kObjStride);
+        vm_write32(to + kObjShape, shapes + 8u * k);
+        vm_write32(shapes + 8u * k, vm_read32(shape));
+        vm_write32(shapes + 8u * k + kShapeData, datas + kShapeCopy * k);
+        for (uint32_t i = 0; i < kShapeCopy; i++) vm_write8(datas + kShapeCopy * k + i, vm_read8(data + i));
+    }
+    put_rect(datas, kBarLeft, kBarTop, kBarRight, kBarBottom);
+    put_rect(datas + kShapeCopy, kBarLeft, kBarTop, kThumbRight, kBarBottom);
+    s_bar.file = f;
+    s_bar.rec = rec;
+    s_bar.own_count = count;
+    s_bar.own_first = first;
+    s_bar.in = false;
+    if (logging())
+        fprintf(stderr, "[des] slots: the menus' layout at %08x: T01-00 at %08x (%u pieces from %08x), bar from %08x %08x, "
+                "longer list at %08x\n", f, rec, count, first, track_src, thumb_src, s_bar.list);
+    return true;
+}
+
+/* The layout file a drawn dialog's pieces come from: its start is the loaded magic before them. */
+void bar_find(ppu_context* ctx, uint32_t dlg)
+{
+    const uint32_t vt = vm_read32(dlg);
+    for (uint32_t i = 0; i < s_bar.tried_n; i++)
+        if (s_bar.tried[i] == vt) return;
+    if (s_bar.tried_n < 32) s_bar.tried[s_bar.tried_n++] = vt;
+    const uint32_t items = vm_read32(dlg + kPieces), n = vm_read32(dlg + kPieceCount);
+    uint32_t rec = 0;
+    for (uint32_t i = 0; guest_ok(items) && i < n && i < 1024 && !rec; i++) {
+        const uint32_t r = deref(deref(items + 4u * i) + kPieceName);
+        if (des_guest_data(r)) rec = r;
+    }
+    if (!rec) return;
+    for (uint32_t f = rec & ~3u, back = 0; back < kScanBack && des_guest_data(f); back += 4u, f -= 4u)
+        if (vm_read32(f) == kLoadedMagic && layout_holds(f, rec)) {
+            if (bar_build(ctx, f)) s_bar.tried_n = 0;
+            return;
+        }
+}
+
+/* With each dialog drawn: the record points at the longer list while the setting is on (so the list has the bar when
+ * it next opens), and at its own records when it is off. */
+void bar_place(ppu_context* ctx, uint32_t dlg)
+{
+    const bool want = more_on();
+    if (s_bar.failed || (!want && !s_bar.in)) return;
+    /* (gone, or loaded again: T01-00 no longer pointing where the port set it) */
+    if (s_bar.file && (vm_read32(s_bar.file) != kLoadedMagic || !name_is(deref(s_bar.rec), "T01-00") ||
+                       (s_bar.in && vm_read32(s_bar.rec + kDlgFirst) != s_bar.list))) {
+        if (logging()) fprintf(stderr, "[des] slots: the menus' layout at %08x is gone or loaded again\n", s_bar.file);
+        s_bar.file = 0;
+        s_bar.in = false;
+    }
+    if (!s_bar.file) {
+        if (!want) return;
+        bar_find(ctx, dlg);
+        if (!s_bar.file) return;
+    }
+    if (want == s_bar.in) return;
+    vm_write32(s_bar.rec + kDlgCount, want ? s_bar.pieces + 2u : s_bar.own_count);
+    vm_write32(s_bar.rec + kDlgFirst, want ? s_bar.list : s_bar.own_first);
+    s_bar.in = want;
+    if (logging()) fprintf(stderr, "[des] slots: T01-00 has %s pieces\n", want ? "the bar's" : "its own");
+}
+
+/* Each frame of the list: the bar shown while the window scrolls, the thumb covering the window's rows. */
+void show_bar(uint32_t dlg)
+{
+    if (!s_bar.list) return;
+    const uint32_t items = vm_read32(dlg + kPieces);
+    if (dlg != s_bar.dlg || items != s_bar.items) {
+        s_bar.dlg = dlg;
+        s_bar.items = items;
+        s_bar.track = s_bar.thumb = 0;
+        const uint32_t n = vm_read32(dlg + kPieceCount);
+        for (uint32_t i = 0; guest_ok(items) && i < n && i < 1024; i++) {
+            const uint32_t piece = deref(items + 4u * i);
+            const uint32_t r = guest_ok(piece) ? vm_read32(piece + kPieceName) : 0u;
+            if (r == s_bar.list + s_bar.pieces * kObjStride) s_bar.track = piece;
+            if (r == s_bar.list + (s_bar.pieces + 1u) * kObjStride) s_bar.thumb = piece;
+        }
+        const uint32_t rect = s_bar.thumb + kSpriteRect;
+        s_bar.thumb_moves = s_bar.thumb && vm_read32(rect) == float_bits(kBarLeft) &&
+                            vm_read32(rect + 4u) == float_bits(kBarTop) && vm_read32(rect + 8u) == float_bits(kThumbRight) &&
+                            vm_read32(rect + 12u) == float_bits(kBarBottom);
+        s_bar.y0 = kBarTop;
+        s_bar.y1 = kBarBottom;
+        if (logging()) {
+            fprintf(stderr, "[des] slots: the list has %u pieces, bar pieces %08x %08x%s\n", n, s_bar.track, s_bar.thumb,
+                    s_bar.thumb && !s_bar.thumb_moves ? " (the thumb's rect isn't where expected: it stays whole)" : "");
+            if (log_level() >= 2 && s_bar.thumb) {
+                std::string words;
+                char b[12];
+                for (uint32_t i = 0; i < 0x80u; i += 4) {
+                    snprintf(b, sizeof b, " %08x", vm_read32(s_bar.thumb + i));
+                    words += b;
+                }
+                fprintf(stderr, "[des] slots: thumb piece:%s\n", words.c_str());
+            }
+        }
+    }
+    if (!s_bar.track || !s_bar.thumb) return;
+    const Window* w = s_win;
+    const bool on = more_on() && w && w->active && w->rows > 4;
+    for (uint32_t piece : {s_bar.track, s_bar.thumb}) {
+        const uint32_t f = vm_read32(piece + kPieceFlags);
+        const uint32_t g = on ? f | kPieceShown : f & ~kPieceShown;
+        if (g != f) vm_write32(piece + kPieceFlags, g);
+    }
+    if (!on || !s_bar.thumb_moves) return;
+    const int32_t span = kBarBottom - kBarTop;
+    const int16_t y0 = (int16_t)(kBarTop + span * (int32_t)w->first / (int32_t)w->rows);
+    const int16_t y1 = (int16_t)(kBarTop + span * (int32_t)(w->first + 4u) / (int32_t)w->rows);
+    if (y0 == s_bar.y0 && y1 == s_bar.y1) return;
+    s_bar.y0 = y0;
+    s_bar.y1 = y1;
+    vm_write32(s_bar.thumb + kSpriteRect + 4u, float_bits(y0));
+    vm_write32(s_bar.thumb + kSpriteRect + 12u, float_bits(y1));
+}
+
 /* SelectProfile's update (0x008161F8), wrapped. It runs the step (0x00812678) when the list takes input; the inputs
  * are asked for first, the step moves the cursor, and what it did says whether the window moves:
  *   Down pressed on the last row: the step wraps to the first row. With characters below, the cursor goes back to
@@ -418,7 +701,7 @@ bool input_on(ppu_context* ctx, uint32_t dlg, uint32_t code)
  *   Delete asked for (Square in Load Game, or Cross in the title's Delete, mode 2): variable 0x1D goes to 6 or 9.
  *     The confirm's default is No; on Yes the game frees the slot, saves (0x1D at 4, then 5) and comes back to 2.
  *   Back: 0x1D goes to 3 (mode 2: to 0). */
-void profile_update(ppu_context* ctx)
+void profile_step(ppu_context* ctx)
 {
     const uint32_t dlg = (uint32_t)ctx->gpr[3];
     if (!guest_ok(dlg) || vm_read32(dlg) != DES_AT(kProfileVt)) {
@@ -515,6 +798,13 @@ void profile_update(ppu_context* ctx)
     show_window(ctx, dlg, p);
 }
 
+void profile_update(ppu_context* ctx)
+{
+    const uint32_t dlg = (uint32_t)ctx->gpr[3];
+    profile_step(ctx);
+    if (guest_ok(dlg) && vm_read32(dlg) == DES_AT(kProfileVt)) show_bar(dlg);
+}
+
 /* ---- New Game ---- */
 
 /* The title's New Game steps (a table at 0x018D1834, each step taking the next): 0x00182E40 puts how many of the
@@ -602,9 +892,11 @@ void log_any(uint32_t dlg)
 } // namespace
 
 /* From des_hud.cpp's dialog draw (0x00F60BD0), with each dialog the game draws. */
-extern "C" void des_slots_dialog_drawn(uint32_t dlg)
+extern "C" void des_slots_dialog_drawn(ppu_context* ctx, uint32_t dlg)
 {
-    if (!logging() || !guest_ok(dlg)) return;
+    if (!guest_ok(dlg)) return;
+    bar_place(ctx, dlg);
+    if (!logging()) return;
     if (log_level() >= 2) log_any(dlg);
     if (vm_read32(dlg) != DES_AT(kProfileVt)) return;
     if (!s_seen) s_seen = new Seen();

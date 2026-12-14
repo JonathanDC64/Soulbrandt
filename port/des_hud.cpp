@@ -772,13 +772,13 @@ void dialog_draw_inner(ppu_context* ctx)
 
 extern "C" void des_mm_draw_enter(ppu_context* ctx, uint32_t dlg);   /* des_menu_mouse.cpp */
 extern "C" void des_respec_dialog_drawn(uint32_t dlg);              /* des_respec.cpp: the statue's talk box */
-extern "C" void des_slots_dialog_drawn(uint32_t dlg);               /* des_slots.cpp: the Load Game list */
+extern "C" void des_slots_dialog_drawn(ppu_context* ctx, uint32_t dlg);   /* des_slots.cpp: the Load Game list */
 
 void dialog_draw(ppu_context* ctx)   /* for 0x00F60BD0; the menus' mouse and the statue see each dialog drawn too */
 {
     des_mm_draw_enter(ctx, (uint32_t)ctx->gpr[3]);
     des_respec_dialog_drawn((uint32_t)ctx->gpr[3]);
-    des_slots_dialog_drawn((uint32_t)ctx->gpr[3]);
+    des_slots_dialog_drawn(ctx, (uint32_t)ctx->gpr[3]);
     dialog_draw_inner(ctx);
 }
 
