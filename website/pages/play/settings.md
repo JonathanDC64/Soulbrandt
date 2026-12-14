@@ -127,6 +127,9 @@ icons** show the controller you're using, a Steam Deck's among them, or your key
   one you used last and shows its buttons, or you can pick one (Settings > Controls > Controller).
 - **Keyboard and mouse,** laid out like the Souls games on PC. Turn on **Mouse look** in Settings > Controls to turn
   the camera with the mouse.
+- **Keyboard and mouse with a gamepad:** on a Steam Deck, and with a Steam Controller while Steam runs in the
+  background, keys and the mouse stay out of the game, because Steam presses keys for the controller too. Set it to
+  **On** to use a keyboard on a docked Deck. Automatic by default.
 - **Change Buttons:** each action can have a 2nd button, such as a back button or paddle. It opens on the tab of the
   device you last used.
 - **Same buttons as the game:** the port's own menus take the buttons you set, as the game's menus do. On by default.
