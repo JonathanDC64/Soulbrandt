@@ -509,7 +509,10 @@ private:
         line("Looking for adb");
         mAdb = find_adb();
         if (mAdb.empty() && !download_adb()) return idle_if_stopped();
-        relines("adb: " + path_utf8(mAdb));
+        // (the path in the log only: on the page it would show the account's name in a shared screenshot)
+        std::fprintf(stderr, "[android] adb: %s\n", path_utf8(mAdb).c_str());
+        relines(mAdb == tools_dir() / "platform-tools" / kAdb ? "Using adb (Google's, downloaded by setup)"
+                                                             : "Using the adb already on this PC");
         if (!start_server()) return idle_if_stopped();
 
         std::string serial, model;
