@@ -16,7 +16,8 @@ Linux is newer and less tested than Windows. Players run it on desktop Linux and
 - The game runs best with **Manual GPU Clock Control** at **800 MHz** and the **Thermal Power (TDP) Limit** at
   **15 W** (Quick Access menu > Performance).
 - Keys and the mouse stay out of the game while the Deck's controls are on, because Steam's desktop layout presses
-  them too. To use a keyboard on a docked Deck, set `PAD_KEYBOARD_WITH_PAD=1`.
+  them too. To use a keyboard on a docked Deck, set **Keyboard and mouse with a gamepad** to **On** (Settings >
+  Controls).
 - The same goes for a Steam Controller when Steam runs but didn't start the game, on Windows too.
 
 ## Mac
