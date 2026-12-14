@@ -30,6 +30,7 @@
 
 extern "C" {
 void cellPad_host_touch(int on, uint32_t buttons, const uint8_t axes[6]);  // ps3recomp, libs/input/cellPad.h
+uint64_t des_frame_count(void);                                             // des_options.cpp: the game's frames
 }
 
 namespace ui::touch {
@@ -60,6 +61,10 @@ constexpr int kBuzzMs = 18;           // a press's buzz
 constexpr float kRunPast = 1.35f, kRunBack = 1.1f;  // of the radius
 constexpr auto kRunMinHold = std::chrono::milliseconds(600);
 
+// The menu's set stays until the game has drawn this many frames with no menu: between two prompts, or a prompt and
+// the next screen, it draws none for a few (4 and 6 seen), and the fight's buttons flashed up between them.
+constexpr uint64_t kMenuGoneFrames = 12;
+
 // Degrees the camera turns for a drag of 1 % of the screen's height, by Touch camera speed.
 constexpr float kLookSpeeds[4] = {1.0f, 1.6f, 2.4f, 3.4f};
 constexpr int kLookSpeedDefault = 1;
@@ -86,10 +91,12 @@ struct Control {
     bool menu = false;  // this UI's menu (F1), not the pad's
 };
 
-constexpr size_t kControls = 18;
+constexpr size_t kControls = 25;
 
 // The action arc (docs/204): R1 under the right thumb, Circle, R2, L1 and L2 round it, Cross, Square and Triangle
-// further out, lock-on above. The D-pad as four words on the left edge. Select, Start and Menu at the top.
+// further out, lock-on above. The D-pad as four words on the left edge. In the game's menus, the pad's four buttons
+// as on the pad on the right and the D-pad's arrows on the left (a screen the taps don't reach takes them). Select,
+// Start and Menu at the top, left of the middle: the pause menu's bar starts 9.9 % of the height right of it.
 std::vector<Control> layout(float width, float height) {
     const float u = height / 100.f, W = width;
     const float rx = W - 19.f * u, ry = 81.f * u;  // R1
@@ -109,6 +116,8 @@ std::vector<Control> layout(float width, float height) {
     const float big = 18.f * u, ring = 13.f * u, outer = 12.f * u;
     const float lx = 12.f * u, lw = 20.f * u, lh = 8.f * u;  // the D-pad's words
     const float tw = 12.f * u, th = 6.f * u, top = 7.f * u;  // the top's pills
+    const float mx = W - 23.f * u, my = 70.f * u, mr = 12.5f * u, mb = 12.f * u;  // the menu's four buttons
+    const float dx = 17.f * u, dy = 58.f * u, ds = 10.f * u, db = 9.5f * u;      // the menu's arrows
     return {
         {"r1", false, Shape::Circle, rx, ry, big, big, kR1, 0, Set::Fight},
         {"circle", false, Shape::Circle, ox, oy, ring, ring, kCircle, 0, Set::Fight},
@@ -124,10 +133,17 @@ std::vector<Control> layout(float width, float height) {
         {"Spell", true, Shape::Pill, lx, 54.f * u, lw, lh, kUp, 0, Set::Fight},
         {"Item", true, Shape::Pill, lx, 64.f * u, lw, lh, kDown, 0, Set::Fight},
         {"l3", false, Shape::Circle, lx, 22.f * u, 9.f * u, 9.f * u, kL3, 0, Set::Fight},
-        {"circle", false, Shape::Circle, W - 17.f * u, 80.f * u, 15.f * u, 15.f * u, kCircle, 0, Set::Menu},
-        {"select", false, Shape::Pill, W / 2.f - 9.f * u, top, tw, th, kSelect, 0, Set::Always},
-        {"start", false, Shape::Pill, W / 2.f + 9.f * u, top, tw, th, kStart, 0, Set::Always},
-        {"Menu", true, Shape::Pill, W / 2.f - 27.f * u, top, tw, th, 0, 0, Set::Always, true},
+        {"circle", false, Shape::Circle, mx + mr, my, mb, mb, kCircle, 0, Set::Menu},
+        {"cross", false, Shape::Circle, mx, my + mr, mb, mb, kCross, 0, Set::Menu},
+        {"square", false, Shape::Circle, mx - mr, my, mb, mb, kSquare, 0, Set::Menu},
+        {"triangle", false, Shape::Circle, mx, my - mr, mb, mb, kTriangle, 0, Set::Menu},
+        {"up", false, Shape::Circle, dx, dy - ds, db, db, kUp, 0, Set::Menu},
+        {"down", false, Shape::Circle, dx, dy + ds, db, db, kDown, 0, Set::Menu},
+        {"left", false, Shape::Circle, dx - ds, dy, db, db, kLeft, 0, Set::Menu},
+        {"right", false, Shape::Circle, dx + ds, dy, db, db, kRight, 0, Set::Menu},
+        {"select", false, Shape::Pill, W / 2.f - 21.f * u, top, tw, th, kSelect, 0, Set::Always},
+        {"start", false, Shape::Pill, W / 2.f - 3.f * u, top, tw, th, kStart, 0, Set::Always},
+        {"Menu", true, Shape::Pill, W / 2.f - 39.f * u, top, tw, th, 0, 0, Set::Always, true},
     };
 }
 
@@ -628,7 +644,11 @@ void update(Rml::ElementDocument* overlay, bool menu_open) {
         if (g_el.root == nullptr) return;
     }
     const float w = float(dim.x), h = float(dim.y);
-    const bool in_menu = ui::game_menu::active();
+    static uint64_t menu_frame = 0;  // the game's frame when its menu was last up
+    static bool menu_seen = false;
+    const uint64_t frame = des_frame_count();
+    if (ui::game_menu::active()) menu_frame = frame, menu_seen = true;
+    const bool in_menu = menu_seen && frame - menu_frame < kMenuGoneFrames;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         if (w != g_w || h != g_h) {

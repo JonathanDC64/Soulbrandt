@@ -65,6 +65,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 extern "C" unsigned des_flip_count(void);                                       /* des_options.cpp */
@@ -360,6 +361,7 @@ int s_log = 0, s_walk_only = 0;
 std::vector<Drawn> s_draws;
 thread_local unsigned t_pad_reads = 0;   /* the pad reads this thread made (des_mm_pad_buttons, each read of pad 0) */
 std::vector<Menu> s_menus;
+std::unordered_set<uint64_t> s_bit_seen;   /* menus (by key) seen taking the pad by the game's input bit */
 std::string s_menu_sig;
 
 struct Piece {
@@ -410,6 +412,8 @@ void log_spots(const Menu& m)
 
 /* The menus each time they change, and those left out (a menu over the one the player looks at shows here), with
  * the pass's draws. A left-out line reads "vt 0x...," so a test's "vt 0x... z" finds only the menus kept. */
+bool takes_pad(const Menu& m);
+
 void log_menus(const std::vector<Menu>& menus, const std::vector<LeftOut>& left, size_t draws)
 {
     std::string sig;
@@ -439,8 +443,9 @@ void log_menus(const std::vector<Menu>& menus, const std::vector<LeftOut>& left,
     fprintf(stderr, "[mm] f%u menus: %zu (%zu left out; %zu draws)\n", des_flip_count(), menus.size(), left.size(),
             draws);
     for (const Menu& m : menus) {
-        fprintf(stderr, "[mm]   0x%08X vt 0x%08X%s%s z %d, %zu spots, on %d:", m.owner, vm_read32(m.owner),
-                m.stay ? " (stay)" : "", m.tabs ? " (tabs)" : "", m.z, m.spots.size(), m.cur);
+        fprintf(stderr, "[mm]   0x%08X vt 0x%08X%s%s%s z %d, %zu spots, on %d:", m.owner, vm_read32(m.owner),
+                m.stay ? " (stay)" : "", m.tabs ? " (tabs)" : "", m.stay || takes_pad(m) ? "" : " (no pad)", m.z,
+                m.spots.size(), m.cur);
         log_spots(m);
     }
     for (const LeftOut& l : left) {
@@ -868,6 +873,8 @@ void build_menus(ppu_context* ctx)
             owner->spots.push_back(s);
         }
     }
+    for (const Menu& m : menus)
+        if (!m.stay && takes_pad(m)) s_bit_seen.insert(m.key);
     if (s_log) log_menus(menus, left, n);
     s_menus.swap(menus);
 }
@@ -984,6 +991,22 @@ struct Learnt {
 };
 std::unordered_map<uint64_t, Learnt> s_learnt;
 
+/* A page bar is shown (the pause menu's): R2 and L2 turn its pages, so for the menus on a page they are no column
+ * buttons. A walk on the inventory's tabs that Right and R1 did not move (the list busy with a command) went on to
+ * R2 and turned the page to the equipment. */
+bool bar_shown()
+{
+    for (const Menu& m : s_menus)
+        if (m.stay) return true;
+    return false;
+}
+
+/* Of kColPairs, the one learnt for a menu, while R2 and L2 are no column buttons: the first. */
+int col_pairs_from(const Learnt& l)
+{
+    return l.pair % 3 == 2 && bar_shown() ? 0 : l.pair % 3;
+}
+
 struct Walk {
     bool on = false;
     uint32_t owner = 0;
@@ -1041,6 +1064,7 @@ const Menu* menu_of(uint32_t owner, bool stay)
 }
 
 void start_slide(const Menu& m, const Spot& s, float target);
+bool pad_elsewhere();
 
 void walk_end(const char* why)
 {
@@ -1067,6 +1091,10 @@ void walk_step()
         }
     }
     if (pressing()) return;
+    if (!w.stay && pad_elsewhere()) {   /* a screen not found took the pad on the way: the presses would go to it */
+        walk_end("a screen not found has the pad");
+        return;
+    }
     if (m->cur < 0) {
         if (++w.off_spot > kOffSpotMax) walk_end("the cursor is not on a spot");
         return;
@@ -1090,7 +1118,7 @@ void walk_step()
             w.retries++, w.retries_all++;   /* the page before is still turning: the same button again */
         } else if (!moved_r && !moved_c) {
             if (w.axis == 0) w.rows_dead = true;
-            else if (++l.pair >= (w.stay ? 2 : 3)) l.pair = 0, w.cols_dead = true;
+            else if (++l.pair >= (w.stay || bar_shown() ? 2 : 3)) l.pair = 0, w.cols_dead = true;
             if (s_log) fprintf(stderr, "[mm] walk: the %s did not move it\n", w.axis ? "column buttons" : "up/down");
         } else {
             if (w.axis == 0 && !moved_r && moved_c && !l.across) l.across = true;   /* rows run across: learnt */
@@ -1127,7 +1155,7 @@ void walk_step()
         times = std::abs(d_ud);
     } else if (d_lr && !w.cols_dead) {
         w.axis = 1;
-        const unsigned* pair = w.stay ? kStayPairs[l.pair % 2] : kColPairs[l.pair % 3];
+        const unsigned* pair = w.stay ? kStayPairs[l.pair % 2] : kColPairs[col_pairs_from(l)];
         b = d_lr > 0 ? pair[0] : pair[1];
         times = std::abs(d_lr);
     }
@@ -1163,7 +1191,7 @@ void start_walk(const Menu& m, const Spot& s)
 const unsigned* col_pair(const Menu& m)
 {
     const Learnt& l = s_learnt[m.key];
-    return m.stay ? kStayPairs[l.pair % 2] : kColPairs[l.pair % 3];
+    return m.stay ? kStayPairs[l.pair % 2] : kColPairs[col_pairs_from(l)];
 }
 
 /* The button an arrow presses. */
@@ -1462,6 +1490,37 @@ bool cat_owner(uint32_t vt, CatOwner& o)
     return true;
 }
 
+/* The menu's dialog takes the pad now (the game's input asks the same bit). Category tabs go by their owner, the
+ * list drawn for the category they show; tabs whose owner is not drawn count as taking it. */
+bool takes_pad(const Menu& m)
+{
+    if (vm_read32(m.owner) == DES_AT(kInvTabsVt)) {
+        const int var = (int)vm_read32(m.owner + kTabVar);
+        for (const Drawn& d : s_draws) {
+            CatOwner c;
+            if (d.vis && cat_owner(d.vt, c) && (int)vm_read32(d.dlg + kCatVar) == var)
+                return (vm_read32(d.dlg + kDlgInput) & 0x80000000u) != 0;
+        }
+        return true;
+    }
+    return (vm_read32(m.owner + kDlgInput) & 0x80000000u) != 0;
+}
+
+/* A screen not found has the pad: menus are shown (the pause menu's bar aside) and none of them takes it, as when
+ * the inventory's command opens a screen of its own over the list. A click then presses nothing: the list's rows
+ * would walk that screen's cursor, and the column buttons' L2 turned the pause menu's page under it. Only menus
+ * seen with the bit before count: some never set it (the title's menu), and walk as before. */
+bool pad_elsewhere()
+{
+    bool any = false;
+    for (const Menu& m : s_menus) {
+        if (m.stay) continue;
+        if (takes_pad(m) || !s_bit_seen.count(m.key)) return false;
+        any = true;
+    }
+    return any;
+}
+
 /* A click on another category (m the tabs): the category change one press makes, from the tab beside the one
  * clicked. The tabs take one step a frame, so two presses showed the category between for a frame; here the tabs
  * are first set to that neighbour, with the list's place kept for the category left as the step keeps it, and the
@@ -1674,6 +1733,12 @@ void handle_events(ppu_context* ctx)
             if (!spot_at(e.x, e.y, mi, si) || mi >= (int)s_menus.size()) break;
             const Menu& m = s_menus[mi];
             if (si >= (int)m.spots.size()) break;
+            if (pad_elsewhere()) {
+                if (s_log)
+                    fprintf(stderr, "[mm] click on %d_%d of 0x%08X: a screen not found has the pad, nothing pressed\n",
+                            m.spots[si].r, m.spots[si].c, m.owner);
+                break;
+            }
             const Spot& sp = m.spots[si];
             const int dir = sp.field ? (e.x < (sp.box[0] + sp.box[2]) * 0.5f ? -1 : 1) : sp.arrow;   /* (a value's half) */
             if (dir) {   /* an arrow: its button, held while the mouse button is */
@@ -1740,7 +1805,7 @@ void handle_events(ppu_context* ctx)
             if (!spot_at(e.x, e.y, mi, si) || mi >= (int)s_menus.size()) break;
             const Menu& m = s_menus[mi];
             if (si >= (int)m.spots.size() || !grid_spot(m.spots[si]) ||
-                vm_read32(m.owner) != DES_AT(kEquipSlotsVt))
+                vm_read32(m.owner) != DES_AT(kEquipSlotsVt) || pad_elsewhere())
                 break;
             stop_slide();
             drop_presses();
@@ -1753,7 +1818,7 @@ void handle_events(ppu_context* ctx)
             stop_slide();
             int si;
             const Menu* m = wheel_menu(e.x, e.y, si);
-            if (!m) break;
+            if (!m || pad_elsewhere()) break;
             /* Over a menu of one row (tabs, the pause menu's bar) the wheel steps along it, down to the next, as
              * down a list. Over a row with arrows in a taller menu (a number to change) it turns them, up to the
              * right one (a number goes up). Else it goes up and down. */
