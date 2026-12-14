@@ -16,8 +16,8 @@
  *
  * Each move of files, and each delete the list closes up after, is one "[des] slots:" line in the log. DES_SLOTS_LOG=1
  * (a diagnostic knob, no settings row) also logs the Load Game list as the game draws it: the cursor's row, the
- * list's mode and in-use bytes, each row's preview (its shown byte, and m when it has a model), the title's menu
- * variables, and the profile manager's four slots (in-use byte, name, level) whenever one of them changes, and the
+ * list's mode and in-use bytes, each row's preview (its shown byte, and m when it has a model) and picture (p shown,
+ * . hidden), the title's menu variables, and the profile manager's four slots (in-use byte, name, level) whenever one of them changes, and the
  * window as it moves. =2 also logs each dialog class the
  * first time it is drawn, and the variables while any dialog is up. The save files' reads and writes are in
  * cellSaveData's own "[cellSaveData] file op=" lines. */
@@ -55,6 +55,13 @@ constexpr uint32_t kMode = 0x104u;      /* 0, 1 or 2, from menu variable 0x14 (5
 constexpr uint32_t kLooks = 0x108u;     /* four 0x10-byte entries: the row's preview (0x520 bytes, 0x00814E5C), its
                                          * model, a fade, and at +0xC the byte that shows it (0x00810EFC) */
 constexpr uint32_t kLookShown = 0xCu;
+/* Each row's picture is one of the dialog's layout pieces (their array at +0xC, the count at +0x10; a piece's +0x1C
+ * holds a record whose +0 is the piece's UTF-16 name; 0x00F50818 finds a piece by name): "SYSTEX_MENU_PROF00" to
+ * "SYSTEX_MENU_PROF03". The list's opening shows a row's picture for a row in use and hides it for a free one
+ * (0x00F62C40: bit 0x40000000 of the piece's +0x18), and nothing changes it after: a row keeps the last face drawn in
+ * it, whatever the row holds now. */
+constexpr uint32_t kPieces = 0xCu, kPieceCount = 0x10u, kPieceName = 0x1Cu, kPieceFlags = 0x18u;
+constexpr uint32_t kPieceShown = 0x40000000u;
 /* The step asks 0x00F55A18(dlg, code) for the menu's inputs; the first of these that is on wins. */
 constexpr uint32_t kDownPressed = 0x81u, kDownHeld = 0x79u, kUpPressed = 0x80u, kUpHeld = 0x78u;
 
@@ -165,6 +172,50 @@ struct Window {
 };
 Window* s_win;              /* the game's main thread only: the list's update */
 
+/* The rows' picture pieces, found when the list opens (the game's main thread only). */
+uint32_t s_pic_dlg, s_pic_items, s_pic[4];
+
+uint32_t find_picture(uint32_t dlg, uint32_t k)
+{
+    const uint32_t items = vm_read32(dlg + kPieces), n = vm_read32(dlg + kPieceCount);
+    if (!guest_ok(items) || n > 1024) return 0;
+    char want[] = "SYSTEX_MENU_PROF00";
+    want[sizeof want - 2] = (char)('0' + k);
+    for (uint32_t i = 0; i < n; i++) {
+        const uint32_t piece = deref(items + 4u * i);
+        const uint32_t name = guest_ok(piece) ? deref(deref(piece + kPieceName)) : 0u;
+        if (name < 0x00010000u || name >= 0xD0000000u || (name & 1u)) continue;
+        uint32_t c = 0;
+        while (want[c] && vm_read16(name + 2u * c) == (uint8_t)want[c]) c++;
+        if (!want[c] && vm_read16(name + 2u * c) == 0) return piece;
+    }
+    return 0;
+}
+
+void find_pictures(uint32_t dlg)
+{
+    s_pic_dlg = dlg;
+    s_pic_items = vm_read32(dlg + kPieces);
+    for (uint32_t k = 0; k < 4; k++) s_pic[k] = find_picture(dlg, k);
+    if (logging())
+        fprintf(stderr, "[des] slots: row pictures %08x %08x %08x %08x\n", s_pic[0], s_pic[1], s_pic[2], s_pic[3]);
+}
+
+uint32_t picture(uint32_t dlg, uint32_t k)
+{
+    return dlg == s_pic_dlg && vm_read32(dlg + kPieces) == s_pic_items ? s_pic[k] : 0u;
+}
+
+/* Row k's picture shown for a row in use and hidden for a free one, as the list's opening does. */
+void show_picture(uint32_t dlg, uint32_t k, bool on)
+{
+    const uint32_t piece = picture(dlg, k);
+    if (!piece) return;
+    const uint32_t f = vm_read32(piece + kPieceFlags);
+    const uint32_t g = on ? f | kPieceShown : f & ~kPieceShown;
+    if (g != f) vm_write32(piece + kPieceFlags, g);
+}
+
 bool more_on()
 {
     static int s_on = 0;
@@ -211,6 +262,7 @@ void show_row(ppu_context* ctx, uint32_t dlg, uint32_t p, uint32_t k, const Entr
     vm_write8(look_at + kLookShown, 0);
     w.reshow |= 1u << k;
     w.shown[k] = e.used;
+    show_picture(dlg, k, e.used != 0);
 }
 
 void show_window(ppu_context* ctx, uint32_t dlg, uint32_t p)
@@ -403,17 +455,22 @@ void profile_update(ppu_context* ctx)
     }
     const uint32_t row0 = vm_read32(dlg + kRow);
     func_008161F8(ctx);
-    if (!opening && vm_read8(dlg + kOpening) && p) {
-        list_opening(ctx, dlg, p);
-        return;
+    if (!opening && vm_read8(dlg + kOpening)) {
+        find_pictures(dlg);
+        if (p) {
+            list_opening(ctx, dlg, p);
+            return;
+        }
     }
-    /* A delete frees the row's slot but leaves its preview up until the list opens again (the game's own list does
+    /* A delete frees the row's slot but leaves its picture up until the list opens again (the game's own list does
      * this too: "No profile data found." beside the deleted character's face). With the setting on, a free row shows
-     * no preview, whether the rows are a window or the game's own. */
+     * an empty frame, whether the rows are a window or the game's own. */
     if (more_on())
         for (uint32_t k = 0; k < 4; k++) {
+            if (vm_read8(dlg + kRowUsed + k)) continue;
             const uint32_t shown_at = dlg + kLooks + 0x10u * k + kLookShown;
-            if (!vm_read8(dlg + kRowUsed + k) && vm_read8(shown_at)) vm_write8(shown_at, 0);
+            if (vm_read8(shown_at)) vm_write8(shown_at, 0);
+            show_picture(dlg, k, false);
         }
     if (!w || !p) return;
     const int32_t v1d = var(m, 0x1D);
@@ -511,6 +568,7 @@ void new_game_check(ppu_context* ctx)
 struct Seen {
     uint32_t dlg = 0, row = ~0u, mode = ~0u, used = ~0u, busy = ~0u;
     std::string looks;      /* each row's preview: its shown byte and whether it has a model */
+    std::string pics;       /* each row's picture: p shown, . hidden, ? not found */
     int32_t v11 = -100, v1d = -100, v14 = -100, v59 = -100, vfb = -100;
     std::string mgr;
 };
@@ -563,6 +621,8 @@ extern "C" void des_slots_dialog_drawn(uint32_t dlg)
         const uint32_t look_at = dlg + kLooks + 0x10u * k;
         now.looks += (char)('0' + vm_read8(look_at + kLookShown));
         now.looks += vm_read32(look_at + 4u) ? 'm' : '-';
+        const uint32_t piece = picture(dlg, k);
+        now.pics += !piece ? '?' : vm_read32(piece + kPieceFlags) & kPieceShown ? 'p' : '.';
     }
     const uint32_t m = menus();
     now.v11 = var(m, 0x11); now.v1d = var(m, 0x1D); now.v14 = var(m, 0x14); now.v59 = var(m, 0x59); now.vfb = var(m, 0xFB);
@@ -570,11 +630,11 @@ extern "C" void des_slots_dialog_drawn(uint32_t dlg)
     if (now.dlg != was.dlg)
         fprintf(stderr, "[des] slots: Load Game list at %08x (manager %08x)\n", dlg, profiles());
     if (now.row != was.row || now.mode != was.mode || now.used != was.used || now.busy != was.busy ||
-        now.looks != was.looks || now.v11 != was.v11 || now.v1d != was.v1d || now.v14 != was.v14 || now.v59 != was.v59 ||
+        now.looks != was.looks || now.pics != was.pics || now.v11 != was.v11 || now.v1d != was.v1d || now.v14 != was.v14 || now.v59 != was.v59 ||
         now.vfb != was.vfb)
         fprintf(stderr,
-                "[des] slots: row %u mode %u rows used %08x looks %s busy %04x | var 11=%d 1d=%d 14=%d 59=%d fb=%d\n",
-                now.row, now.mode, now.used, now.looks.c_str(), now.busy, now.v11, now.v1d, now.v14, now.v59, now.vfb);
+                "[des] slots: row %u mode %u rows used %08x looks %s pics %s busy %04x | var 11=%d 1d=%d 14=%d 59=%d fb=%d\n",
+                now.row, now.mode, now.used, now.looks.c_str(), now.pics.c_str(), now.busy, now.v11, now.v1d, now.v14, now.v59, now.vfb);
     if (now.mgr != was.mgr) fprintf(stderr, "[des] slots: manager %s\n", now.mgr.c_str());
     was = now;
 }
