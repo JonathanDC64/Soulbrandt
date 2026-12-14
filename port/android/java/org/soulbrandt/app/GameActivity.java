@@ -319,10 +319,11 @@ public class GameActivity extends SDLActivity {
             return null;
         }
         Log.w(TAG, "module stamp " + have + " is not this app's " + want + ": the game does not start");
+        String name = getApplicationInfo().loadLabel(getPackageManager()).toString();   // (PRODUCT_NAME's: build_apk.py)
         return new String[] {
             "The game files need copying again",
-            "The game files on this device were made for another version of Soulbrandt. Connect this device to your "
-                    + "PC, open Soulbrandt there and copy the game files to it again.",
+            "The game files on this device were made for another version of " + name + ". Connect this device to "
+                    + "your PC, open " + name + " there and copy the game files to it again.",
         };
     }
 
