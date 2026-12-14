@@ -23,7 +23,8 @@ The zip, under <name>-<version>/: the port's tracked files at REV (without .gith
 docs/); in ps3recomp/, the fork's tracked files at the pinned commit (without .github/, .trail/, docs/, scratch/,
 packaging/ and the runtime's lifted SPU test programs, none of which a build of the port uses; the docs are read on
 GitHub) with a copy of the pin; and release-info.txt (the
-version and both commits; port/cmake/DesVersion.cmake reads it where there is no git). Nothing in either repository
+version and both commits, which port/cmake/DesVersion.cmake reads where there is no git; and the Android game module's
+stamp, module_stamp=, summed over the whole trees, which setup reads: docs/203 s10). Nothing in either repository
 is made from the game (the game-file check), so nothing in the zip is.
 
 The player's download holds what the program needs and no more (docs/54 section 8.5). At its top: the program, named
@@ -61,7 +62,9 @@ import sys
 import tarfile
 import tempfile
 import time
+import types
 import zipfile
+from collections.abc import Mapping
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 NAME = "Soulbrandt"   # the downloads and their top folder, docs/130 (the downloads' fixed name)
@@ -152,6 +155,45 @@ def tree_files(tar_bytes, prefix, skip):
             mode = 0o755 if member.mode & 0o111 else 0o644
             files.append((f"{prefix}{member.name}", mode, tar.extractfile(member).read()))
     return files
+
+
+class _TarFiles(Mapping):
+    """{path in the tree: bytes} over `git archive` tars, read when asked (module_stamp's FileTree)."""
+
+    def __init__(self, parts):
+        self.members = {}
+        for data, prefix in parts:
+            tar = tarfile.open(fileobj=io.BytesIO(data), mode="r:")
+            for member in tar:
+                if member.isfile():
+                    self.members[prefix + member.name] = (tar, member)
+
+    def __getitem__(self, rel):
+        tar, member = self.members[rel]
+        return tar.extractfile(member).read()
+
+    def __iter__(self):
+        return iter(self.members)
+
+    def __len__(self):
+        return len(self.members)
+
+
+MODULE_STAMP = "tools/setup/des_setup/module_stamp.py"
+
+
+def module_stamp(port_tar, fork_tar_bytes):
+    """The Android game module's stamp of the whole trees at REV and the pin, by REV's own module_stamp.py, for
+    release-info.txt (module_stamp=): a player's download holds only part of the scripts, so setup reads the stamp
+    from there, and the APK built from the same commits carries the same one (docs/203 s10). None for a revision
+    without the module's description."""
+    files = _TarFiles([(port_tar, ""), (fork_tar_bytes, "ps3recomp/")])
+    if MODULE_STAMP not in files:
+        return None
+    ms = types.ModuleType("module_stamp")
+    exec(compile(files[MODULE_STAMP], MODULE_STAMP, "exec"), ms.__dict__)
+    tree = ms.FileTree(files)
+    return ms.stamp(tree) if tree.has(ms.DESC) else None
 
 
 def fork_tar(pin, checkout):
@@ -453,7 +495,8 @@ def cmd_build(args):
             raise Error(f"VERSION at {args.rev} is not a version: {base!r}")
         version = f"{base}{'.' if '-' in base else '-'}dev+g{sha[:9]}"
     top = f"{NAME}-{version}/"
-    files = tree_files(git(["archive", "--format=tar", sha], binary=True), top, PORT_SKIP)
+    port_tar = git(["archive", "--format=tar", sha], binary=True)
+    files = tree_files(port_tar, top, PORT_SKIP)
     pin, pin_text = read_pin(sha)
     keys = []
     info = [f"# Written by tools/release/package.py: which source this is (docs/54). Builds read it where there is",
@@ -469,6 +512,9 @@ def cmd_build(args):
         files += fork
         files.append((f"{top}ps3recomp/ps3recomp.pin", 0o644, pin_text.encode()))
         info += [f"ps3recomp_tag={pin.get('tag', 'none')}", f"ps3recomp_commit={pin['commit']}"]
+        stamp = module_stamp(port_tar, tar)
+        if stamp:
+            info.append(f"module_stamp={stamp}")
     files.append((f"{top}release-info.txt", 0o644, ("\n".join(info) + "\n").encode()))
     names = [f[0] for f in files]
     if len(names) != len(set(names)):
