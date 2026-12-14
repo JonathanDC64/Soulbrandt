@@ -113,6 +113,7 @@ DES_REGION_ADDR(0x0016F42C, 0x0016D504)  /* hook des_dbgmenu_hook: cmpwi before 
 DES_REGION_ADDR(0x0017A4A8, 0x00178580)  /* hook des_coop_hook: the summoned reload's load step */
 DES_REGION_ADDR(0x0017B258, 0x00179330)  /* call */
 DES_REGION_ADDR(0x00185204, 0x001832DC)  /* code: des_qwc_local, the new-game step's calls of 0x00920FC8 (returns) */
+DES_REGION_ADDR(0x00185370, 0x00183448)  /* call, wrapped (des_slots kNewGameCheck) */
 DES_REGION_ADDR(0x001856BC, 0x00183794)  /* code: des_qwc_local, the new-game step's calls of 0x00920FC8 (returns) */
 DES_REGION_ADDR(0x0018574C, 0x00183824)  /* code: des_qwc_local, the new-game step's calls of 0x00920FC8 (returns) */
 DES_REGION_ADDR(0x0018CE48, 0x0018AF20)  /* hook des_area_hook: cmplwi r0,8, the title's Load Game world test */
@@ -411,6 +412,7 @@ DES_REGION_ADDR(0x007CAA70, 0x007CBBF8)  /* code kOptionRowFn */
 DES_REGION_ADDR(0x007CC598, 0x007CD720)  /* code kOptionUpFn */
 DES_REGION_ADDR(0x007DC7A0, 0x007DD928)  /* call */
 DES_REGION_ADDR(0x007E4248, 0x007E53D0)  /* call */
+DES_REGION_ADDR(0x008161F8, 0x00817380)  /* call, wrapped (des_slots kProfileUpdate) */
 DES_REGION_ADDR(0x0081E110, 0x0081F298)  /* call kCmdChoice */
 DES_REGION_ADDR(0x0081FA40, 0x00820BC8)  /* code kInvCloseFn */
 DES_REGION_ADDR(0x00820DD0, 0x00821F58)  /* code kInvCategoryFn */
@@ -432,6 +434,7 @@ DES_REGION_ADDR(0x008FB4F0, 0x008FC9B8)  /* call */
 DES_REGION_ADDR(0x008FD2A8, 0x008FE770)  /* call */
 DES_REGION_ADDR(0x009052D8, 0x009067A0)  /* call kSpellStepFn */
 DES_REGION_ADDR(0x0090FCD0, 0x00911198)  /* call */
+DES_REGION_ADDR(0x0091A728, 0x0091BBF0)  /* call (des_slots: a row's look from its summary) */
 DES_REGION_ADDR(0x009E0148, 0x009E1610)  /* call */
 DES_REGION_ADDR(0x00A34C48, 0x00A36110)  /* call des_sound_banks: the module's heap check */
 DES_REGION_ADDR(0x00A36220, 0x00A376E8)  /* call */
@@ -467,6 +470,7 @@ DES_REGION_ADDR(0x00E00D10, 0x00E021D8)  /* call des_seamless_game (by address) 
 DES_REGION_ADDR(0x00E2A098, 0x00E2B560)  /* call des_seamless_game (by address) */
 DES_REGION_ADDR(0x00E2A9D8, 0x00E2BEA0)  /* call des_seamless_game (by address) */
 DES_REGION_ADDR(0x00E2B0B8, 0x00E2C580)  /* call des_seamless_game (by address) */
+DES_REGION_ADDR(0x00F55A18, 0x00F56E50)  /* call (des_slots: the menu's inputs) */
 DES_REGION_ADDR(0x00F60BD0, 0x00F62008)  /* call kDialogDraw */
 DES_REGION_ADDR(0x00F62E68, 0x00F642A0)  /* call */
 DES_REGION_ADDR(0x00FF54D4, 0x00FF690C)  /* hook des_ik_rate */
@@ -534,6 +538,7 @@ DES_REGION_ADDR(0x019AD7BC, 0x019AD7D0)  /* data kDevConsts, a slot of the TOC *
 DES_REGION_ADDR(0x019ADD50, 0x019ADD64)  /* data kMenusConsts, a slot of the TOC */
 DES_REGION_ADDR(0x019ADE38, 0x019ADE4C)  /* data kScrollConsts, a slot of the TOC */
 DES_REGION_ADDR(0x019ADF0C, 0x019ADF20)  /* data kMenuManConsts, a slot of the TOC */
+DES_REGION_ADDR(0x019AE074, 0x019AE088)  /* data kProfilesRoot, a slot of the TOC */
 DES_REGION_ADDR(0x019B5040, 0x019B5058)  /* data kToc, the TOC base (r2) */
 DES_REGION_ADDR(0x019D8C88, 0x019D8D08)  /* data kLanguageIndex */
 DES_REGION_ADDR(0x01AD6298, 0x01AD62C8)  /* data kFlipModeObj */

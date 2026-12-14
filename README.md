@@ -98,6 +98,7 @@ Press **F1** (or **L3 + R3** on a controller, or Select + Start: Settings > Inte
 - **Change Name** and **Change Body** at the same statue, with Change appearance on: a new name for your character, or the other body. Armour the new body can't wear comes off and stays in your inventory.
 - **Change Tendency** at the same statue: set any world's tendency, or your character's, from Pure White to Pure Black. A world's new tendency takes effect the next time you enter it. Off by default: turn on **Change tendency in the Nexus** in Settings > Game.
 - **Escaped crystal lizards come back**: a crystal lizard that gets away is back the next time its area loads, and only a kill uses up one of its returns. Off by default, as in the original game, where getting away uses one up too: turn it on in Settings > Game.
+- **More than four characters**: make as many characters as you like; Load Game lists them all, four rows at a time, scrolling and wrapping around. Characters past the save's four are kept in a folder next to the save folder (`savedata-more`). Off by default: turn it on in Settings > Game.
 - Choose the language in Settings > Game > Language. The European disc has English, French, German, Spanish and Italian, plus Japanese, Chinese (Traditional) and Korean; the US disc has English and Japanese; the Asian disc has English, Chinese (Traditional) and Korean. It starts in your PC's language when it can. A change needs a restart.
 
 **Online**

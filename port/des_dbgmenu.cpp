@@ -145,6 +145,13 @@ bool use_save_copy(std::string* why)
         *why = to + " could not be made (" + ec.message() + ")";
         return false;
     }
+    /* (and the characters kept beside the save, <root>-more: des_slots_store.h) */
+    fs::remove_all(upath(to + "-more"), ec);
+    if (ec) { *why = "the last copy at " + to + "-more could not be removed (" + ec.message() + ")"; return false; }
+    if (fs::is_directory(upath(from + "-more"), ec)) {
+        fs::copy(upath(from + "-more"), upath(to + "-more"), fs::copy_options::recursive, ec);
+        if (ec) { *why = "the saves could not be copied to " + to + "-more (" + ec.message() + ")"; return false; }
+    }
     ps3_setenv("PS3_SAVEDATA_ROOT", to.c_str());
     *why = to;
     return true;

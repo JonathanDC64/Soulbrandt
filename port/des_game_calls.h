@@ -56,6 +56,7 @@ DES_GAME_CALLS(DES_GAME_CALL_DECL_)
 #define func_001381E8 des_game_calls::f_001381E8
 #define func_0015AE10 des_game_calls::f_0015AE10
 #define func_0017B258 des_game_calls::f_0017B258
+#define func_00185370 des_game_calls::f_00185370
 #define func_00196158 des_game_calls::f_00196158
 #define func_001D17A0 des_game_calls::f_001D17A0
 #define func_001D35D8 des_game_calls::f_001D35D8
@@ -104,6 +105,7 @@ DES_GAME_CALLS(DES_GAME_CALL_DECL_)
 #define func_007ADB80 des_game_calls::f_007ADB80
 #define func_007DC7A0 des_game_calls::f_007DC7A0
 #define func_007E4248 des_game_calls::f_007E4248
+#define func_008161F8 des_game_calls::f_008161F8
 #define func_0081E110 des_game_calls::f_0081E110
 #define func_008219E0 des_game_calls::f_008219E0
 #define func_008CD078 des_game_calls::f_008CD078
@@ -112,6 +114,7 @@ DES_GAME_CALLS(DES_GAME_CALL_DECL_)
 #define func_008FB4F0 des_game_calls::f_008FB4F0
 #define func_008FD2A8 des_game_calls::f_008FD2A8
 #define func_0090FCD0 des_game_calls::f_0090FCD0
+#define func_0091A728 des_game_calls::f_0091A728
 #define func_009E0148 des_game_calls::f_009E0148
 #define func_00A36220 des_game_calls::f_00A36220
 #define func_00A7CC60 des_game_calls::f_00A7CC60
@@ -124,6 +127,7 @@ DES_GAME_CALLS(DES_GAME_CALL_DECL_)
 #define func_00B5D548 des_game_calls::f_00B5D548
 #define func_00D67F80 des_game_calls::f_00D67F80
 #define func_00D68218 des_game_calls::f_00D68218
+#define func_00F55A18 des_game_calls::f_00F55A18
 #define func_00F60BD0 des_game_calls::f_00F60BD0
 #define func_00F62E68 des_game_calls::f_00F62E68
 #define func_01610188 des_game_calls::f_01610188

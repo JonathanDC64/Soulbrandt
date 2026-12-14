@@ -830,6 +830,12 @@ std::vector<TabDesc> make_tabs() {
                 "Skips the movie after the logos. Other movies still play."),
             toggle("Continue automatically", "DES_AUTO_CONTINUE", "After Play, goes straight into your last save."),
         }},
+        {"Characters", {
+            toggle("More than four characters", "DES_MORE_CHARACTERS",
+                "Make as many characters as you like: Load Game lists them all, four rows at a time, scrolling and "
+                "wrapping around. Characters past the save's four are kept in a folder next to the save folder. Off "
+                "by default."),
+        }},
         {"Language", {
             only(region_is(3), choice("Language", "DES_LANGUAGE",
                 {{"", "PC's language"}, {"en", "English"}, {"zh-tw", "Chinese (Traditional)"}, {"ko", "Korean"}},

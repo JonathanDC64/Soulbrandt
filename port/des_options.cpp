@@ -3814,6 +3814,7 @@ extern "C" void des_chrins_init(void);     /* des_chrins.cpp */
 extern "C" void des_guest_exit_init(void); /* des_guest_exit.cpp */
 extern "C" void des_souls_use_init(void);  /* des_souls_use.cpp */
 extern "C" void des_item_keys_init(void);  /* des_item_hotkeys.cpp */
+extern "C" void des_slots_init(void);      /* des_slots.cpp */
 extern "C" void des_pantheon_init(void);   /* des_pantheon.cpp */
 
 #ifdef __linux__
@@ -4045,7 +4046,8 @@ extern "C" void ps3_title_options_init(void)
     des_guest_exit_init();  /* the game ending itself with an error: a crash to report */
     des_souls_use_init();  /* DES_SOULS_AT_ONCE: Use several soul items at once */
     des_item_keys_init();  /* the Keyboard page's Item slot keys */
-    des_luaheap_init();    /* DES_LUAHEAP: Lua takes room elsewhere when its heap is full */
+    des_slots_init();      /* more than four characters in the Load Game list */
+    des_luaheap_init();   /* DES_LUAHEAP: Lua takes room elsewhere when its heap is full */
     des_memstat_init();    /* DES_MEMSTAT: how full the game's heaps get (off by default) */
     des_mods_sound_init();  /* the sound engine's limits with mods on, before the game reads them */
     des_pantheon_init();  /* the checks on Pantheon records */

@@ -68,6 +68,7 @@ constexpr Def kDefs[] = {
     {"DES_SKIP_INTRO", "0", Apply::Live},      // 1 = no logos, 2 = the last logo only; read at each logo update
     {"DES_SKIP_INTRO_MOVIE", "0", Apply::Live},  // PS3_SAIL_SKIP_FIRST, read as each movie opens
     {"DES_AUTO_CONTINUE", "0", Apply::Live},   // read at each pad poll, until the first level loads
+    {"DES_MORE_CHARACTERS", "0", Apply::Live},  // des_slots.cpp, as each character list opens: 1 = more than four, beside the save (docs/205)
     {"AUDIO_MUTE", "0", Apply::Live},
     {"DES_LANGUAGE", "", Apply::Restart},      // des_region.cpp, at start: the disc's text; "" = the PC's
     {"DES_SOULS_AT_ONCE", "1", Apply::Live},   // des_souls_use.cpp, at each Use: 1 = Use on soul items asks how many
