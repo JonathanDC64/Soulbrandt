@@ -29,6 +29,12 @@
  *                          `press 0.1 r1` is forward and attack together).
  *                          `stick 128 128 128 128` lets go; so do a hold's
  *                          end and the route's
+ *   heading <rad>          as stick, the left stick pushed fully along a
+ *                          world heading (atan2(dx, dz) of the way to go),
+ *                          from the camera's yaw at that frame: `heading 2.21`
+ *                          then `press 0.15 circle` rolls that way (the break
+ *                          test, docs/73). The right stick stays centred; no
+ *                          camera yet: the step is logged and the sticks let go
  *   set KNOB=value         set a knob live (an empty value unsets it)
  *   press <s> <b>[+<b>..]  hold buttons on port 0 for s game seconds: start,
  *                          select, cross, circle, triangle, square, up, down,
@@ -86,6 +92,7 @@
 extern "C" volatile unsigned g_pad0_lstick;    /* cellPad.c: the left stick of port 0's last read, (x << 8) | y */
 extern "C" void ps3_exit_now(const char* tag); /* ppu_hle.cpp: flush and end the process */
 extern "C" float des_frame_step(void);         /* des_options.cpp: the step this frame was handed, s */
+extern "C" int des_cam_yaw(float* yaw);          /* des_options.cpp: the follow camera's yaw, 0 with none */
 extern "C" int des_cutscene_playing(void);     /* des_options.cpp */
 extern "C" int des_player_xyz(float* x, float* y, float* z);   /* des_options.cpp: 0 with no player */
 extern "C" void des_auto_continue_again(void); /* des_options.cpp: DES_AUTO_CONTINUE's presses, once more */
@@ -106,7 +113,7 @@ constexpr double kCutDone = 2.0;     /* game s with no cutscene after one: it ha
 constexpr double kShotWait = 20.0;   /* wall s for a shot's file */
 constexpr unsigned kGoneFrames = 30; /* frames in a row with no player: a Quit Game's level has gone */
 
-enum class Op { Anchor, Wait, Shot, Hold, Stick, Set, Press, Continue };
+enum class Op { Anchor, Wait, Shot, Hold, Stick, Heading, Set, Press, Continue };
 
 /* Flips from a shot's reset of CELLMARK_DUMP_NOW to the next shot's 1, so the
  * renderer (which reads the knob at its presents) sees the change. */
@@ -326,6 +333,9 @@ bool parse(const std::string& text, std::vector<Step>& steps, std::string& err)
             s.op = Op::Stick;
             ok = static_cast<bool>(w >> s.stick[0] >> s.stick[1] >> s.stick[2] >> s.stick[3]) &&
                  *std::max_element(s.stick, s.stick + 4) <= 255;
+        } else if (op == "heading") {
+            s.op = Op::Heading;
+            ok = static_cast<bool>(w >> s.secs) && std::isfinite(s.secs);   /* (secs holds the heading) */
         } else if (op == "set") {
             s.op = Op::Set;
             ok = static_cast<bool>(w >> s.text) && s.text.find('=') != std::string::npos && s.text[0] != '=';
@@ -707,6 +717,25 @@ extern "C" void des_route_on_flip(void)
             ps3_setenv("PAD_STICK", centred ? "" : spec);
             r.stick_on = !centred;
             say(r, "stick %s at %s", spec, g_str(r, r.g).c_str());
+            break;
+        }
+        case Op::Heading: {
+            if (r.hold.on) hold_end(r);
+            float yaw = 0;
+            if (!des_cam_yaw(&yaw)) {
+                ps3_setenv("PAD_STICK", "");
+                r.stick_on = false;
+                say(r, "heading %.3f at %s: no camera yet, sticks let go", s.secs, g_str(r, r.g).c_str());
+                break;
+            }
+            const double a = s.secs - yaw;
+            const unsigned lx = (unsigned)std::lround(128 + 127 * std::sin(a)),
+                           ly = (unsigned)std::lround(128 - 127 * std::cos(a));
+            char spec[64];
+            snprintf(spec, sizeof spec, "%u,%u,128,128", lx, ly);
+            ps3_setenv("PAD_STICK", spec);
+            r.stick_on = true;
+            say(r, "heading %.3f (camera %.3f): stick %s at %s", s.secs, yaw, spec, g_str(r, r.g).c_str());
             break;
         }
         case Op::Set: {

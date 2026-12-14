@@ -10,7 +10,8 @@ program does not do:
 
 - a setting's key is not in settings.cpp's kDefs, is a developer build's (#if DES_DEV), or is a per-session one
   (Apply::Session: never read from settings.ini);
-- its default is not kDefs' default for that key, or the key has another default on another system;
+- its default is not kDefs' default for that key, or the key has another default on another system (the Android
+  app's rows, #if defined(__ANDROID__), are left out: RecompLauncher starts the desktop builds only);
 - a choice's value is not one of the values of the key's row in settings_catalog.cpp (a toggle's are 1 and 0), or a
   value of the row has no choice, so a value the menu writes would show as nothing in the launcher;
 - two settings change the same key, or the choices of one do not all set the same keys;
@@ -95,6 +96,10 @@ class Block:
     def dev(self):
         return any(cond == "DES_DEV" and not negated for cond, negated in self.stack)
 
+    def android(self):
+        """True inside an #if defined(__ANDROID__) branch: the Android app's own, which RecompLauncher never starts."""
+        return any("__ANDROID__" in cond and "!" not in cond and not negated for cond, negated in self.stack)
+
 
 def strip_comments(text):
     """The text with // and /* */ comments blanked (strings kept), line breaks and offsets as they were."""
@@ -134,7 +139,7 @@ def parse_defs(text):
         if block.line(line):
             continue
         d = DEF_RE.match(line)
-        if d:
+        if d and not block.android():
             value = unquote(d.group(2)) if d.group(2).startswith('"') else None
             defs.setdefault(d.group(1), []).append((value, d.group(3), block.system(), block.dev()))
     if not defs:

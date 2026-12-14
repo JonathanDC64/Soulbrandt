@@ -16,6 +16,8 @@
 // the menu closed with something still held.
 #include "des_ui.h"
 
+#include "android_send.hpp"
+#include "android_send_window.hpp"
 #include "app.hpp"
 #include "button_icons.hpp"
 #include "controls_model.hpp"
@@ -26,6 +28,9 @@
 #include "host.hpp"
 #include "input.hpp"
 #include "keys.hpp"
+#include "heat_notice.hpp"
+#include "last_exit.hpp"
+#include "touch_controls.hpp"
 #include "menu_pages.hpp"
 #include "menu_shell.hpp"
 #include "mods.hpp"
@@ -149,11 +154,12 @@ constexpr auto kCustomServerNoticeDuration = std::chrono::seconds(15);
 constexpr auto kReportSavedNoticeDuration = std::chrono::seconds(30);
 
 struct InputEvent {
-    enum Type { KeyDown, KeyUp, Char, MouseMove, MouseDown, MouseUp, Wheel, Leave } type;
+    enum Type { KeyDown, KeyUp, Char, MouseMove, MouseDown, MouseUp, Wheel, Leave, TouchDown, TouchMove, TouchUp, TouchCancel } type;
     int a = 0;  // key (VK) / character / button / x
     int b = 0;  // y
     int mods = 0;
     float wheel = 0.0f;
+    int finger = 0;  // the Touch ones': the finger's id
 };
 
 std::mutex sQueueLock;
@@ -360,6 +366,19 @@ void map_mouse(HWND hwnd, LPARAM lp, int& x, int& y) {
 
 int wndproc(void*, void* hwnd_, unsigned msg, unsigned long long wp, long long lp, long long* result) {
     HWND hwnd = static_cast<HWND>(hwnd_);
+    constexpr unsigned WM_RSX_FINGER = 0x8000u + 0x54u;  // the runtime's finger (rsx_d3d12_backend.h: WM_APP + 0x54)
+    if (msg == WM_RSX_FINGER) {  // (Android: the touch controls, or the mouse for a finger off them)
+        int cw = 0, ch = 0;
+        ui::mouse::client_size(hwnd_, cw, ch);
+        if (ui::touch::on_finger(wp, lp, cw, ch, [&](unsigned m, unsigned long long w, long long l) {
+                long long r = 0;
+                wndproc(nullptr, hwnd_, m, w, l, &r);
+            })) {
+            *result = 0;
+            return 1;
+        }
+        return 0;
+    }
     if (ui::mouse::wndproc(hwnd_, msg, wp, lp, result)) return 1;
     const bool capturing = sCapturing.load(std::memory_order_acquire);
     switch (msg) {
@@ -375,6 +394,13 @@ int wndproc(void*, void* hwnd_, unsigned msg, unsigned long long wp, long long l
     case WM_KEYDOWN:
     case WM_KEYUP: {
         const bool down = msg == WM_KEYDOWN;
+        // The Back key (VK_BROWSER_BACK: Android's Back button or gesture, a keyboard's Back key) is Esc in these
+        // pages, so it goes back as the pad's B does; in the game it does nothing, as before.
+        constexpr unsigned long long kVkBack = 0xA6;
+        if (wp == kVkBack) {
+            if (!capturing) return 0;
+            wp = VK_ESCAPE;
+        }
         if (is_menu_key(wp) || (capturing && !(wp >= VK_F9 && wp <= VK_F12))) {
             if (!(down && (lp & (1LL << 30)) && is_menu_key(wp) && !capturing)) {  // no auto-repeat opening
                 push_event({down ? InputEvent::KeyDown : InputEvent::KeyUp, int(wp), 0, ui::keys::modifiers()});
@@ -391,6 +417,27 @@ int wndproc(void*, void* hwnd_, unsigned msg, unsigned long long wp, long long l
         push_event({InputEvent::Char, int(wp)});
         *result = 0;
         return 1;
+    case ui::touch::kTouchMessage: {  // the finger that is the menus' (touch_controls.cpp)
+        const unsigned phase = unsigned(wp >> 16) & 3u;
+        if (!capturing) {  // not this UI's menus: the mouse, as SDL's touch-to-mouse was (a menu of the game's taps)
+            long long r = 0;
+            if (phase == 0) wndproc(nullptr, hwnd_, WM_MOUSEMOVE, 0, lp, &r);
+            wndproc(nullptr, hwnd_, phase == 0 ? WM_LBUTTONDOWN : phase == 1 ? WM_MOUSEMOVE : WM_LBUTTONUP, 0, lp, &r);
+            *result = 0;
+            return 1;
+        }
+        int x, y;
+        map_mouse(hwnd, lp, x, y);
+        InputEvent e{phase == 0   ? InputEvent::TouchDown
+                     : phase == 1 ? InputEvent::TouchMove
+                     : phase == 2 ? InputEvent::TouchUp
+                                  : InputEvent::TouchCancel,
+                     x, y, ui::keys::modifiers()};
+        e.finger = int(wp & 0xFFFFu);
+        push_event(e);
+        *result = 0;
+        return 1;
+    }
     case WM_MOUSEMOVE:
     case WM_LBUTTONDOWN:
     case WM_LBUTTONUP:
@@ -626,6 +673,11 @@ void push_setup(const char* open) {
         ui::push_document(std::make_unique<ui::UpdateWindow>(ui::UpdateWindow::Props{
             .open = back ? ui::UpdateWindow::Open::Back : ui::UpdateWindow::Open::Update, .release = release}));
     }
+    // (a test: the Android page over it, as the start screen's Android row opens it; -run presses its Install at once)
+    if (open && !std::strncmp(open, "android-send", 12)) {
+        ui::open_android_send();
+        if (!std::strcmp(open, "android-send-run")) ui::android_send::start();
+    }
 }
 
 // Off Windows, the crash dialog's process (crash_report.hpp's dialog_process: DES_UI_OPEN=crash-dialog, started by
@@ -642,7 +694,8 @@ bool crash_dialog_process() {
 // DES_UI_OPEN's values that open setup's screens alone (des_ui_launch): no game below them.
 bool setup_only_open(const char* open) {
     return open && (!std::strcmp(open, "setup") || !std::strcmp(open, "setup-run") ||
-                    !std::strcmp(open, "update-run") || !std::strcmp(open, "update-back"));
+                    !std::strcmp(open, "update-run") || !std::strcmp(open, "update-back") ||
+                    !std::strcmp(open, "android-send") || !std::strcmp(open, "android-send-run"));
 }
 
 void push_documents() {
@@ -675,6 +728,8 @@ void push_documents() {
     // check, then the restart; coop-settings is co-op's settings alone, as the Co-op window's Settings opens them).
     // setup is setup's start screen over the game (docs/88: its own window comes with the split host), with
     // DES_SETUP_GAME's folders to begin with; setup-run runs the setup engine at once, on those folders.
+    // android-send and android-send-run (setup alone, push_setup) are the start screen's Android page over setup's
+    // start screen; -run starts sending at once.
     if (const char* open = std::getenv("DES_UI_OPEN"); open && *open) {
         if (!std::strcmp(open, "menu")) open_menu_bar();
         else if (!std::strcmp(open, "settings")) {
@@ -855,6 +910,26 @@ void process_queue() {
             ui::input::reset_input_state();
             ui::host::set_pointer(0, 0, false);
             break;
+        case InputEvent::TouchDown:
+        case InputEvent::TouchMove:
+        case InputEvent::TouchUp:
+        case InputEvent::TouchCancel: {
+            // A finger (Android): RmlUi's touch, the left button for a tap, and a drag scrolls the list under it
+            // (with its fling) unless it took a slider's handle. The sword shows under it until it lifts.
+            // Not a pointer move (begin_pointer_move): a finger that scrolls a list picks none of the rows it passes
+            // over, as the mouse's hover would; a tap picks its row by its click. Lifted, it leaves no hover behind.
+            if (ui::input::binding_capture()) break;
+            const Rml::TouchList touches{{Rml::TouchId(e.finger), Rml::Vector2f(float(e.a), float(e.b))}};
+            if (e.type == InputEvent::TouchDown) ui::input::note_device(1);
+            if (e.type == InputEvent::TouchDown) ctx->ProcessTouchStart(touches, e.mods);
+            else if (e.type == InputEvent::TouchMove) ctx->ProcessTouchMove(touches, e.mods);
+            else if (e.type == InputEvent::TouchUp) ctx->ProcessTouchEnd(touches, e.mods);
+            else ctx->ProcessTouchCancel(touches);
+            const bool down = e.type == InputEvent::TouchDown || e.type == InputEvent::TouchMove;
+            if (!down) ctx->ProcessMouseLeave();
+            ui::host::set_pointer(e.a, e.b, down);
+            break;
+        }
         }
     }
 }
@@ -1207,7 +1282,8 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
         !sHangNotice.load(std::memory_order_relaxed) &&
         !sCustomServerNotice.load(std::memory_order_relaxed) && !sModsNotice.load(std::memory_order_relaxed) &&
         !sAreaMoved.load(std::memory_order_relaxed) &&
-        !ui::report::saved_notice_pending() && ui::perf::mode() == ui::perf::Mode::Off) {
+        !ui::report::saved_notice_pending() && !ui::last_exit::pending() &&
+        !ui::heat_notice::pending() && ui::perf::mode() == ui::perf::Mode::Off && !ui::touch::visible()) {
         return;
     }
 
@@ -1227,6 +1303,8 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
         sModsNotice.store(false);
         sAreaMoved.store(0);  // (the log has the [des] line)
         ui::report::take_saved_notice();  // (the zip and its link are saved; only the toast is lost)
+        ui::last_exit::discard();         // (Android: the report is saved; only the question is lost)
+        ui::heat_notice::discard();
         if (ui::privacy::asking()) ui::privacy::answer(false);  // (no way to ask: offline, and the start goes on)
         sActive = false;
         std::lock_guard<std::mutex> lock(sQueueLock);
@@ -1252,6 +1330,8 @@ void frame(void*, void* back_buffer, unsigned index, unsigned width, unsigned he
     if (sModsNotice.exchange(false)) push_mods_notice();
     if (const unsigned area = sAreaMoved.exchange(0)) push_area_moved_notice(area);
     if (ui::report::saved_notice_pending()) push_report_saved_notice();
+    if (ui::last_exit::pending() && !prework) ui::last_exit::show();  // (Android: the last run ended unexpectedly)
+    if (ui::heat_notice::pending()) ui::heat_notice::show();  // (Android: the phone is hot)
 
     if (privacy) {
         sPrivacyShown = true;
@@ -1808,6 +1888,7 @@ extern "C" void des_ui_early_init(void) {
                                                               !env_on("DES_SKIP_UI") && !ui::settings::scripted_run()));
     sStartUp.store(sStartScreen);
     ui::mouse::set_ui_open(sStartScreen);  // (until the first frame pushes it)
+    if (!sSetupOnly && !sCrashDialog && !ui::settings::unattended_run()) ui::last_exit::start();  // (Android only)
 
     sCloseAsks = !sSetupOnly && !ui::settings::unattended_run();  // (setup alone: nothing to lose, it carries on next time)
     ui::app().quit = [] {

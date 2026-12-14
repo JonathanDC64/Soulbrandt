@@ -575,6 +575,68 @@ void ps_face(Ctx& c, const Box& b, int p) {
     }
 }
 
+// A shape filled in `color` on the game's soft shadow (as stroke() draws its line).
+template <typename Sd>
+void solid(Ctx& c, const Box& clip, Sd sd, Rgba color) {
+    for (int pass = 0; pass < 2; pass++) {
+        const float dx = pass ? 0.f : 0.5f * c.u, dy = pass ? 0.f : 0.75f * c.u;
+        const Box at{clip.x0 + dx, clip.y0 + dy, clip.x1 + dx + 1, clip.y1 + dy + 1};
+        fill(c.cv, at, [&](float x, float y) { return sd(x - dx, y - dy); },
+             [&](float, float) { return pass ? color : kShadow; });
+    }
+}
+
+// The touch controls' pictures (Single::bare): the shape alone, in white for the element to tint, with no button under
+// it. A face button's shape, a way of the D-pad as an arrowhead, or the whole D-pad (-1) as its outline.
+void bare(Ctx& c, const Box& b, int p) {
+    constexpr Rgba kWhite = rgb(255, 255, 255);
+    const float d = std::min(b.w(), b.h()), cx = b.cx(), cy = b.cy(), lw = 0.08f * d;
+    const Box clip = centred(cx, cy, 0.84f * d, 0.84f * d);
+    switch (p) {
+    case kPCross: {
+        const float a = 0.2f * d;
+        stroke(c, clip, [=](float x, float y) {
+            return std::min(sd_segment(x, y, cx - a, cy - a, cx + a, cy + a, 0.f),
+                            sd_segment(x, y, cx - a, cy + a, cx + a, cy - a, 0.f));
+        }, lw, kWhite);
+        break;
+    }
+    case kPCircle: stroke(c, clip, [=](float x, float y) { return sd_circle(x, y, cx, cy, 0.23f * d); }, lw, kWhite); break;
+    case kPSquare: {
+        const Box sq = centred(cx, cy, 0.42f * d, 0.42f * d);
+        stroke(c, clip, [=](float x, float y) { return sd_rbox(x, y, sq, 0.02f * d, 0.02f * d); }, lw, kWhite);
+        break;
+    }
+    case kPTriangle: {
+        const float v[3][2] = {{cx, cy - 0.26f * d}, {cx + 0.26f * d, cy + 0.19f * d}, {cx - 0.26f * d, cy + 0.19f * d}};
+        stroke(c, clip, [&](float x, float y) { return sd_tri(x, y, v); }, lw, kWhite);
+        break;
+    }
+    case kPUp: case kPRight: case kPDown: case kPLeft: {
+        const float ux = p == kPRight ? 1.f : p == kPLeft ? -1.f : 0.f, uy = p == kPDown ? 1.f : p == kPUp ? -1.f : 0.f;
+        // (along the way and across it: the tip ahead, the base's ends behind)
+        auto at = [&](float along, float across, float* v) {
+            v[0] = cx + along * ux - across * uy;
+            v[1] = cy + along * uy + across * ux;
+        };
+        float v[3][2];
+        at(0.21f * d, 0.f, v[0]);
+        at(-0.13f * d, 0.25f * d, v[1]);
+        at(-0.13f * d, -0.25f * d, v[2]);
+        solid(c, clip, [&](float x, float y) { return sd_tri(x, y, v); }, kWhite);
+        break;
+    }
+    default: {
+        const float arm = 0.32f * d, half = 0.11f * d, r = 0.03f * d;
+        const Box across = centred(cx, cy, 2 * arm, 2 * half), down = centred(cx, cy, 2 * half, 2 * arm);
+        stroke(c, clip, [=](float x, float y) {
+            return std::min(sd_rbox(x, y, across, r, r), sd_rbox(x, y, down, r, r));
+        }, lw, kWhite);
+        break;
+    }
+    }
+}
+
 // A bumper or a trigger with its name on it. A Steam Deck's (deck) have its own shapes: a slim bumper with round ends,
 // and a narrower trigger with a round top.
 void shoulder(Ctx& c, const Box& b, const char* label, bool trigger, bool deck = false) {
@@ -1164,7 +1226,9 @@ Image draw_single(const Single& s, int width, int height, const unsigned char* f
     const float w = float(width), h = float(height), d = std::min(w, h);
     Ctx c{cv, have_font ? &info : nullptr, h / 26.f};
     const Box sq = centred(w / 2, h / 2, d, d);
-    if (const std::string word = wide_word(s); !word.empty()) {
+    if (s.bare && s.kind != Kind::Keyboard) {
+        bare(c, sq, s.pad);
+    } else if (const std::string word = wide_word(s); !word.empty()) {
         const float e = kWideEdge * h;
         const Box k{e, e, w - e, h - e};
         const float r = s.kind == Kind::Keyboard ? 0.22f * h : k.h() / 2;   // a key's corners, or a pill's round ends

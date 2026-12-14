@@ -100,8 +100,8 @@ add_custom_command(
 file(GLOB DES_UI_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
 if(WIN32)
   set(DES_UI_OTHER mouse_sdl crash_report_posix)
-elseif(APPLE)
-  # A Mac has no D3D12: the menus draw through the GPU layer only (render_gpu.cpp, on the new path's device).
+elseif(APPLE OR ANDROID)
+  # A Mac and Android have no D3D12: the menus draw through the GPU layer only (render_gpu.cpp, on the new path's device).
   set(DES_UI_OTHER render_d3d11 render_d3d12 mouse crash_report crash_dialog)
 else()
   set(DES_UI_OTHER render_d3d11 mouse crash_report crash_dialog)
@@ -143,6 +143,8 @@ else()
     target_compile_definitions(des_ui PRIVATE DES_UI_NO_D3D12=1)
     # (the battery, power_mac.cpp)
     target_link_libraries(des_ui PRIVATE "-framework IOKit" "-framework CoreFoundation")
+  elseif(ANDROID)
+    target_compile_definitions(des_ui PRIVATE DES_UI_NO_D3D12=1)
   elseif(NOT TARGET PkgConfig::DES_VKD3D_LIBS)
     message(FATAL_ERROR "The wrapper UI off Windows draws through vkd3d: configure with DES_VKD3D=ON (or DES_UI=OFF)")
   endif()
@@ -423,6 +425,23 @@ if(WIN32)
     target_compile_options(setup_fetch_check PRIVATE /EHsc /W3 /wd4100)
   endif()
   target_link_libraries(setup_fetch_check PRIVATE winhttp)
+endif()
+
+# The Android page's send on its own (tests/android_send_check.cpp), setup's data folder, the game folder and the
+# player's folder stubbed: adb, the app, the module, setup's prepared files and the game to the one phone on USB, then
+# the app's start; stop=<seconds> presses Close on the way. Windows only. Built on demand:
+#   cmake --build <build> --target android_send_check, then android_send_check <data> <game> <player> [stop=<s>]
+if(WIN32)
+  add_executable(android_send_check EXCLUDE_FROM_ALL tests/android_send_check.cpp src/android_send.cpp
+    src/setup_http.cpp src/setup_unzip.cpp src/child_process.cpp src/sha256.cpp src/stb_impl.cpp)
+  target_include_directories(android_send_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${DES_VERSION_DIR}
+    ${stb_SOURCE_DIR})
+  add_dependencies(android_send_check des_version)
+  target_compile_definitions(android_send_check PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
+  if(MSVC)
+    target_compile_options(android_send_check PRIVATE /EHsc /W3 /wd4100)
+  endif()
+  target_link_libraries(android_send_check PRIVATE winhttp ws2_32)
 endif()
 
 # The same on a Linux with no curl (tests/setup_fetch_linux_check.cpp, issue #521): wget, the system's own python3, a

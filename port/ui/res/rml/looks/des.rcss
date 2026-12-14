@@ -1056,10 +1056,14 @@ window.modal modal-actions {
     padding-top: 10dp;
 }
 
+/* At least 200dp, wider for a longer label (Open the issue page): on one line, never out of its box. */
 window.modal button.modal-btn {
-    flex: 0 0 200dp;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    min-width: 200dp;
     height: 34dp;
-    padding: 0;
+    padding: 0 18dp;
+    white-space: nowrap;
     border-top-width: 1dp;
     border-top-color: #4f4d46;
     border-bottom-width: 1dp;

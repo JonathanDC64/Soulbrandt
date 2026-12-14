@@ -35,6 +35,7 @@
 #include "gpu.h"
 #include "gpu_shader.h"
 #include "gpu_vt_cmd.h"
+#include "rsx_bc_decode.h"
 
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/DecorationTypes.h>
@@ -2845,13 +2846,17 @@ void RendererImpl::settle_effect() {
 
 // ---- The game's models (docs/112) ----
 
-// One of a model's textures: its BC1/2/3 blocks as they are, with the mip levels it has.
+// One of a model's textures: its BC1/2/3 blocks as they are, with the mip levels it has. A GPU that cannot sample BC
+// (a phone's Mali) gets them decoded to RGBA8 here, as the game's own textures are (rsx_bc_decode.h).
 Texture* RendererImpl::make_block_texture(const ui::models::Texture& src) {
     if (src.width <= 0 || src.height <= 0 || src.width % 4 || src.height % 4 || src.levels < 1 || !mOpen) return nullptr;
-    const gpu_format format = src.format == ui::models::TexFormat::BC1   ? GPU_FORMAT_BC1_UNORM
-                              : src.format == ui::models::TexFormat::BC2 ? GPU_FORMAT_BC2_UNORM
-                                                                         : GPU_FORMAT_BC3_UNORM;
-    const size_t block = src.format == ui::models::TexFormat::BC1 ? 8 : 16;
+    const bool decode = !(mDev->caps.bits & GPU_CAP_BC);
+    const int kind = src.format == ui::models::TexFormat::BC1 ? 1 : src.format == ui::models::TexFormat::BC2 ? 2 : 3;
+    const gpu_format format = decode      ? kColorFormat
+                              : kind == 1 ? GPU_FORMAT_BC1_UNORM
+                              : kind == 2 ? GPU_FORMAT_BC2_UNORM
+                                          : GPU_FORMAT_BC3_UNORM;
+    const size_t block = kind == 1 ? 8 : 16;
     const uint32_t levels = uint32_t(src.levels);
     const gpu_texture_desc desc = texture_desc(src.width, src.height, levels, format, 1, GPU_USE_SAMPLED | GPU_USE_COPY_DST,
                                                GPU_STATE_COPY_DEST);
@@ -2880,9 +2885,17 @@ Texture* RendererImpl::make_block_texture(const ui::models::Texture& src) {
         int lw = src.width, lh = src.height;
         for (uint32_t m = 0; m < levels; m++) {
             const size_t row = size_t(std::max(1, (lw + 3) / 4)) * block, nrows = size_t(std::max(1, (lh + 3) / 4));
-            if (from + row * nrows > src.data.size() || row > row_bytes[m] || nrows > rows[m]) break;
-            for (size_t y = 0; y < nrows; y++)
-                std::memcpy(b.cpu + fp[m].offset + size_t(fp[m].row_pitch) * y, src.data.data() + from + row * y, row);
+            if (from + row * nrows > src.data.size()) break;
+            if (decode) {
+                if (size_t(lw) * 4 > row_bytes[m] || size_t(lh) > rows[m]) break;
+                rsx_bc_decode_image(kind, src.data.data() + from, uint32_t(row), uint32_t(lw), uint32_t(lh),
+                                    b.cpu + fp[m].offset, uint32_t(fp[m].row_pitch));
+            } else {
+                if (row > row_bytes[m] || nrows > rows[m]) break;
+                for (size_t y = 0; y < nrows; y++)
+                    std::memcpy(b.cpu + fp[m].offset + size_t(fp[m].row_pitch) * y, src.data.data() + from + row * y,
+                                row);
+            }
             from += row * nrows;
             gpu_footprint from_buffer = fp[m];
             from_buffer.offset += b.offset;

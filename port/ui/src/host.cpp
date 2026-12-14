@@ -163,6 +163,23 @@ public:
     void GetClipboardText(Rml::String& text) override {
         if (!mouse::get_clipboard(text)) text = mClipboard;
     }
+    // A text field shows its caret (on focus, each key, a tap on it) or lets the keys go: the on-screen keyboard on
+    // Android (mouse_sdl.cpp), given the field's box so the system keeps the field in sight above the keyboard.
+    void ActivateKeyboard(Rml::Vector2f caret, float line_height) override {
+        Rml::Context* rml = context();
+        const Rml::Vector2i size = rml ? rml->GetDimensions() : Rml::Vector2i{};
+        if (size.x <= 0 || size.y <= 0) return;
+        Rml::Vector2f at = caret, box{line_height, line_height};
+        int kind = 0;
+        if (Rml::Element* field = rml->GetFocusElement()) {
+            at = field->GetAbsoluteOffset(Rml::BoxArea::Border);
+            box = field->GetBox().GetSize(Rml::BoxArea::Border);
+            const Rml::String type = field->GetAttribute<Rml::String>("type", "text");
+            kind = type == "number" ? 1 : type == "password" ? 2 : 0;
+        }
+        mouse::text_input(true, at.x / size.x, at.y / size.y, box.x / size.x, box.y / size.y, kind);
+    }
+    void DeactivateKeyboard() override { mouse::text_input(false, 0.f, 0.f, 0.f, 0.f, 0); }
 
 private:
     const std::chrono::steady_clock::time_point mStart = std::chrono::steady_clock::now();

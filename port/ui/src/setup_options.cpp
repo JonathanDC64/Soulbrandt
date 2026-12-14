@@ -52,7 +52,11 @@ Settings preset_settings(Preset preset, int displayHeight, bool hdr) {
     if (preset == Preset::Custom) return {};
     const bool e = preset == Preset::Enhanced;
     return {
+#if defined(__ANDROID__)   // (Android's default: 30 with the real frame time, settings.cpp's kDefs)
+        {"DES_FPS", e ? "60" : "30"},
+#else
         {"DES_FPS", e ? "60" : ""},
+#endif
         {"RSX_SCALE", std::to_string(e ? matched_scale(displayHeight) : 100)},
         {"RSX_AA", e ? "2" : "0"},  // SMAA: smooth edges without FXAA's soft textures
         {"RSX_ANISO", e ? "16" : "0"},
@@ -76,7 +80,11 @@ Settings preset_settings(Preset preset, int displayHeight, bool hdr) {
         {"RSX_SHADOW_SOFT", "0"},
         {"DES_HUD", ""},
         {"DES_CUTFPS", "1"},
+#if defined(__ANDROID__)
+        {"DES_VSYNC", "even"},
+#else
         {"DES_VSYNC", "1"},
+#endif
     };
 }
 

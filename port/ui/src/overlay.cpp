@@ -6,6 +6,7 @@
 #include "host.hpp"
 #include "input.hpp"
 #include "settings.hpp"
+#include "touch_controls.hpp"
 #include "ui.hpp"
 
 #include <algorithm>
@@ -220,6 +221,7 @@ void Overlay::update() {
     update_ticker();
     update_glow();
     mPerf.update(mDocument, any_document_visible());  // (under a menu it waits)
+    touch::update(mDocument, any_document_visible());
 }
 
 void Overlay::update_glow() {
@@ -315,10 +317,12 @@ void Overlay::update_ticker() {
     }
 }
 
-// Something is on screen, or still animating away. The frame rate counter, while it is on, is always.
+// Something is on screen, or still animating away. The frame rate counter, while it is on, is always, and so are the
+// touch controls.
 bool Overlay::busy() const {
     return mCurrentToast != nullptr || mMenuNotification != nullptr || !get_toasts().empty() || mTicker != nullptr ||
-           !get_tickers().empty() || mGlow != nullptr || perf::mode() != perf::Mode::Off;
+           !get_tickers().empty() || mGlow != nullptr || perf::mode() != perf::Mode::Off ||
+           touch::visible();
 }
 
 bool Overlay::handle_nav_command(Rml::Event&, NavCommand) {

@@ -187,6 +187,13 @@ namespace {
 
 bool os_start(ChildProcess::Os& os, const std::filesystem::path& program, const std::vector<std::string>& args,
               const std::filesystem::path& folder, std::string& why) {
+#if defined(__ANDROID__)
+    // (posix_spawn's working-folder action is API 34 and later; the app starts no other program with one.)
+    if (!folder.empty()) {
+        why = "no working folder for a started program on Android";
+        return false;
+    }
+#endif
     int fds[2];
     if (pipe(fds) != 0) {
         why = std::string("no pipe: ") + std::strerror(errno);
@@ -201,7 +208,9 @@ bool os_start(ChildProcess::Os& os, const std::filesystem::path& program, const 
     posix_spawn_file_actions_addclose(&actions, fds[1]);
     // The working folder, in the child before its exec: glibc 2.29 and later (the floor is 2.35, docs/87). A relative
     // program name would then be looked up from there; the callers give full paths.
+#if !defined(__ANDROID__)
     if (!folder.empty()) posix_spawn_file_actions_addchdir_np(&actions, folder.c_str());
+#endif
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
     sigset_t defaults;

@@ -1,0 +1,340 @@
+package org.soulbrandt.app;
+
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
+import android.provider.Settings;
+import android.system.Os;
+import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+
+import java.io.File;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.time.Instant;
+import java.util.List;
+
+import org.libsdl.app.SDLActivity;
+
+public class GameActivity extends SDLActivity {
+    private static final String TAG = "GameActivity";
+
+    // SDL3 is linked static inside libmain.so, so only that library is loaded.
+    @Override
+    protected String[] getLibraries() {
+        return new String[] { "main" };
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        // The environment must be set before super.onCreate: that is where SDL loads libmain.so
+        // and starts the native thread.
+        setupEnvironment();
+        noteLastExit();   // (before the native side starts: it looks for the note at its start)
+        VibratorManager vibrators = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+        sVibrator = vibrators != null ? vibrators.getDefaultVibrator() : null;
+        super.onCreate(savedInstanceState);
+        showPreparing();
+        askForAllFilesAccess();
+    }
+
+    @Override
+    protected void onDestroy() {
+        mPoll.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    // ---- The touch controls' buzz ---------------------------------------------------------------------------------
+
+    private static volatile Vibrator sVibrator;
+
+    /** A short buzz, ms long, for a touch control's press (touch_controls.cpp, through JNI). Any thread. */
+    @SuppressWarnings("unused")
+    public static void buzz(int ms) {
+        final Vibrator v = sVibrator;
+        if (v == null || !v.hasVibrator()) return;
+        v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+    }
+
+    // ---- The progress screen ------------------------------------------------------------------------------------
+    // While the start prepares the game (its shaders, then its graphics pipelines, which the game waits for), a screen
+    // over the game's says how far it is, in place of a black screen. The native side (des_prework.cpp) gives
+    // "<permille>\t<line>", or null once the game can be played.
+
+    private static native String nativeStartStatus();
+
+    private final Handler mPoll = new Handler(Looper.getMainLooper());
+    private LinearLayout mPrep;
+    private ProgressBar mPrepBar;
+    private TextView mPrepTitle;
+    private TextView mPrepLine;
+    private TextView mPrepNote;
+
+    private int dp(float v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
+    }
+
+    private TextView text(String s, float sp, int color) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setTextColor(color);
+        t.setGravity(Gravity.CENTER);
+        return t;
+    }
+
+    private void showPreparing() {
+        if (mBrokenLibraries || mLayout == null) {
+            return;   // (SDL has shown its own error)
+        }
+        mPrep = new LinearLayout(this);
+        mPrep.setOrientation(LinearLayout.VERTICAL);
+        mPrep.setGravity(Gravity.CENTER);
+        mPrep.setBackgroundColor(Color.BLACK);
+        mPrepTitle = text("Preparing the game", 22, Color.WHITE);
+        mPrep.addView(mPrepTitle);
+        mPrepBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        mPrepBar.setMax(1000);
+        mPrepBar.setIndeterminate(true);
+        LinearLayout.LayoutParams bar = new LinearLayout.LayoutParams(dp(420), ViewGroup.LayoutParams.WRAP_CONTENT);
+        bar.topMargin = dp(20);
+        bar.bottomMargin = dp(12);
+        mPrep.addView(mPrepBar, bar);
+        mPrepLine = text("Starting", 15, Color.LTGRAY);
+        mPrep.addView(mPrepLine);
+        mPrepNote = text("The first start takes a minute or two. Later starts take a few seconds.", 13, Color.GRAY);
+        mPrepNote.setPadding(0, dp(24), 0, 0);
+        mPrep.addView(mPrepNote);
+        mLayout.addView(mPrep, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        mPoll.post(this::pollPreparing);
+    }
+
+    private void pollPreparing() {
+        if (mPrep == null) {
+            return;
+        }
+        String s;
+        try {
+            s = nativeStartStatus();
+        } catch (Throwable t) {
+            Log.e(TAG, "progress screen: " + t);
+            s = null;   // (no way to tell how far the start is: the game's own screen shows)
+        }
+        if (s == null) {
+            mLayout.removeView(mPrep);
+            mPrep = null;
+            return;
+        }
+        int tab = s.indexOf('\t');
+        int permille = -1;
+        try {
+            permille = Integer.parseInt(tab < 0 ? s : s.substring(0, tab));
+        } catch (NumberFormatException e) {
+            // (a line only)
+        }
+        if (permille == -2) {   // the renderer could not start (nativeStartStatus): say so and why, and stay
+            mPrepTitle.setText("The game could not start its graphics");
+            mPrepBar.setVisibility(View.GONE);
+            mPrepLine.setText(tab < 0 ? "" : s.substring(tab + 1));
+            mPrepNote.setText("This device's graphics may not run the game. Close the app to leave.");
+            Log.w(TAG, "the graphics could not start: " + mPrepLine.getText());
+            return;
+        }
+        mPrepBar.setIndeterminate(permille < 0);
+        if (permille >= 0) {
+            mPrepBar.setProgress(permille);
+        }
+        mPrepLine.setText(tab < 0 ? "" : s.substring(tab + 1));
+        mPoll.postDelayed(this::pollPreparing, 200);
+    }
+
+    private void setupEnvironment() {
+        try {
+            File files = getFilesDir();
+            File home = new File(Environment.getExternalStorageDirectory(), "Soulbrandt");   // (the fixed folder name)
+            Os.setenv("DES_ANDROID_FILES", files.getAbsolutePath(), true);
+            Os.setenv("DES_ANDROID_HOME", home.getAbsolutePath(), true);
+            Os.setenv("PS3_GAME_MODULE", new File(files, "des_game.so").getAbsolutePath(), true);
+            // (the menus' settings.ini, logs and problem reports: the same visible folder)
+            Os.setenv("DES_DATA_DIR", home.getAbsolutePath(), false);
+            takeInSent(files);
+            Log.i(TAG, "DES_ANDROID_FILES=" + files + " DES_ANDROID_HOME=" + home);
+            // (The native side reads the developer knobs in <home>/knobs.txt: plat_android.c.)
+        } catch (Exception e) {
+            Log.e(TAG, "environment setup failed: " + e);
+        }
+    }
+
+    // ---- What the PC sent ---------------------------------------------------------------------------------------
+    // The PC's "Install on my Android device" (android_send.cpp, docs/203 section 7) puts the module, its pipeline
+    // lists, setup's prepared copies and the game in the sent folder (below). The module and the lists are copied into
+    // the app's own folder (a library loads only from there) when they differ in size or time; the game and the copies
+    // are read in place. A developer's knobs.txt, read later on the native side, still names other folders.
+
+    private static void takeInSent(File files) throws Exception {
+        File sent = new File(Environment.getExternalStorageDirectory(), "Soulbrandt-Android");   // (the fixed folder name)
+        if (!sent.isDirectory()) {
+            return;
+        }
+        try {
+            copyIfNew(new File(sent, "des_game.so"), new File(files, "des_game.so"), true);
+            File[] lists = new File(sent, "pso_index").listFiles((dir, name) -> name.endsWith(".tsv"));
+            if (lists != null && lists.length > 0) {
+                File into = new File(files, "setup/port/data/pso_index");
+                into.mkdirs();
+                for (File f : lists) {
+                    copyIfNew(f, new File(into, f.getName()), false);
+                }
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "taking in the sent files failed: " + t);
+        }
+        File game = new File(sent, "game");
+        File inputs = new File(sent, "inputs");
+        if (new File(game, "PS3_GAME").isDirectory() && inputs.isDirectory()) {
+            Os.setenv("PS3_VFS_ROOT", game.getAbsolutePath(), false);
+            Os.setenv("PS3_EDAT_PLAIN", inputs.getAbsolutePath(), false);
+            Os.setenv("DES_ANDROID_ELF", new File(inputs, "PS3_GAME/USRDIR/EBOOT.elf").getAbsolutePath(), false);
+        }
+    }
+
+    // `from` into `to` by way of a .part file, when `to` is missing or differs in size or time; then read-only for a
+    // library.
+    private static void copyIfNew(File from, File to, boolean readOnly) throws Exception {
+        if (!from.isFile()) {
+            return;
+        }
+        if (to.isFile() && to.length() == from.length() && to.lastModified() == from.lastModified()) {
+            return;
+        }
+        File part = new File(to.getPath() + ".part");
+        Files.copy(from.toPath(), part.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        part.setLastModified(from.lastModified());
+        Files.move(part.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        if (readOnly) {
+            to.setWritable(false, false);
+        }
+        Log.i(TAG, "took in " + from + " (" + from.length() + " bytes)");
+    }
+
+    // ---- Why the last run ended ---------------------------------------------------------------------------------
+    // A phone shows no crash dialog from a second program. Android 11 and later keep why each process ended: when the
+    // newest one ended in a crash, the low-memory killer or the like, this writes it to the data folder's reports/
+    // last-exit.txt (and a native crash's trace to last-exit-trace.bin), and the menus (last_exit.cpp) tell the player
+    // at the start. Handed over in files, not setenv: native code does not see Java's environment under the emulator.
+
+    private static String exitWord(int reason) {
+        switch (reason) {
+            case ApplicationExitInfo.REASON_CRASH:
+                return "crash";
+            case ApplicationExitInfo.REASON_CRASH_NATIVE:
+                return "native crash";
+            case ApplicationExitInfo.REASON_LOW_MEMORY:
+                return "low memory";
+            case ApplicationExitInfo.REASON_ANR:
+                return "not responding";
+            case ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE:
+                return "too many resources";
+            case ApplicationExitInfo.REASON_INITIALIZATION_FAILURE:
+                return "failed to start";
+            default:
+                return null;   // (swiped away, the game's own exit, a system restart: not a problem to report)
+        }
+    }
+
+    private static long readLong(File f) {
+        try {
+            return Long.parseLong(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim());
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private void noteLastExit() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return;
+        }
+        try {
+            if (!Environment.isExternalStorageManager()) {
+                return;   // (the visible folder cannot be written yet: the next start)
+            }
+            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            List<ApplicationExitInfo> list = am.getHistoricalProcessExitReasons(getPackageName(), 0, 1);
+            if (list == null || list.isEmpty()) {
+                return;
+            }
+            ApplicationExitInfo info = list.get(0);
+            long stamp = info.getTimestamp();
+            File handled = new File(getFilesDir(), "last-exit-handled.txt");
+            if (stamp <= readLong(handled)) {
+                return;
+            }
+            String word = exitWord(info.getReason());
+            if (info.getReason() == ApplicationExitInfo.REASON_LOW_MEMORY
+                    && info.getImportance() > ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE) {
+                word = null;   // (closed for memory while in the background, the player in another app: no crash)
+            }
+            if (word != null) {
+                File reports = new File(new File(Environment.getExternalStorageDirectory(), "Soulbrandt"), "reports");   // (the fixed folder name)
+                reports.mkdirs();
+                String description = info.getDescription();
+                String text = "reason: " + word + "\n"
+                        + "description: " + (description == null ? "" : description.replace('\n', ' ')) + "\n"
+                        + "timestamp: " + stamp + "\n"
+                        + "time: " + Instant.ofEpochMilli(stamp) + "\n"
+                        + "pid: " + info.getPid() + "\n"
+                        + "pss_kb: " + info.getPss() + "\n"
+                        + "rss_kb: " + info.getRss() + "\n"
+                        + "status: " + info.getStatus() + "\n"
+                        + "importance: " + info.getImportance() + "\n";
+                Files.write(new File(reports, "last-exit.txt").toPath(), text.getBytes(StandardCharsets.UTF_8));
+                File trace = new File(reports, "last-exit-trace.bin");
+                InputStream in = info.getReason() == ApplicationExitInfo.REASON_CRASH_NATIVE
+                        ? info.getTraceInputStream() : null;
+                if (in != null) {
+                    try (InputStream src = in) {
+                        Files.copy(src, trace.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    }
+                } else {
+                    trace.delete();   // (one left from an exit nobody handled: not this one's)
+                }
+                Log.i(TAG, "the last run ended: " + word);
+            }
+            Files.write(handled.toPath(), Long.toString(stamp).getBytes(StandardCharsets.UTF_8));
+        } catch (Throwable t) {
+            Log.e(TAG, "last exit note failed: " + t);
+        }
+    }
+
+    private void askForAllFilesAccess() {
+        if (Environment.isExternalStorageManager()) {
+            return;
+        }
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Exception e) {
+            Log.e(TAG, "all-files access screen failed: " + e);
+        }
+    }
+}

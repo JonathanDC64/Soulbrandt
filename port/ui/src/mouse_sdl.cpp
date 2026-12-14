@@ -49,6 +49,7 @@ constexpr UINT WM_DES_CURSOR = WM_APP + 0x5E;        // the cursor's shape: wp =
 constexpr UINT WM_DES_OWN_CURSOR = WM_APP + 0x5F;    // the UI's own cursor came (wp 1) or went (0): shown or hidden
 constexpr UINT WM_DES_CLIP_SET = WM_APP + 0x60;      // hand sClipSet to the desktop's clipboard
 constexpr UINT WM_DES_CLIP_GET = WM_APP + 0x61;      // read the desktop's clipboard into sClipGot: wp = the ask's number
+constexpr UINT WM_DES_TEXT_INPUT = WM_APP + 0x62;    // the on-screen keyboard: wp 1 shown for the field in sTextBox, 0 down
 constexpr UINT WM_RSX_MOUSE_MOTION = WM_APP + 0x53;  // the runtime's relative motion: wp = x, lp = y (signed)
 
 // Presented frames without a take of the counts after which the game's camera counts as not running (mouse.cpp).
@@ -70,6 +71,11 @@ std::string sClipSet;            // the text to copy, the latest
 std::string sClipGot;            // the desktop's text, for the ask numbered sClipAnswered
 unsigned long long sClipAsked = 0, sClipAnswered = 0;
 bool sClipOk = false;            // the answer had text
+
+// The on-screen keyboard (text_input, Android): the render thread asks, the window's thread shows or hides it.
+std::mutex sTextLock;
+float sTextBox[4] = {};  // the field, as fractions of the picture: x, y, width, height
+int sTextKind = 0;       // 0 text, 1 digits, 2 a password
 
 // The window's thread only.
 SDL_Window* sWindow = nullptr;
@@ -199,6 +205,43 @@ void on_button(int i, bool down) {
     }
 }
 
+#if defined(__ANDROID__)
+// The window's thread: the on-screen keyboard shown for the field in sTextBox, or put away. (Off Android, text input
+// is on for the window's whole life, rsxc_window.inc, and the desktop's keyboard needs nothing.)
+void text_input_now(bool on) {
+    if (!sWindow) return;
+    if (!on) {
+        SDL_StopTextInput(sWindow);
+        return;
+    }
+    float box[4];
+    int kind;
+    {
+        std::lock_guard<std::mutex> lock(sTextLock);
+        std::memcpy(box, sTextBox, sizeof box);
+        kind = sTextKind;
+    }
+    int w = 0, h = 0;
+    SDL_GetWindowSize(sWindow, &w, &h);
+    const SDL_Rect rect{int(box[0] * w), int(box[1] * h), int(box[2] * w) + 1, int(box[3] * h) + 1};
+    SDL_SetTextInputArea(sWindow, &rect, 0);
+    // Shown whatever SDL makes of the keyboards: a handheld's buttons can count as one, and "auto" then shows nothing.
+    // (Android itself keeps it down while a real keyboard is attached, if the player set it so.)
+    SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "1");
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetNumberProperty(props, SDL_PROP_TEXTINPUT_TYPE_NUMBER,
+                          kind == 1   ? SDL_TEXTINPUT_TYPE_NUMBER
+                          : kind == 2 ? SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_HIDDEN
+                                      : SDL_TEXTINPUT_TYPE_TEXT);
+    SDL_SetNumberProperty(props, SDL_PROP_TEXTINPUT_CAPITALIZATION_NUMBER, SDL_CAPITALIZE_NONE);
+    SDL_SetBooleanProperty(props, SDL_PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN, false);
+    SDL_SetBooleanProperty(props, SDL_PROP_TEXTINPUT_MULTILINE_BOOLEAN, false);  // Enter ends the field
+    if (!SDL_StartTextInputWithProperties(sWindow, props))
+        std::fprintf(stderr, "[mouse] on-screen keyboard: not shown: %s\n", SDL_GetError());
+    SDL_DestroyProperties(props);
+}
+#endif
+
 }  // namespace
 
 namespace ui::mouse {
@@ -271,6 +314,12 @@ bool wndproc(void* hwnd, unsigned msg, unsigned long long wp, long long lp, long
         *result = 0;
         return true;
     }
+#if defined(__ANDROID__)
+    case WM_DES_TEXT_INPUT:
+        text_input_now(wp != 0);
+        *result = 0;
+        return true;
+#endif
     case WM_DES_OWN_CURSOR:  // (relative mouse mode, mouse look, hides it whatever this says)
         sOwnCursor = wp != 0;
         cursor_again();
@@ -359,6 +408,20 @@ bool set_clipboard(const char* text) {
     }
     rsx_d3d12_post_message(WM_DES_CLIP_SET, 0, 0);
     return true;
+}
+
+void text_input(bool on, float x, float y, float w, float h, int kind) {
+#if defined(__ANDROID__)
+    if (!sWindowUp.load()) return;
+    if (on) {
+        std::lock_guard<std::mutex> lock(sTextLock);
+        sTextBox[0] = x, sTextBox[1] = y, sTextBox[2] = w, sTextBox[3] = h;
+        sTextKind = kind;
+    }
+    rsx_d3d12_post_message(WM_DES_TEXT_INPUT, on ? 1 : 0, 0);
+#else
+    (void)on, (void)x, (void)y, (void)w, (void)h, (void)kind;
+#endif
 }
 
 bool get_clipboard(std::string& text) {

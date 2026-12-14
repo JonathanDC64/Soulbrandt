@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <type_traits>
 
 namespace ui::rows {
@@ -181,6 +182,18 @@ bool step(const RowDesc& row, int dir) {
             [](const auto&) { return false; },
         },
         row.kind);
+}
+
+bool set_fill(const RowDesc& row, float fill) {
+    const auto* kind = std::get_if<NumberRow>(&row.kind);
+    if (!kind || !steps(row) || !kind->set || !kind->get || kind->max <= kind->min) return false;
+    const int unit = std::max(kind->step, 1);
+    const float span = static_cast<float>(kind->max - kind->min);
+    const int units = static_cast<int>(std::lround(std::clamp(fill, 0.f, 1.f) * span / static_cast<float>(unit)));
+    const int next = std::clamp(kind->min + units * unit, kind->min, kind->max);
+    if (next == kind->get()) return false;
+    kind->set(next);
+    return true;
 }
 
 Enter enter(const RowDesc& row) {

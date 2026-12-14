@@ -38,7 +38,8 @@
  * The presses go in through cellPad's title hook (des_mm_pad_buttons, from
  * des_options.cpp), so the game sees them exactly as a pad's, sounds and all.
  *
- * Experimental: off unless DES_MENU_MOUSE=1 (Settings, Controls). DES_MENU_MOUSE_LOG=1
+ * Experimental: off unless DES_MENU_MOUSE=1 (Settings, Controls), or the touch
+ * controls show (Android: a tap clicks, docs/204). DES_MENU_MOUSE_LOG=1
  * prints the menus each time they change (and those left out, and why), and
  * each walk and slide; 2 the arrow pieces too; 3 every visible dialog with its
  * pieces. DES_MENU_MOUSE_PRESS is the frames a press is held. A test run clicks
@@ -48,8 +49,10 @@
 #include "des_region.h"      /* DES_AT: the running disc's addresses */
 #include "des_game_calls.h"
 #include "ps3emu/ps3_knob.h"
+#include "ui/include/des_ui.h"   /* des_touch_controls_on */
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -62,6 +65,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 extern "C" unsigned des_flip_count(void);                                       /* des_options.cpp */
@@ -352,10 +356,12 @@ struct Menu {
 
 /* ---- The game's thread: the frame's draws and the menus in them. ---- */
 
-int s_on = 0, s_log = 0, s_walk_only = 0;
+std::atomic<int> s_on{0};   /* (des_menu_mouse_open reads it on the UI's thread) */
+int s_log = 0, s_walk_only = 0;
 std::vector<Drawn> s_draws;
 thread_local unsigned t_pad_reads = 0;   /* the pad reads this thread made (des_mm_pad_buttons, each read of pad 0) */
 std::vector<Menu> s_menus;
+std::unordered_set<uint64_t> s_bit_seen;   /* menus (by key) seen taking the pad by the game's input bit */
 std::string s_menu_sig;
 
 struct Piece {
@@ -406,6 +412,8 @@ void log_spots(const Menu& m)
 
 /* The menus each time they change, and those left out (a menu over the one the player looks at shows here), with
  * the pass's draws. A left-out line reads "vt 0x...," so a test's "vt 0x... z" finds only the menus kept. */
+bool takes_pad(const Menu& m);
+
 void log_menus(const std::vector<Menu>& menus, const std::vector<LeftOut>& left, size_t draws)
 {
     std::string sig;
@@ -435,8 +443,9 @@ void log_menus(const std::vector<Menu>& menus, const std::vector<LeftOut>& left,
     fprintf(stderr, "[mm] f%u menus: %zu (%zu left out; %zu draws)\n", des_flip_count(), menus.size(), left.size(),
             draws);
     for (const Menu& m : menus) {
-        fprintf(stderr, "[mm]   0x%08X vt 0x%08X%s%s z %d, %zu spots, on %d:", m.owner, vm_read32(m.owner),
-                m.stay ? " (stay)" : "", m.tabs ? " (tabs)" : "", m.z, m.spots.size(), m.cur);
+        fprintf(stderr, "[mm]   0x%08X vt 0x%08X%s%s%s z %d, %zu spots, on %d:", m.owner, vm_read32(m.owner),
+                m.stay ? " (stay)" : "", m.tabs ? " (tabs)" : "", m.stay || takes_pad(m) ? "" : " (no pad)", m.z,
+                m.spots.size(), m.cur);
         log_spots(m);
     }
     for (const LeftOut& l : left) {
@@ -864,6 +873,8 @@ void build_menus(ppu_context* ctx)
             owner->spots.push_back(s);
         }
     }
+    for (const Menu& m : menus)
+        if (!m.stay && takes_pad(m)) s_bit_seen.insert(m.key);
     if (s_log) log_menus(menus, left, n);
     s_menus.swap(menus);
 }
@@ -873,15 +884,21 @@ void build_menus(ppu_context* ctx)
 struct PubSpot {
     float box[4];
     int menu, spot;
+    bool unequip;   /* an equipment slot: a middle click (a finger held on it) unequips (#746) */
+    bool slider;    /* a slider: a finger that comes down on it drags its thumb (the touch controls) */
 };
 std::mutex s_pub_mu;
 std::vector<PubSpot> s_pub;   /* the menus' spots, the top menu's first */
 bool s_pub_open;
+bool s_pub_reach = true;   /* the menus take clicks: no screen found has the pad (pad_elsewhere) */
 unsigned s_pub_flip;   /* the flip it was made at: none drawn for long, no menu */
 constexpr unsigned kStaleFlips = 30;
 
+bool pad_elsewhere();
+
 void publish()
 {
+    const bool elsewhere = pad_elsewhere();
     std::vector<int> order(s_menus.size());
     for (size_t i = 0; i < order.size(); i++) order[i] = (int)i;
     std::sort(order.begin(), order.end(), [](int a, int b) { return s_menus[a].z > s_menus[b].z; });
@@ -892,11 +909,15 @@ void publish()
             memcpy(p.box, s_menus[mi].spots[k].box, sizeof p.box);
             p.menu = mi;
             p.spot = (int)k;
+            p.unequip = !elsewhere && grid_spot(s_menus[mi].spots[k]) &&
+                        vm_read32(s_menus[mi].owner) == DES_AT(kEquipSlotsVt);   /* (as kEvMiddle checks) */
+            p.slider = !elsewhere && s_menus[mi].spots[k].slider != 0;
             pub.push_back(p);
         }
     std::lock_guard<std::mutex> lk(s_pub_mu);
     s_pub.swap(pub);
     s_pub_open = !s_menus.empty();
+    s_pub_reach = !elsewhere;
     s_pub_flip = des_flip_count();
 }
 
@@ -980,6 +1001,22 @@ struct Learnt {
 };
 std::unordered_map<uint64_t, Learnt> s_learnt;
 
+/* A page bar is shown (the pause menu's): R2 and L2 turn its pages, so for the menus on a page they are no column
+ * buttons. A walk on the inventory's tabs that Right and R1 did not move (the list busy with a command) went on to
+ * R2 and turned the page to the equipment. */
+bool bar_shown()
+{
+    for (const Menu& m : s_menus)
+        if (m.stay) return true;
+    return false;
+}
+
+/* Of kColPairs, the one learnt for a menu, while R2 and L2 are no column buttons: the first. */
+int col_pairs_from(const Learnt& l)
+{
+    return l.pair % 3 == 2 && bar_shown() ? 0 : l.pair % 3;
+}
+
 struct Walk {
     bool on = false;
     uint32_t owner = 0;
@@ -1037,6 +1074,7 @@ const Menu* menu_of(uint32_t owner, bool stay)
 }
 
 void start_slide(const Menu& m, const Spot& s, float target);
+bool pad_elsewhere();
 
 void walk_end(const char* why)
 {
@@ -1063,6 +1101,10 @@ void walk_step()
         }
     }
     if (pressing()) return;
+    if (!w.stay && pad_elsewhere()) {   /* a screen not found took the pad on the way: the presses would go to it */
+        walk_end("a screen not found has the pad");
+        return;
+    }
     if (m->cur < 0) {
         if (++w.off_spot > kOffSpotMax) walk_end("the cursor is not on a spot");
         return;
@@ -1086,7 +1128,7 @@ void walk_step()
             w.retries++, w.retries_all++;   /* the page before is still turning: the same button again */
         } else if (!moved_r && !moved_c) {
             if (w.axis == 0) w.rows_dead = true;
-            else if (++l.pair >= (w.stay ? 2 : 3)) l.pair = 0, w.cols_dead = true;
+            else if (++l.pair >= (w.stay || bar_shown() ? 2 : 3)) l.pair = 0, w.cols_dead = true;
             if (s_log) fprintf(stderr, "[mm] walk: the %s did not move it\n", w.axis ? "column buttons" : "up/down");
         } else {
             if (w.axis == 0 && !moved_r && moved_c && !l.across) l.across = true;   /* rows run across: learnt */
@@ -1123,7 +1165,7 @@ void walk_step()
         times = std::abs(d_ud);
     } else if (d_lr && !w.cols_dead) {
         w.axis = 1;
-        const unsigned* pair = w.stay ? kStayPairs[l.pair % 2] : kColPairs[l.pair % 3];
+        const unsigned* pair = w.stay ? kStayPairs[l.pair % 2] : kColPairs[col_pairs_from(l)];
         b = d_lr > 0 ? pair[0] : pair[1];
         times = std::abs(d_lr);
     }
@@ -1159,7 +1201,7 @@ void start_walk(const Menu& m, const Spot& s)
 const unsigned* col_pair(const Menu& m)
 {
     const Learnt& l = s_learnt[m.key];
-    return m.stay ? kStayPairs[l.pair % 2] : kColPairs[l.pair % 3];
+    return m.stay ? kStayPairs[l.pair % 2] : kColPairs[col_pairs_from(l)];
 }
 
 /* The button an arrow presses. */
@@ -1458,6 +1500,37 @@ bool cat_owner(uint32_t vt, CatOwner& o)
     return true;
 }
 
+/* The menu's dialog takes the pad now (the game's input asks the same bit). Category tabs go by their owner, the
+ * list drawn for the category they show; tabs whose owner is not drawn count as taking it. */
+bool takes_pad(const Menu& m)
+{
+    if (vm_read32(m.owner) == DES_AT(kInvTabsVt)) {
+        const int var = (int)vm_read32(m.owner + kTabVar);
+        for (const Drawn& d : s_draws) {
+            CatOwner c;
+            if (d.vis && cat_owner(d.vt, c) && (int)vm_read32(d.dlg + kCatVar) == var)
+                return (vm_read32(d.dlg + kDlgInput) & 0x80000000u) != 0;
+        }
+        return true;
+    }
+    return (vm_read32(m.owner + kDlgInput) & 0x80000000u) != 0;
+}
+
+/* A screen not found has the pad: menus are shown (the pause menu's bar aside) and none of them takes it, as when
+ * the inventory's command opens a screen of its own over the list. A click then presses nothing: the list's rows
+ * would walk that screen's cursor, and the column buttons' L2 turned the pause menu's page under it. Only menus
+ * seen with the bit before count: some never set it (the title's menu), and walk as before. */
+bool pad_elsewhere()
+{
+    bool any = false;
+    for (const Menu& m : s_menus) {
+        if (m.stay) continue;
+        if (takes_pad(m) || !s_bit_seen.count(m.key)) return false;
+        any = true;
+    }
+    return any;
+}
+
 /* A click on another category (m the tabs): the category change one press makes, from the tab beside the one
  * clicked. The tabs take one step a frame, so two presses showed the category between for a frame; here the tabs
  * are first set to that neighbour, with the list's place kept for the category left as the step keeps it, and the
@@ -1670,6 +1743,12 @@ void handle_events(ppu_context* ctx)
             if (!spot_at(e.x, e.y, mi, si) || mi >= (int)s_menus.size()) break;
             const Menu& m = s_menus[mi];
             if (si >= (int)m.spots.size()) break;
+            if (pad_elsewhere()) {
+                if (s_log)
+                    fprintf(stderr, "[mm] click on %d_%d of 0x%08X: a screen not found has the pad, nothing pressed\n",
+                            m.spots[si].r, m.spots[si].c, m.owner);
+                break;
+            }
             const Spot& sp = m.spots[si];
             const int dir = sp.field ? (e.x < (sp.box[0] + sp.box[2]) * 0.5f ? -1 : 1) : sp.arrow;   /* (a value's half) */
             if (dir) {   /* an arrow: its button, held while the mouse button is */
@@ -1736,7 +1815,7 @@ void handle_events(ppu_context* ctx)
             if (!spot_at(e.x, e.y, mi, si) || mi >= (int)s_menus.size()) break;
             const Menu& m = s_menus[mi];
             if (si >= (int)m.spots.size() || !grid_spot(m.spots[si]) ||
-                vm_read32(m.owner) != DES_AT(kEquipSlotsVt))
+                vm_read32(m.owner) != DES_AT(kEquipSlotsVt) || pad_elsewhere())
                 break;
             stop_slide();
             drop_presses();
@@ -1749,7 +1828,7 @@ void handle_events(ppu_context* ctx)
             stop_slide();
             int si;
             const Menu* m = wheel_menu(e.x, e.y, si);
-            if (!m) break;
+            if (!m || pad_elsewhere()) break;
             /* Over a menu of one row (tabs, the pause menu's bar) the wheel steps along it, down to the next, as
              * down a list. Over a row with arrows in a taller menu (a number to change) it turns them, up to the
              * right one (a number goes up). Else it goes up and down. */
@@ -1834,9 +1913,12 @@ void end_frame(ppu_context* ctx)
 /* For each dialog the game draws (des_hud.cpp's wrapper of 0x00F60BD0), on the game's thread. */
 extern "C" void des_mm_draw_enter(ppu_context* ctx, uint32_t dlg)
 {
-    PS3_KNOB(s_on, ps3_env_int("DES_MENU_MOUSE", 0));
+    static int knob = 0;
+    PS3_KNOB(knob, ps3_env_int("DES_MENU_MOUSE", 0));
     PS3_KNOB(s_log, ps3_env_int("DES_MENU_MOUSE_LOG", 0));
-    if (!s_on || !guest_ok(dlg, 4)) return;
+    const int on = knob || des_touch_controls_on();   /* (the touch controls tap in the game's menus: docs/204) */
+    s_on.store(on, std::memory_order_relaxed);
+    if (!on || !guest_ok(dlg, 4)) return;
     /* The first draw after this thread read the pad: the game has begun its next frame, and the pass before is whole.
      * Each frame it reads the pad once, then draws its own layers (the pause menu, the inventory) and then the
      * system's (the prompts, over them). Else, where it read none (a loading screen), a dialog drawn again.
@@ -1902,7 +1984,7 @@ extern "C" unsigned des_mm_pad_buttons(void)
 extern "C" int des_menu_mouse_open(void)
 {
     std::lock_guard<std::mutex> lk(s_pub_mu);
-    return s_pub_open && s_on && des_flip_count() - s_pub_flip < kStaleFlips ? 1 : 0;
+    return s_pub_open && s_on.load(std::memory_order_relaxed) && des_flip_count() - s_pub_flip < kStaleFlips ? 1 : 0;
 }
 
 /* The canvas the picture shows: left, top, right, bottom. */
@@ -1926,6 +2008,36 @@ extern "C" int des_menu_mouse_hit(float x, float y, float box[4])
             return 1;
         }
     return 0;
+}
+
+/* A middle click at (x, y) would unequip there (an equipment slot under it): 1, or 0. The touch controls hold a
+ * finger still on one for it. */
+extern "C" int des_menu_mouse_unequip_at(float x, float y)
+{
+    std::lock_guard<std::mutex> lk(s_pub_mu);
+    if (!s_pub_open || des_flip_count() - s_pub_flip >= kStaleFlips) return 0;
+    for (const PubSpot& p : s_pub)
+        if (inside(p.box, x, y)) return p.unequip ? 1 : 0;
+    return 0;
+}
+
+/* A slider under (x, y): 1, or 0. A finger that comes down on one holds the button and drags its thumb (elsewhere a
+ * moving finger scrolls the list). */
+extern "C" int des_menu_mouse_slider_at(float x, float y)
+{
+    std::lock_guard<std::mutex> lk(s_pub_mu);
+    if (!s_pub_open || des_flip_count() - s_pub_flip >= kStaleFlips) return 0;
+    for (const PubSpot& p : s_pub)
+        if (inside(p.box, x, y)) return p.slider ? 1 : 0;
+    return 0;
+}
+
+/* 0 while the menus shown take no clicks (a screen not found has the pad): the touch controls then show the pad's
+ * arrows. 1 otherwise, and with no menu. */
+extern "C" int des_menu_mouse_reach(void)
+{
+    std::lock_guard<std::mutex> lk(s_pub_mu);
+    return !s_pub_open || s_pub_reach ? 1 : 0;
 }
 
 extern "C" void des_menu_mouse_click(float x, float y) { post({kEvClick, x, y, 0}); }

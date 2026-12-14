@@ -34,7 +34,7 @@ Date: 2026-10-27. Status: experimental, off by default (Settings > Controls > Mo
 | `DES_MENU_MOUSE` | `0` | `1`: the mouse in the game's menus (experimental). `0`: the game's menus take no mouse, and the buttons and wheel are the keyboard layout's. Its row is Mouse in game menus (experimental). Live. |
 | `DES_MENU_MOUSE_PRESS` | `1` | Frames (and pad packets) each of the clicks' presses is held, and let go after (section 3). |
 | `DES_MENU_MOUSE_WALK` | `0` | `1`: every click walks, also in the menus a click selects at once (section 3.1). For a test against the walk. |
-| `DES_MENU_MOUSE_LOG` | `0` | `1`: the menus found, each time they change and once their spots come to rest after a slide, and each walk. It also lists the menus left out, with why (`under` a higher menu's spots, `beneath` a menu over it) and the menu they went for, and the pass's draws, and the dialogs left out as faded out (section 2). When the mouse stops in a menu, that tells a menu over it from one not found. `2`: also the arrow pieces on screen. `3`: also every visible dialog with its pieces, each time the set changes (the census used to learn a screen). |
+| `DES_MENU_MOUSE_LOG` | `0` | `1`: the menus found, each time they change and once their spots come to rest after a slide, and each walk. It also lists the menus left out, with why (`under` a higher menu's spots, `beneath` a menu over it) and the menu they went for, and the pass's draws, and the dialogs left out as faded out (section 2). When the mouse stops in a menu, that tells a menu over it from one not found. A menu whose dialog does not take the pad at that moment reads `(no pad)` (one sliding in, or one under a screen not found). `2`: also the arrow pieces on screen. `3`: also every visible dialog with its pieces, each time the set changes (the census used to learn a screen). |
 
 Tests click with the UI's `DES_UI_MOUSE` (des_ui.cpp): over a menu of the game, `x,y` moves the pointer there (back
 buffer pixels), `down`/`up` are the left button, `rdown`/`rup` the right one, `mdown`/`mup` the middle one,
@@ -208,6 +208,15 @@ once instead, and the walk only presses Cross.
 - What each menu's buttons do is learnt as it walks, by the owner's class and the host piece's name: right and left,
   or R1 and L1, or R2 and L2 for the columns (tried in that order when one does not move the cursor), and whether
   the spots' rows run across (down and up change the second number). The pause menu's stay bar starts with R2/L2.
+  While a stay bar shows, R2 and L2 are never tried for the columns of a menu on its page: the pause menu turns its
+  pages with them. After one of the inventory's commands the list keeps the pad but its categories are locked (Back
+  ends that), and a click on a category pressed Right, R1, then R2, which turned the page to the equipment.
+- A screen the mouse does not find can take the pad over the menus it shows. Each menu seen taking the pad (the
+  dialog's input bit, +0xA0 bit 31, the one the game's input asks) is remembered by its key. When every menu shown
+  (a stay bar aside) is one of those and none takes the pad now, a click, the middle click and the wheel press
+  nothing (the log says `a screen not found has the pad, nothing pressed`), and a walk under way ends: its presses
+  would walk that screen's cursor and Cross would confirm in it. Menus never seen with the bit (the title's menu
+  never sets it) walk as before. The pad's buttons work that screen, and Back (right click) still presses Circle.
 - An arrow (or a value field's half) on the cursor's row presses its button, held while the mouse button is down:
   the game repeats it as it does a held D-pad. One on another row (Class ▶ while the cursor is on Name) walks there
   first, then presses.

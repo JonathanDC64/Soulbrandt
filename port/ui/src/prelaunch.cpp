@@ -3,6 +3,8 @@
 // the game booting behind it.
 #include "prelaunch.hpp"
 
+#include "android_send.hpp"
+#include "android_send_window.hpp"
 #include "app.hpp"
 #include "event.hpp"
 #include "host.hpp"
@@ -16,6 +18,7 @@
 #include "settings.hpp"
 #include "setup_folder.hpp"
 #include "start_sword.hpp"
+#include "touch_controls.hpp"
 #include "menu_pages.hpp"
 #include "menu_shell.hpp"
 #include "ui.hpp"
@@ -194,6 +197,17 @@ void Prelaunch::build_menu_buttons() {
         push(menu::screen_alone("Seamless co-op"));
     });
     apply_intro_animation(mMenuButtons.back()->root(), "delay-5");
+
+    // Only once setup's data folder has an android/ folder (setup's Android build): send the app and the game to a
+    // phone (docs/203 section 7).
+    if (android_send::available()) {
+        mMenuButtons.push_back(std::make_unique<Button>(menuList, "Android"));
+        mMenuButtons.back()->on_pressed([] {
+            play_sound(kSoundWindowOpen);
+            open_android_send();
+        });
+        apply_intro_animation(mMenuButtons.back()->root(), "delay-5");
+    }
 
     // Hidden until the update check finds a newer release (show_update), marked (.update) so it stands out; the note
     // at the top right (update-note) opens the same.
@@ -456,7 +470,8 @@ void Prelaunch::update() {
         set_text_content(mVersion, kVersion);
     }
     if (mHint != nullptr) {
-        set_text_content(mHint, Rml::String("In the game, F1 or ") +
+        set_text_content(mHint, Rml::String(touch::wanted() ? "In the game, the Menu button at the top right or "
+                                                            : "In the game, F1 or ") +
                                     input::chord_label(settings::get_int("pad_menu_chord")) + " opens the menu.");
     }
     update_prompts();

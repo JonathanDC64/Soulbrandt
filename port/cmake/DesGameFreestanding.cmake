@@ -63,9 +63,11 @@ if(NOT WIN32)
     target_sources(des_game PRIVATE "${PS3RECOMP_DIR}/runtime/ppu/game_libc.c")
     target_include_directories(des_game BEFORE PRIVATE "${DES_GAME_LIBC}")
     target_compile_definitions(des_game PRIVATE PS3_GAME_FREESTANDING)
-    set(_des_fs_tls -ftls-model=initial-exec)   # (none on a Mac: see the top)
+    set(_des_fs_tls -ftls-model=initial-exec)   # (none on a Mac: see the top; global-dynamic on Android: below)
     if(APPLE)
         set(_des_fs_tls "")
+    elseif(ANDROID)
+        set(_des_fs_tls -ftls-model=global-dynamic -g0)   # (-g0: the NDK's toolchain file adds -g)
     endif()
     target_compile_options(des_game PRIVATE -nostdlibinc -fvisibility=hidden ${_des_fs_tls}
         -fno-stack-protector $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti> $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>
@@ -74,6 +76,17 @@ if(NOT WIN32)
         target_link_options(des_game PRIVATE -nostdlib -fuse-ld=lld "${DES_GAME_SYSTEM_TBD}")
         message(STATUS "des_boot: des_game.dylib freestanding: no C library or SDK; C library calls go to the host "
                        "(docs/178 2.6)")
+    elseif(ANDROID)
+        # 16 KB pages (docs/200). Thread-locals: bionic refuses initial-exec in a library loaded by dlopen. arm64's
+        # -fPIC code uses TLSDESC (no call into the C library). x86-64's calls __tls_get_addr, which only libc.so
+        # has: libc.so is linked as needed, so it is the one NEEDED entry.
+        target_link_options(des_game PRIVATE -nostdlib -fuse-ld=lld -Wl,-z,defs -Wl,-z,now -Wl,--build-id=sha1
+            -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384)
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+            target_link_options(des_game PRIVATE -Wl,--as-needed -lc)
+        endif()
+        message(STATUS "des_boot: des_game.so freestanding on Android: no C++ library; C library calls go to the "
+                       "host (docs/200)")
     else()
         target_link_options(des_game PRIVATE -nostdlib -fuse-ld=lld -Wl,-z,defs -Wl,-z,now -Wl,--build-id=sha1)
         message(STATUS "des_boot: des_game.so freestanding: no C library; C library calls go to the host (docs/87)")

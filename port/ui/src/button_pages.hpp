@@ -123,6 +123,7 @@ struct Single {
     int pad = -1;        // a pad's button (kPadNames index); -1 with a pad's kind: the D-pad
     unsigned dpad = 0;   // the D-pad's ways lit: bit 0 up, 1 right, 2 down, 3 left
     Key key;             // Kind::Keyboard: the key or mouse button (its in and label)
+    bool bare = false;   // the touch controls': a pad's shape alone in white, no button under it (the element tints it)
     bool operator==(const Single&) const = default;
 };
 // Its width over its height: 1, or more for a key whose name needs a wider cap ("Enter").
