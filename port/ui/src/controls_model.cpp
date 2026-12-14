@@ -47,6 +47,9 @@ const Target kTargets[] = {
     {"cross", "Action (Cross)", nullptr, nullptr},
     {"square", "Use item (Square)", nullptr, nullptr},
     {"triangle", "Two-hand (Triangle)", nullptr, nullptr},
+    {"gesture", "Gestures", nullptr,
+     "Opens the gestures menu without holding Action. Still takes about 3 seconds to appear. "
+     "Choose with Up/Down then press again to confirm."},
     {"up", "Switch spell (Up)", "Equipment", nullptr},
     {"down", "Switch item (Down)", nullptr, nullptr},
     // the port's too (keys_for_pad; des_item_hotkeys.cpp)

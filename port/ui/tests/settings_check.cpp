@@ -247,11 +247,14 @@ int run_case(const std::string& name) {
     } else if (name.rfind("keys-", 0) == 0) {  // the item slot keys
         const std::string pad = env("PAD_KEYS");
         check(pad.find("item") == std::string::npos, "no item rows for cellPad: " + pad);
-        const std::string want = name == "keys-default" ? "1,2,3,4,5"
+        const std::string want = name == "keys-default" || name == "keys-gesture" ? "1,2,3,4,5"
                                  : name == "keys-taken" ? ",2,shift+3,4,5"   // 1 is L2's; the wheel notch is left out
                                                         : ",2,3,4,6";        // keys-changed: slot 1 none, slot 5 on 6
         check(env("DES_ITEM_KEYS") == want, "DES_ITEM_KEYS " + want + ": " + env("DES_ITEM_KEYS"));
         if (name == "keys-taken") check(pad.find("l2=1|lctrl") != std::string::npos, "L2 keeps 1: " + pad);
+        if (name == "keys-gesture")
+            check(pad.find("gesture") == std::string::npos && env("DES_GESTURE_KEYS") == "h",
+                  "Gesture keys stay separate, less Select's G and the wheel notch: " + env("DES_GESTURE_KEYS"));
     } else if (name.rfind("kickpad-", 0) == 0) {  // the Kick row's pad button
         const std::string want_map = name == "kickpad-off"      ? "cross=triangle,triangle=cross"
                                      : name == "kickpad-paddle" ? "r1=r1|paddle1"
@@ -367,6 +370,7 @@ const Case kCases[] = {
     {"keys-default", nullptr, {}},
     {"keys-taken", "keys_layout = souls\nPAD_KEYS = l2=1|lctrl,item3=shift+3|wheelup\n", {}},   // from before the rows
     {"keys-changed", "keys_layout = souls\nPAD_KEYS = item1=none,item5=6\n", {}},
+    {"keys-gesture", "keys_layout = souls\nPAD_KEYS = gesture=g|h|wheelup\n", {}},
     {"kickpad-off", "PAD_MAP = cross=triangle,triangle=cross,kick=paddle1\n", {}},   // Forward attack's original
     {"kickpad-paddle", "DES_KICK = 1\nPAD_MAP = kick=paddle1\n", {}},
     {"kickpad-square", "PAD_MAP = r1=l1,l1=r1,kick=square\nDES_KICK = 1\n", {}},     // (DES_KICK after PAD_MAP)
@@ -430,7 +434,8 @@ int main(int argc, char** argv) {
             {"RSX_BACKEND", "RSX_STATE_DIR", "DES_SETTINGS", "DES_DATA_DIR", "PS3_PIDFILE", "DES_LANGUAGE", "PAD_KEYS",
              "DES_ITEM_KEYS", "TEST_SEAMLESS", "DES_SEAMLESS_INTRO", "DES_SEAMLESS_STUN", "PS3_NP_ONLINE_ID",
              "DES_KIND", "DES_MODS", "DES_MODS_DIR", "PS3_VFS_MODS", "PSNR_SERVER", "PS3_NET_ONLINE",
-             "PS3_NET_P2P_PORT", "PAD_MAP", "DES_KICK", "DES_KICK_PAD"})
+             "PS3_NET_P2P_PORT", "PAD_MAP", "DES_KICK", "DES_KICK_PAD", "DES_GESTURE_KEYS", "DES_ACTION_KEYS",
+             "DES_ACTION_PAD"})
             ps3_setenv(k, "");
         ps3_setenv("DES_RENDERER_GPU", "Test GPU");  // (not this PC's: a case gives the rule's GPU itself)
         ps3_setenv("DES_RENDERER_GPU_ID", "");
