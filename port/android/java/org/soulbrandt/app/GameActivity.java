@@ -50,6 +50,20 @@ public class GameActivity extends SDLActivity {
         // and starts the native thread.
         setupEnvironment();
         noteLastExit();   // (before the native side starts: it looks for the note at its start)
+        String[] problem = moduleProblem(getFilesDir());
+        if (problem != null) {
+            // Nothing of the game's starts: the notice says why. finish() before super.onCreate, which SDL needs
+            // called, so SDL starts no native thread; then this process ends (onDestroy), as SDL runs only once in
+            // a process. The notice has a process of its own (the manifest).
+            mRefused = true;
+            startActivity(new Intent(this, NoticeActivity.class)
+                    .putExtra(NoticeActivity.EXTRA_TITLE, problem[0])
+                    .putExtra(NoticeActivity.EXTRA_TEXT, problem[1]));
+            askForAllFilesAccess();   // (without it the copied files cannot be read: the same notice again)
+            finish();
+            super.onCreate(savedInstanceState);
+            return;
+        }
         VibratorManager vibrators = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
         sVibrator = vibrators != null ? vibrators.getDefaultVibrator() : null;
         super.onCreate(savedInstanceState);
@@ -57,10 +71,15 @@ public class GameActivity extends SDLActivity {
         askForAllFilesAccess();
     }
 
+    private boolean mRefused;   // (a module that does not fit: moduleProblem)
+
     @Override
     protected void onDestroy() {
         mPoll.removeCallbacksAndMessages(null);
         super.onDestroy();
+        if (mRefused) {
+            android.os.Process.killProcess(android.os.Process.myPid());
+        }
     }
 
     // ---- The touch controls' buzz ---------------------------------------------------------------------------------
@@ -220,6 +239,12 @@ public class GameActivity extends SDLActivity {
         }
         try {
             copyIfNew(new File(sent, "des_game.so"), new File(files, "des_game.so"), true);
+            File sentStamp = new File(sent, "des_game.stamp");
+            if (sentStamp.isFile()) {
+                copyIfNew(sentStamp, new File(files, "des_game.stamp"), false);
+            } else if (new File(sent, "des_game.so").isFile()) {
+                new File(files, "des_game.stamp").delete();   // (a module sent without its stamp: not known to fit)
+            }
             File[] lists = new File(sent, "pso_index").listFiles((dir, name) -> name.endsWith(".tsv"));
             if (lists != null && lists.length > 0) {
                 File into = new File(files, "setup/port/data/pso_index");
@@ -257,6 +282,48 @@ public class GameActivity extends SDLActivity {
             to.setWritable(false, false);
         }
         Log.i(TAG, "took in " + from + " (" + from.length() + " bytes)");
+    }
+
+    // ---- The game module's stamp --------------------------------------------------------------------------------
+    // The PC builds the game module from the same scripts and sources as this app, and writes their stamp beside it
+    // (des_game.stamp; module_stamp.py, docs/203 s10). The APK holds its own (assets/module_stamp). A module from
+    // another version would start and then fail in odd ways, so the app runs none whose stamp is missing or differs.
+    // No module at all: the usual start.
+
+    /** Why the module in the app's folder does not fit this app, as a title and a text; null when it fits. */
+    private String[] moduleProblem(File files) {
+        if (!new File(files, "des_game.so").isFile()) {
+            return null;
+        }
+        String want;
+        try (InputStream in = getAssets().open("module_stamp")) {
+            byte[] buf = new byte[128];
+            int n = 0;
+            int r;
+            while (n < buf.length && (r = in.read(buf, n, buf.length - n)) > 0) {
+                n += r;
+            }
+            want = new String(buf, 0, n, StandardCharsets.US_ASCII).trim();
+        } catch (Exception e) {
+            Log.w(TAG, "the APK has no module stamp: the module is not checked");
+            return null;
+        }
+        String have = null;
+        try {
+            have = new String(Files.readAllBytes(new File(files, "des_game.stamp").toPath()), StandardCharsets.US_ASCII)
+                    .trim();
+        } catch (Exception e) {
+            // (no stamp: a module from before stamps, or one sent without it)
+        }
+        if (want.equals(have)) {
+            return null;
+        }
+        Log.w(TAG, "module stamp " + have + " is not this app's " + want + ": the game does not start");
+        return new String[] {
+            "The game files need copying again",
+            "The game files on this device were made for another version of Soulbrandt. Connect this device to your "
+                    + "PC, open Soulbrandt there and copy the game files to it again.",
+        };
     }
 
     // ---- Why the last run ended ---------------------------------------------------------------------------------

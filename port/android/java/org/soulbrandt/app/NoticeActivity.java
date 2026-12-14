@@ -3,7 +3,6 @@ package org.soulbrandt.app;
 import android.app.Activity;
 import android.graphics.Color;
 import android.os.Bundle;
-import android.os.Process;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -60,9 +59,8 @@ public class NoticeActivity extends Activity {
         close();
     }
 
-    // The game's process loaded the app's library without starting it: it ends too, so the next start is a fresh one.
+    // (The game's process has ended already: GameActivity.onDestroy. The next start is a fresh one.)
     private void close() {
         finishAndRemoveTask();
-        Process.killProcess(Process.myPid());
     }
 }

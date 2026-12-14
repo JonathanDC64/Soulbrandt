@@ -60,8 +60,10 @@
             android:noHistory="true"
             android:exported="false" />
 
-        <!-- Why the game cannot start, in place of the game (NoticeActivity.java) -->
+        <!-- Why the game cannot start, in place of the game: in a process of its own, as the game's ends at once
+             (NoticeActivity.java) -->
         <activity android:name="org.soulbrandt.app.NoticeActivity"
+            android:process=":notice"
             android:screenOrientation="sensorLandscape"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
             android:excludeFromRecents="true"

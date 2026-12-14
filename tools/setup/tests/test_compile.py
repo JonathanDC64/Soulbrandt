@@ -643,6 +643,8 @@ class TestAndroid(unittest.TestCase):
     def setUp(self):
         self.t = Tree()
         self.addCleanup(self.t.tmp.cleanup)
+        # The stamp a release gives (the fake tree has no description of its own to sum: module_stamp.py)
+        self.t.put(self.t.src / "release-info.txt", "version=0.0.0\nmodule_stamp=" + "a" * 64 + "\n")
 
     def desc(self):
         d = dict(DESC, system="android", libs=[], link=["-shared", "-o", "des_game.so", "{objects}"], dll="des_game.so")
@@ -707,6 +709,25 @@ class TestAndroid(unittest.TestCase):
         self.t.make(desc=self.desc()).run_all()
         self.assertEqual(self.t.calls("cc"), [])
         self.assertEqual(self.t.calls("ld"), [])
+
+    def test_writes_the_module_stamp(self):
+        """After the link, data/android/des_game.stamp: release-info.txt's stamp, else the tree's own sum (docs/203
+        s10). Written again when the stamp changes though nothing is rebuilt; none for the PC build."""
+        from des_setup import module_stamp
+        stamp = self.t.data / "android" / module_stamp.STAMP_FILE
+        self.t.make().run_all()
+        self.assertFalse((self.t.data / "game" / module_stamp.STAMP_FILE).exists())
+        self.t.make(desc=self.desc()).run_all()
+        self.assertEqual(stamp.read_text(), "a" * 64 + "\n")
+        self.t.calls("cc"), self.t.calls("ld")
+        (self.t.src / "release-info.txt").unlink()
+        self.t.put(self.t.src / module_stamp.DESC, json.dumps(self.desc()))
+        self.t.make(desc=self.desc()).run_all()
+        self.assertEqual(self.t.calls("cc"), [])
+        self.assertEqual(self.t.calls("ld"), [])
+        want = module_stamp.stamp(module_stamp.DiskTree(self.t.src))
+        self.assertNotEqual(want, "a" * 64)
+        self.assertEqual(stamp.read_text(), want + "\n")
 
     def test_pieces_of_the_description_script(self):
         g = self.g
