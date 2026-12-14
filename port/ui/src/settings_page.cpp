@@ -13,11 +13,14 @@
 #include "looks.hpp"
 #include "menu_shell.hpp"
 #include "modal.hpp"
+#include "osk_window.hpp"
 #include "players_page.hpp"
 #include "players_window.hpp"
 #include "privacy_window.hpp"
 #include "settings.hpp"
 #include "stick_preview.hpp"
+#include "touch_controls.hpp"
+#include "ui.hpp"
 
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
@@ -30,6 +33,33 @@
 
 namespace ui {
 namespace {
+
+// The pad keyboard's text (UTF-16) as the rows take it (UTF-8). (Not platform.hpp's: on Windows it brings
+// <windowsx.h>, whose GetFirstChild macro breaks Rml's.)
+std::string to_utf8(const std::u16string& text) {
+    std::string out;
+    for (size_t i = 0; i < text.size(); i++) {
+        unsigned cp = text[i];
+        if (cp >= 0xD800 && cp < 0xDC00 && i + 1 < text.size() && text[i + 1] >= 0xDC00 && text[i + 1] < 0xE000)
+            cp = 0x10000 + ((cp - 0xD800) << 10) + (text[++i] - 0xDC00);
+        if (cp < 0x80) {
+            out += char(cp);
+        } else if (cp < 0x800) {
+            out += char(0xC0 | cp >> 6);
+            out += char(0x80 | (cp & 0x3F));
+        } else if (cp < 0x10000) {
+            out += char(0xE0 | cp >> 12);
+            out += char(0x80 | (cp >> 6 & 0x3F));
+            out += char(0x80 | (cp & 0x3F));
+        } else {
+            out += char(0xF0 | cp >> 18);
+            out += char(0x80 | (cp >> 12 & 0x3F));
+            out += char(0x80 | (cp >> 6 & 0x3F));
+            out += char(0x80 | (cp & 0x3F));
+        }
+    }
+    return out;
+}
 
 // Where Settings was when it last closed, so it opens there again while the game runs (from the F1 menu, the start
 // screen or setup alike): the tab shown, and on each tab the row with the focus, by its label, as rows come and go (a
@@ -435,6 +465,16 @@ void SettingsPage::update() {
     if (mModel.focus() != before) moved();
 
     if (mStopEdit) stop_edit(mCommitEdit);
+#if defined(__ANDROID__)
+    // A pad press while the phone's keyboard types into the field: the typing goes on in the pad keyboard, from the
+    // text so far (touch_controls.hpp).
+    if (mInput && !touch::typing_by_touch()) {
+        if (const RowDesc* row = focused_row()) {
+            const std::string typed = take_field();
+            edit_on_pad_keyboard(*row, typed);
+        }
+    }
+#endif
     if (mInputFocusFrames > 0 && --mInputFocusFrames == 0 && mInput) {
         if (mInput->Focus(true)) {
             if (auto* input = rmlui_dynamic_cast<Rml::ElementFormControlInput*>(mInput)) {
@@ -875,6 +915,13 @@ void SettingsPage::open(const RowDesc& row) {
 void SettingsPage::start_edit() {
     const RowDesc* row = focused_row();
     if (!row || mInput) return;
+#if defined(__ANDROID__)
+    // The last input a controller: the pad keyboard, as Android's own cannot be worked with one (touch_controls.hpp).
+    if (!touch::typing_by_touch()) {
+        edit_on_pad_keyboard(*row, rows::edit_text(*row));
+        return;
+    }
+#endif
     RowView& v = mViews[mModel.focus()];
     Rml::ElementDocument* doc = mHost->GetOwnerDocument();
     Rml::ElementPtr element = doc->CreateElement("input");
@@ -895,16 +942,51 @@ void SettingsPage::start_edit() {
     play_sound(kSoundClick);
 }
 
+// The row's value typed on the pad keyboard (OskWindow) over the page: Done keeps it as Enter in the field would, Back
+// leaves the value as it was.
+void SettingsPage::edit_on_pad_keyboard(const RowDesc& row, const std::string& utf8) {
+    std::u16string text;  // (UTF-8 to UTF-16, the keyboard's text)
+    for (size_t i = 0; i < utf8.size();) {
+        const unsigned char c = static_cast<unsigned char>(utf8[i]);
+        const int n = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : 4;
+        unsigned cp = n == 1 ? c : n == 2 ? c & 0x1F : n == 3 ? c & 0x0F : c & 0x07;
+        for (int k = 1; k < n && i + k < utf8.size(); k++) cp = cp << 6 | (static_cast<unsigned char>(utf8[i + k]) & 0x3F);
+        if (cp <= 0xFFFF) text.push_back(char16_t(cp));
+        i += size_t(n);
+    }
+    const int limit = rows::edit_limit(row);
+    push_document(std::make_unique<OskWindow>(OskWindow::Props{
+        .prompt = row.label,
+        .text = std::move(text),
+        .limit = limit > 0 ? unsigned(limit) : 256u,
+        .onDone =
+            [this, key = row.key](bool ok, const std::u16string& typed) {
+                const RowDesc* now = focused_row();
+                mModel.edit_done();
+                if (ok && now && now->key == key)
+                    play_sound(rows::commit_edit(*now, to_utf8(typed)) ? kSoundItemChange : kSoundClick);
+            },
+    }));
+}
+
+// The field taken off the row: the text typed in it.
+std::string SettingsPage::take_field() {
+    mInputFocusFrames = 0;
+    std::string typed;
+    if (!mInput) return typed;
+    if (auto* input = rmlui_dynamic_cast<Rml::ElementFormControlInput*>(mInput)) typed = input->GetValue();
+    mInputKeys.reset();
+    if (Rml::Element* parent = mInput->GetParentNode()) parent->RemoveChild(mInput);
+    mInput = nullptr;
+    return typed;
+}
+
 void SettingsPage::stop_edit(bool commit) {
     mStopEdit = false;
     mInputFocusFrames = 0;
     if (!mInput) return;
     const RowDesc* row = focused_row();
-    std::string typed;
-    if (auto* input = rmlui_dynamic_cast<Rml::ElementFormControlInput*>(mInput)) typed = input->GetValue();
-    mInputKeys.reset();
-    if (Rml::Element* parent = mInput->GetParentNode()) parent->RemoveChild(mInput);
-    mInput = nullptr;
+    const std::string typed = take_field();
     mModel.edit_done();
     if (commit && row) play_sound(rows::commit_edit(*row, typed) ? kSoundItemChange : kSoundClick);
     else play_sound(kSoundWindowClose);

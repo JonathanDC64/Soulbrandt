@@ -6,12 +6,18 @@
 // Cancel, Home/End move the cursor.
 #include "osk_window.hpp"
 
+#include "mouse.hpp"
+#include "touch_controls.hpp"
 #include "ui.hpp"
 
 #include "platform.hpp"
 #include "portable.hpp"
 
+#include <RmlUi/Core/Context.h>
+
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 namespace ui {
 namespace {
@@ -58,8 +64,20 @@ OskWindow* active_osk() noexcept {
     return sActive;
 }
 
+namespace {
+// With DES_MOUSELOG: the keyboard's opening and closing in the log.
+bool osk_log() {
+    static const bool on = [] {
+        const char* v = std::getenv("DES_MOUSELOG");
+        return v && *v && *v != '0';
+    }();
+    return on;
+}
+}  // namespace
+
 OskWindow::OskWindow(Props props) : WindowSmall("modal"), mProps(std::move(props)), mText(mProps.text) {
     mRoot->SetClass("osk", true);
+    if (osk_log()) std::fprintf(stderr, "[mouse] the pad keyboard: open (%s)\n", mProps.prompt.c_str());
     if (mText.size() > mProps.limit) mText.resize(mProps.limit);
     mCaret = mText.size();
 
@@ -80,6 +98,7 @@ OskWindow::OskWindow(Props props) : WindowSmall("modal"), mProps(std::move(props
 
 OskWindow::~OskWindow() {
     if (sActive == this) sActive = nullptr;
+    phone_keyboard(false);
 }
 
 void OskWindow::build_keys() {
@@ -205,6 +224,8 @@ void OskWindow::close_silently() {
 // Not pop(): the game opened the keyboard, not the document below, which was never covered. pop() would uncover it,
 // and the menu bar remembers being shown from the last time a window covered it, so it came back up.
 void OskWindow::close() {
+    if (osk_log()) std::fprintf(stderr, "[mouse] the pad keyboard: closed\n");
+    phone_keyboard(false);
     hide(true);
     if (Document* below = top_document(); below && below->visible()) below->focus();
 }
@@ -306,6 +327,36 @@ void OskWindow::on_pad(unsigned buttons) {
 void OskWindow::update() {
     for (const auto& button : mButtons) button->update();
     WindowSmall::update();
+    // Android: the phone's own keyboard while the last input was a finger; a new finger brings it back once the player
+    // put it away, and a press on a controller puts it away for the keys here.
+    if (!mDone && touch::typing_by_touch()) {
+        if (!mPhoneKeys || touch::finger_count() != mFingersSeen) phone_keyboard(true);
+    } else if (mPhoneKeys) {
+        phone_keyboard(false);
+    }
+}
+
+// Android's keyboard shown for the text (given its box, so the system keeps the text in sight above the keyboard) or
+// put away. What is typed on it comes as on_char and on_key, as from a physical keyboard. Nothing off Android.
+void OskWindow::phone_keyboard(bool want) {
+#if defined(__ANDROID__)
+    if (!want) {
+        if (mPhoneKeys) mouse::text_input(false, 0.f, 0.f, 0.f, 0.f, 0);
+        mPhoneKeys = false;
+        return;
+    }
+    Rml::Element* field = mTextElem ? mTextElem->GetParentNode() : nullptr;
+    Rml::Context* rml = field ? field->GetContext() : nullptr;
+    const Rml::Vector2i size = rml ? rml->GetDimensions() : Rml::Vector2i{};
+    const Rml::Vector2f at = field ? field->GetAbsoluteOffset(Rml::BoxArea::Border) : Rml::Vector2f{};
+    const Rml::Vector2f box = field ? field->GetBox().GetSize(Rml::BoxArea::Border) : Rml::Vector2f{};
+    if (size.x <= 0 || size.y <= 0 || box.y <= 0.f) return;  // (not laid out yet: the next frame)
+    mFingersSeen = touch::finger_count();
+    mPhoneKeys = true;
+    mouse::text_input(true, at.x / size.x, at.y / size.y, box.x / size.x, box.y / size.y, 0);
+#else
+    (void)want;
+#endif
 }
 
 }  // namespace ui

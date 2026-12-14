@@ -886,6 +886,38 @@ bool visible() {
 
 bool wanted() { return want(); }
 
+namespace {
+std::atomic<bool> g_type_by_touch{false};
+std::atomic<unsigned> g_finger_downs{0};
+unsigned g_pads_prev = 0, g_extra_prev = 0;  // (the UI's thread)
+
+// The choice changing hands, in the log with DES_MOUSELOG.
+void typing_now(bool byTouch) {
+    static const bool log = [] {
+        const char* v = std::getenv("DES_MOUSELOG");
+        return v && *v && *v != '0';
+    }();
+    if (g_type_by_touch.exchange(byTouch, std::memory_order_relaxed) != byTouch && log)
+        std::fprintf(stderr, "[mouse] typing: %s\n", byTouch ? "by touch (the phone's keyboard)" : "by pad (the pad keyboard)");
+}
+}  // namespace
+
+void note_finger() noexcept {
+    g_finger_downs.fetch_add(1, std::memory_order_relaxed);
+    typing_now(true);
+}
+
+void note_pads(unsigned buttons, unsigned extra) noexcept {
+    const bool fresh = (buttons & ~g_pads_prev) || (extra & ~g_extra_prev);
+    g_pads_prev = buttons;
+    g_extra_prev = extra;
+    if (fresh) typing_now(false);
+}
+
+bool typing_by_touch() noexcept { return g_type_by_touch.load(std::memory_order_relaxed); }
+
+unsigned finger_count() noexcept { return g_finger_downs.load(std::memory_order_relaxed); }
+
 }  // namespace ui::touch
 
 extern "C" int des_touch_controls_on(void) {
@@ -916,6 +948,10 @@ bool on_finger(unsigned long long, long long, int, int,
 void update(Rml::ElementDocument*, bool) {}
 bool visible() { return false; }
 bool wanted() { return false; }
+void note_finger() noexcept {}
+void note_pads(unsigned, unsigned) noexcept {}
+bool typing_by_touch() noexcept { return false; }
+unsigned finger_count() noexcept { return 0; }
 }  // namespace ui::touch
 
 extern "C" int des_touch_controls_on(void) { return 0; }
