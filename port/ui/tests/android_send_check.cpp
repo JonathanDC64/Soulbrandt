@@ -5,7 +5,7 @@
 //
 //   android_send_check <setup's data folder> <the game folder> <the player's folder> [stop=<seconds>]
 //
-// Setup's data folder holds android/ (des_app.apk, des_game.so, pso_index/) and inputs/. stop=<seconds> presses
+// Setup's data folder holds android/ (des_app.apk, des_game.so, pso_index/, spv/) and inputs/. stop=<seconds> presses
 // Close that long after the start and checks the page goes back to waiting, with nothing left running. Prints the
 // page's lines as they change, then "android_send_check: done", "stopped" or "failed"; exit 1 on a failure. Windows
 // only. Built on demand: cmake --build <build> --target android_send_check.

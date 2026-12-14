@@ -189,7 +189,8 @@ public class GameActivity extends SDLActivity {
     // The PC's "Install on my Android device" (android_send.cpp, docs/203 section 7) puts the module, its pipeline
     // lists, setup's prepared copies and the game in the sent folder (below). The module and the lists are copied into
     // the app's own folder (a library loads only from there) when they differ in size or time; the game and the copies
-    // are read in place. A developer's knobs.txt, read later on the native side, still names other folders.
+    // are read in place, and so is the shader pack (spv: PS3_SPV_SEED, the runtime copies the files its device uses
+    // into its cache). A developer's knobs.txt, read later on the native side, still names other folders.
 
     private static void takeInSent(File files) throws Exception {
         File sent = new File(Environment.getExternalStorageDirectory(), "Soulbrandt-Android");   // (the fixed folder name)
@@ -215,6 +216,10 @@ public class GameActivity extends SDLActivity {
             Os.setenv("PS3_VFS_ROOT", game.getAbsolutePath(), false);
             Os.setenv("PS3_EDAT_PLAIN", inputs.getAbsolutePath(), false);
             Os.setenv("DES_ANDROID_ELF", new File(inputs, "PS3_GAME/USRDIR/EBOOT.elf").getAbsolutePath(), false);
+        }
+        File spv = new File(sent, "spv");
+        if (spv.isDirectory()) {
+            Os.setenv("PS3_SPV_SEED", spv.getAbsolutePath(), false);
         }
     }
 

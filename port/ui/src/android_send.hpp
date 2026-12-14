@@ -10,7 +10,8 @@
 
 namespace ui::android_send {
 
-// Setup's android/ folder: des_app.apk, des_game.so and pso_index/ (setup's Android build fills it).
+// Setup's android/ folder: des_app.apk, des_game.so, pso_index/ and spv/ (the shader pack, optional;
+// setup's Android build fills it).
 std::filesystem::path folder();
 // The folder is there: the start screen shows its Android row.
 bool available();

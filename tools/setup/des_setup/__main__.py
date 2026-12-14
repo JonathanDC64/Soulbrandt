@@ -7,6 +7,7 @@
                           [--app VERSION] [--check-only | --unlock-only] [--cc CLANG-CL --ld LLD-LINK]
                           [--import ITEMS | --no-import] [--gamedata DIR] [--host EXE] [--disc-anyway]
   python -m des_setup compile [--data DIR] [-j N] [--cc CLANG-CL --ld LLD-LINK]
+  python -m des_setup android-shaders [--data DIR] --host EXE [--game DIR]
   python -m des_setup status [--data DIR] [--json [--app VERSION]]
   python -m des_setup tools
   python -m des_setup fetch NAME [--data DIR]
@@ -67,7 +68,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import compile as compile_step, dlss, dlssg, eboot_mods, fetch, gamefiles, journal, lift
+from . import android, compile as compile_step, dlss, dlssg, eboot_mods, fetch, gamefiles, journal, lift
 from . import pipeline, protocol, rpcs3, rpcs3_import, rpcs3_library, update
 from .pipeline import stage  # noqa: F401 (the copy step; the tests import it from here)
 
@@ -557,6 +558,32 @@ def cmd_compile(a) -> int:
     return 0
 
 
+def cmd_android_shaders(a) -> int:
+    """The Android phone's shader pack (android.py): the host's shader pass once per variant, into <data>/android/spv.
+    The game folder is --game, else the one the last run used."""
+    data = Path(a.data)
+    game = a.game or (pipeline.load_request(data) or {}).get("game")
+    if not game:
+        print("FIX  no game folder: pass --game, or run setup first")
+        return 1
+    jr = journal.Journal(data / "setup" / "journal.json")
+    shown = {}
+
+    def prog(done, total):
+        pct = done * 100 // max(1, total)
+        if shown.get("p") != pct:
+            shown["p"] = pct
+            print(f"shaders {done} {total}", flush=True)
+
+    try:
+        ran = android.shaders(a.host, game, data, jr, progress=prog, note=print)
+    except journal.StepFailed as e:
+        print(f"FIX  {e}" + (f" (log: {e.log})" if e.log else ""))
+        return 1
+    print(f"ok   {data / 'android' / 'spv'}" + ("" if ran else " (up to date)"))
+    return 0
+
+
 def cmd_status(a) -> int:
     if a.json:
         print(json.dumps(pipeline.status(Path(a.data), a.app), indent=1, sort_keys=True))
@@ -720,6 +747,12 @@ def main(argv=None) -> int:
                     "(developers)")
     toolchain_args(sp)
     sp.set_defaults(fn=cmd_dlssg)
+    sp = sub.add_parser("android-shaders", help="the Android phone's shader pack, into <data>/android/spv (the "
+                        "host's shader pass once per variant; resumes, does nothing when up to date)")
+    data_arg(sp)
+    sp.add_argument("--host", required=True, metavar="EXE", help="the host program (des_host)")
+    sp.add_argument("--game", metavar="DIR", help="the game folder (default: the one the last run used)")
+    sp.set_defaults(fn=cmd_android_shaders)
     sp = sub.add_parser("status", help="show the journal")
     data_arg(sp)
     sp.add_argument("--json", action="store_true", help="the state and the journal as JSON (docs/88)")
