@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # A phone's SPIR-V made on this PC (docs/200 A1). Setup makes it now (run_setup.py android-shaders --host <des_host>,
-# into <data>/android/spv, which the PC app's send page pushes); this script stays for developers. It is des_host's
+# into <data>/android/spv.zip, one file, which the PC app's send page pushes); this script stays for developers and
+# writes a folder (not a zip). It is des_host's
 # shader pass on the Vulkan route, once for a GPU without robustBufferAccess2 (RSX_SPV_FETCH_CLAMP=1, a Mali) and once for one with it (0), into
-# one folder; the two sets have names of their own. The app reads the folder in place (PS3_SPV_SEED; spike_push.sh
+# one folder; the two sets have names of their own. The app reads a folder (PS3_SPV_SEED; spike_push.sh
 # spv puts it on the phone) and copies the files its device uses into its cache, so its first start compiles none.
 # Use a des_host built from the same ps3recomp as the app: a file's name carries the compiler and the edits, so
 # another build's files are only never used. The pass runs with the app's own defaults where they change a text

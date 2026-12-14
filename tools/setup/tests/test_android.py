@@ -1,6 +1,6 @@
 """Tests for the Android shader pack (des_setup/android.py) with a fake host: both variants run with their env, the
-pack holds both variants' files, a host that ignores the clamp is refused, a second run is skipped, and a failed pass
-leaves no pack and no done step.
+pack is one zip with both variants' files, a host that ignores the clamp is refused, a second run is skipped, and a
+failed pass leaves no pack and no done step.
 
   cd tools/setup && python -m unittest tests.test_android
 """
@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -60,9 +61,15 @@ class AndroidShaders(unittest.TestCase):
     def test_the_pack_holds_both_variants_and_the_caches_stay_whole(self):
         seen = []
         self.run_pass(progress=lambda d, t: seen.append((d, t)))
-        pack = self.data / "android" / "spv"
-        self.assertEqual(sorted(p.name for p in pack.iterdir()), ["c0_0.spv", "c0_1.spv", "c1_0.spv", "c1_1.spv"])
-        self.assertFalse((self.data / "android" / "spv.part").exists())
+        pack = self.data / "android" / "spv.zip"
+        with zipfile.ZipFile(pack) as z:
+            names = z.namelist()
+            self.assertEqual(names, ["c0_0.spv", "c0_1.spv", "c1_0.spv", "c1_1.spv"])
+            self.assertEqual(names, sorted(names))
+            self.assertTrue(all(n.endswith(".spv") and "/" not in n for n in names))
+            self.assertTrue(all(i.date_time == (1980, 1, 1, 0, 0, 0) for i in z.infolist()))
+            self.assertEqual(z.read("c1_0.spv"), b"spv\x00")
+        self.assertFalse((self.data / "android" / "spv.zip.part").exists())
         self.assertTrue((self.data / "build" / "spv-android-1" / "gpu" / "spv" / "c1_0.spv").is_file())
         self.assertTrue(seen and seen[-1][0] == seen[-1][1] == 2000)
 
@@ -72,7 +79,7 @@ class AndroidShaders(unittest.TestCase):
                 self.run_pass()
         self.assertIn("ignores RSX_SPV_FETCH_CLAMP", str(ctx.exception))
         self.assertIn("first start", str(ctx.exception))
-        self.assertFalse((self.data / "android" / "spv").exists())
+        self.assertFalse((self.data / "android" / "spv.zip").exists())
 
     def test_a_second_run_is_skipped(self):
         self.assertTrue(self.run_pass())
@@ -91,17 +98,28 @@ class AndroidShaders(unittest.TestCase):
             with self.assertRaises(journal.StepFailed) as ctx:
                 self.run_pass()
         self.assertIn("first start", str(ctx.exception))
-        self.assertFalse((self.data / "android" / "spv").exists())
-        self.assertFalse((self.data / "android" / "spv.part").exists())
+        self.assertFalse((self.data / "android" / "spv.zip").exists())
+        self.assertFalse((self.data / "android" / "spv.zip.part").exists())
         self.assertNotEqual(self.jr.state(android.STEP).get("state"), "done")
 
     def test_an_older_pack_is_replaced(self):
-        old = self.data / "android" / "spv"
-        old.mkdir(parents=True)
-        (old / "old.spv").write_bytes(b"x")
+        old = self.data / "android" / "spv.zip"
+        old.parent.mkdir(parents=True)
+        with zipfile.ZipFile(old, "w") as z:
+            z.writestr("old.spv", b"x")
         self.run_pass()
-        self.assertFalse((old / "old.spv").exists())
-        self.assertTrue((old / "c1_0.spv").is_file())
+        with zipfile.ZipFile(old) as z:
+            self.assertNotIn("old.spv", z.namelist())
+            self.assertIn("c1_0.spv", z.namelist())
+
+    def test_the_same_inputs_make_the_same_bytes(self):
+        self.run_pass()
+        pack = self.data / "android" / "spv.zip"
+        first = pack.read_bytes()
+        pack.unlink()
+        self.jr = journal.Journal(self.data / "setup" / "journal2.json")
+        self.run_pass()
+        self.assertEqual(pack.read_bytes(), first)
 
 
 if __name__ == "__main__":

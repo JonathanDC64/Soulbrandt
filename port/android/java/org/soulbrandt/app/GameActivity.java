@@ -25,13 +25,21 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import org.libsdl.app.SDLActivity;
 
@@ -189,8 +197,9 @@ public class GameActivity extends SDLActivity {
     // The PC's "Install on my Android device" (android_send.cpp, docs/203 section 7) puts the module, its pipeline
     // lists, setup's prepared copies and the game in the sent folder (below). The module and the lists are copied into
     // the app's own folder (a library loads only from there) when they differ in size or time; the game and the copies
-    // are read in place, and so is the shader pack (spv: PS3_SPV_SEED, the runtime copies the files its device uses
-    // into its cache). A developer's knobs.txt, read later on the native side, still names other folders.
+    // are read in place. The shader pack is one file, spv.zip: it is unpacked into the app's own folder (spv-seed) when
+    // it changes, and PS3_SPV_SEED names that folder (the runtime copies the files its device uses into its cache). A
+    // developer's knobs.txt, read later on the native side, still names other folders.
 
     private static void takeInSent(File files) throws Exception {
         File sent = new File(Environment.getExternalStorageDirectory(), "Soulbrandt-Android");   // (the fixed folder name)
@@ -217,10 +226,82 @@ public class GameActivity extends SDLActivity {
             Os.setenv("PS3_EDAT_PLAIN", inputs.getAbsolutePath(), false);
             Os.setenv("DES_ANDROID_ELF", new File(inputs, "PS3_GAME/USRDIR/EBOOT.elf").getAbsolutePath(), false);
         }
-        File spv = new File(sent, "spv");
-        if (spv.isDirectory()) {
-            Os.setenv("PS3_SPV_SEED", spv.getAbsolutePath(), false);
+        unpackShaderPack(new File(sent, "spv.zip"), files);
+        File seed = new File(files, "spv-seed");
+        if (seed.isDirectory()) {
+            Os.setenv("PS3_SPV_SEED", seed.getAbsolutePath(), false);
         }
+    }
+
+    // spv.zip into <files>/spv-seed, unless the stamp holds the zip's size and time and the folder is there. Only plain
+    // *.spv names are written. A failure leaves no seed: the phone then prepares its shaders itself.
+    private static void unpackShaderPack(File zip, File files) {
+        File seed = new File(files, "spv-seed");
+        File part = new File(files, "spv-seed.part");
+        File stampFile = new File(files, "spv-seed.stamp");
+        if (!zip.isFile()) {
+            return;
+        }
+        String stamp = zip.length() + " " + zip.lastModified();
+        try {
+            if (seed.isDirectory() && stampFile.isFile()
+                    && stamp.equals(new String(Files.readAllBytes(stampFile.toPath()), StandardCharsets.UTF_8).trim())) {
+                return;
+            }
+        } catch (Throwable t) {
+            // (unreadable stamp: unpack again)
+        }
+        long t0 = System.currentTimeMillis();
+        try {
+            deleteTree(part);
+            if (!part.mkdirs()) {
+                throw new IOException("could not make " + part);
+            }
+            int n = 0;
+            int skipped = 0;
+            byte[] buf = new byte[65536];
+            try (ZipInputStream in = new ZipInputStream(new BufferedInputStream(new FileInputStream(zip), 65536))) {
+                ZipEntry e;
+                while ((e = in.getNextEntry()) != null) {
+                    String name = e.getName();
+                    if (e.isDirectory() || !name.endsWith(".spv") || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0
+                            || name.contains("..")) {
+                        skipped++;
+                        continue;
+                    }
+                    File to = new File(part, name);
+                    try (OutputStream out = new BufferedOutputStream(new FileOutputStream(to), 65536)) {
+                        int r;
+                        while ((r = in.read(buf)) > 0) {
+                            out.write(buf, 0, r);
+                        }
+                    }
+                    n++;
+                }
+            }
+            if (skipped > 0) {
+                Log.w(TAG, "the shader pack: skipped " + skipped + " entries that are not plain .spv names");
+            }
+            deleteTree(seed);
+            if (!part.renameTo(seed)) {
+                throw new IOException("could not rename " + part + " to " + seed);
+            }
+            Files.write(stampFile.toPath(), stamp.getBytes(StandardCharsets.UTF_8));
+            Log.i(TAG, "unpacked the shader pack: " + n + " files in " + (System.currentTimeMillis() - t0) + " ms");
+        } catch (Throwable t) {
+            Log.e(TAG, "unpacking the shader pack failed: " + t);
+            deleteTree(part);
+        }
+    }
+
+    private static void deleteTree(File f) {
+        File[] kids = f.listFiles();
+        if (kids != null) {
+            for (File k : kids) {
+                deleteTree(k);
+            }
+        }
+        f.delete();
     }
 
     // `from` into `to` by way of a .part file, when `to` is missing or differs in size or time; then read-only for a

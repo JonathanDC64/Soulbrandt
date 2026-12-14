@@ -529,19 +529,16 @@ private:
         if (is_dir(dir / "pso_index") &&
             !push_tree(serial, dir / "pso_index", phone + "/pso_index", 0, "The pipeline lists", 0, done))
             return idle_if_stopped();
-        // The shaders (thousands of small files) in one push, after the phone's older ones are gone: another
-        // version's files are never read again.
-        if (is_dir(dir / "spv")) {
+        // The shaders are one compressed file (thousands of small ones cost about 20 ms each over USB); the app
+        // unpacks it into its own folder when it changes.
+        if (is_file(dir / "spv.zip")) {
             line("Copying the shaders");
-            if (!adb({"-s", serial, "shell", "rm -rf " + quoted(phone + "/spv")}).ok())
-                return (void)fail("The phone's older shaders could not be removed.");
-            if (stopping()) return idle_if_stopped();
-            if (const Run r = adb({"-s", serial, "push", path_utf8(dir / "spv"), phone + "/"}); !r.ok()) {
+            if (const Run r = adb({"-s", serial, "push", path_utf8(dir / "spv.zip"), phone + "/spv.zip"}); !r.ok()) {
                 if (stopping()) return idle_if_stopped();
                 if (r.says("No space left")) return (void)fail("Your phone is full. Free some space, then try again.");
                 return (void)fail("The shaders could not be copied: " + r.last());
             }
-            done += tally(dir / "spv").bytes;
+            done += size_of(dir / "spv.zip");
         }
         line("Copying setup's prepared files");
         if (!push_tree(serial, inputs, phone + "/inputs", 0, "Setup's prepared files", 0, done))

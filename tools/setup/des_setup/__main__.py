@@ -559,8 +559,8 @@ def cmd_compile(a) -> int:
 
 
 def cmd_android_shaders(a) -> int:
-    """The Android phone's shader pack (android.py): the host's shader pass once per variant, into <data>/android/spv.
-    The game folder is --game, else the one the last run used."""
+    """The Android phone's shader pack (android.py): the host's shader pass once per variant, into
+    <data>/android/spv.zip. The game folder is --game, else the one the last run used."""
     data = Path(a.data)
     game = a.game or (pipeline.load_request(data) or {}).get("game")
     if not game:
@@ -580,7 +580,7 @@ def cmd_android_shaders(a) -> int:
     except journal.StepFailed as e:
         print(f"FIX  {e}" + (f" (log: {e.log})" if e.log else ""))
         return 1
-    print(f"ok   {data / 'android' / 'spv'}" + ("" if ran else " (up to date)"))
+    print(f"ok   {data / 'android' / 'spv.zip'}" + ("" if ran else " (up to date)"))
     return 0
 
 
@@ -747,7 +747,7 @@ def main(argv=None) -> int:
                     "(developers)")
     toolchain_args(sp)
     sp.set_defaults(fn=cmd_dlssg)
-    sp = sub.add_parser("android-shaders", help="the Android phone's shader pack, into <data>/android/spv (the "
+    sp = sub.add_parser("android-shaders", help="the Android phone's shader pack, into <data>/android/spv.zip (the "
                         "host's shader pass once per variant; resumes, does nothing when up to date)")
     data_arg(sp)
     sp.add_argument("--host", required=True, metavar="EXE", help="the host program (des_host)")

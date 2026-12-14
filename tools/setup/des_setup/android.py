@@ -4,14 +4,16 @@
 
 The pack is des_host's shader pass on the Vulkan route (RSX_BACKEND=vulkan, RSX_VF_LEAN=1, as the app runs), once for
 a GPU without robustBufferAccess2 (RSX_SPV_FETCH_CLAMP=1, a Mali) and once for one with it (0). The SPIR-V files of
-both go into <data>/android/spv; the app reads them in place (PS3_SPV_SEED) and copies the ones its device uses into
-its cache, so its first start compiles none. The pass keeps a cache of its own per variant in <data>/build, so its own
-stamp makes a second run quick. A failed pass leaves no pack: the phone then prepares its shaders at its first start.
+both go into ONE file, <data>/android/spv.zip (bare file names, stored the same way every time): a phone takes one big
+file much faster than thousands of small ones. The app unpacks it into its own folder when it changes (PS3_SPV_SEED)
+and copies the files its device uses into its cache, so its first start compiles none. The pass keeps a cache of its
+own per variant in <data>/build, so its own stamp makes a second run quick. A failed pass leaves no pack: the phone
+then prepares its shaders at its first start.
 """
 import os
 import re
-import shutil
 import subprocess
+import zipfile
 from pathlib import Path
 
 from . import gamefiles, journal, lift
@@ -28,7 +30,7 @@ def cache_dir(data: Path, clamp) -> Path:
 
 def _fingerprint(host: Path, eboot: Path, variants):
     st = host.stat()
-    return journal.fingerprint("android-shaders", 1, st.st_size, int(st.st_mtime), gamefiles.sha256_file(eboot),
+    return journal.fingerprint("android-shaders", 2, st.st_size, int(st.st_mtime), gamefiles.sha256_file(eboot),
                                list(variants))
 
 
@@ -72,7 +74,7 @@ def _pass(prog, host: Path, game, eboot: Path, data: Path, clamp, logs: Path, pr
 
 
 def shaders(host, game, data, jr: journal.Journal, progress=None, note=None, variants=VARIANTS):
-    """The shader pack in <data>/android/spv, skipped when it is done with the same host, EBOOT and variants. Raises
+    """The shader pack in <data>/android/spv.zip, skipped when it is done with the same host, EBOOT and variants. Raises
     journal.StepFailed when a pass fails (no pack is left, the step is not done). Returns True when it ran."""
     prog = [str(c) for c in host] if isinstance(host, (list, tuple)) else [str(host)]   # (a command list ends in it)
     host, data = Path(prog[-1]).absolute(), Path(data)
@@ -88,29 +90,36 @@ def shaders(host, game, data, jr: journal.Journal, progress=None, note=None, var
         raise journal.StepFailed(STEP, f"no game folder; {LATER}")
     logs = data / "setup" / "logs"
     logs.mkdir(parents=True, exist_ok=True)
-    out = data / "android" / "spv"
-    part = data / "android" / "spv.part"
+    out = data / "android" / "spv.zip"
+    part = data / "android" / "spv.zip.part"
 
     def run():
-        shutil.rmtree(part, ignore_errors=True)
-        part.mkdir(parents=True)
+        part.unlink(missing_ok=True)
+        part.parent.mkdir(parents=True, exist_ok=True)
+        found = {}                                     # (name -> file: a later variant's same name replaces)
         n = len(variants)
         for i, clamp in enumerate(variants):
             cache = _pass(prog, host, game, eboot, data, clamp, logs,
                           lambda d, t, i=i: progress(i * 1000 + (d * 1000 // max(1, t)), n * 1000))
-            for f in sorted((cache / "gpu" / "spv").glob("*.spv")):
-                shutil.copy2(f, part / f.name)         # (a copy: the cache stays whole for the next run)
-            note(f"ok   shaders for the phone, clamp {clamp}: {sum(1 for _ in part.glob('*.spv'))} files so far")
-        if not any(part.glob("*.spv")):
+            for f in (cache / "gpu" / "spv").glob("*.spv"):
+                found[f.name] = f                      # (read from the cache, which stays whole for the next run)
+            note(f"ok   shaders for the phone, clamp {clamp}: {len(found)} files so far")
+        if not found:
             raise journal.StepFailed(STEP, f"the passes made no shader files; {LATER}", logs / "android_shaders_1.log")
-        shutil.rmtree(out, ignore_errors=True)
+        with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+            for name in sorted(found):                 # (sorted, one date and mode: the same inputs, the same bytes)
+                zi = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+                zi.compress_type = zipfile.ZIP_DEFLATED
+                zi.external_attr = 0o644 << 16
+                z.writestr(zi, found[name].read_bytes(), compresslevel=6)
         os.replace(part, out)
-        return {"files": sum(1 for _ in out.glob("*.spv"))}
+        note(f"ok   shaders for the phone: {len(found)} files in one {out.stat().st_size // 1024} KB file")
+        return {"files": len(found), "bytes": out.stat().st_size}
 
     try:
         ran, _ = jr.run(STEP, _fingerprint(host, eboot, variants), run, outputs=[out], log=logs)
     except journal.StepFailed:
-        shutil.rmtree(part, ignore_errors=True)
-        shutil.rmtree(out, ignore_errors=True)
+        part.unlink(missing_ok=True)
+        out.unlink(missing_ok=True)
         raise
     return ran
