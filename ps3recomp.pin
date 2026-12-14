@@ -6,5 +6,5 @@
 # that needs a newer one moves it forward in the same pull request; the commit has to be on the fork's
 # master, so the ps3recomp pull request merges first. Change it with tools/release/pin_ps3recomp.py.
 repo=https://github.com/JonathanDC64/ps3recomp
-tag=des-0.14.0-12
-commit=50b72cd4f8b1cf3fc4895ab61ef4a0ecf9334b11
+tag=none
+commit=afe43698343da74a3fae10cab49f208410127212
