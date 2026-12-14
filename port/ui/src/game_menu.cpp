@@ -167,6 +167,10 @@ void on_key() {
     sShown.store(false);
 }
 
+bool canvas_of(int x, int y, float& cx, float& cy) {
+    return to_canvas(x, y, cx, cy);
+}
+
 void on_leave() {
     sShown.store(false);
     sLeft.store(false);

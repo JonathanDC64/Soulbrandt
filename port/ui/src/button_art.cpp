@@ -53,6 +53,7 @@ bp::Single read(Rml::Element& e) {
     const Rml::String button = e.GetAttribute<Rml::String>("button", "");
     for (int i = 0; i < 16; i++)
         if (button == bp::kPadNames[i]) s.pad = i;
+    s.bare = e.HasAttribute("bare");  // (the touch controls': the shape alone, tinted by image-color)
     std::istringstream ways(e.GetAttribute<Rml::String>("dpad", ""));
     for (std::string way; ways >> way;)
         for (size_t i = 0; i < std::size(kWays); i++)

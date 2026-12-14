@@ -29,4 +29,8 @@ void on_wheel(int delta);
 void on_key();    // a key went down: the pointer hides
 void on_leave();  // the pointer left the window
 
+// A point in the back buffer's pixels on the game's menu canvas (des_menu_mouse's): false before the first frame.
+// Any thread.
+bool canvas_of(int x, int y, float& cx, float& cy);
+
 }  // namespace ui::game_menu

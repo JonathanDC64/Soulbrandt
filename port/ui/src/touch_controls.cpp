@@ -31,6 +31,10 @@
 extern "C" {
 void cellPad_host_touch(int on, uint32_t buttons, const uint8_t axes[6]);  // ps3recomp, libs/input/cellPad.h
 uint64_t des_frame_count(void);                                             // des_options.cpp: the game's frames
+// des_menu_mouse.cpp, on the menu canvas: a middle click there unequips; the menus take clicks; the middle click.
+int des_menu_mouse_unequip_at(float x, float y);
+int des_menu_mouse_reach(void);
+void des_menu_mouse_middle(float x, float y);
 }
 
 namespace ui::touch {
@@ -48,6 +52,7 @@ constexpr auto kSettingEvery = std::chrono::milliseconds(250);  // the settings 
 constexpr auto kPadsEvery = std::chrono::seconds(1);            // the pads are looked at about this often
 constexpr auto kTapTime = std::chrono::milliseconds(250);       // a touch lifted sooner, without moving, is a tap
 constexpr auto kDoubleTapGap = std::chrono::milliseconds(350);  // a second tap this soon after the first locks on
+constexpr auto kHoldTime = std::chrono::milliseconds(450);      // a finger held still this long in a menu: Unequip
 constexpr float kHitScale = 1.3f;     // a control's hit area against its drawn size
 constexpr float kStickRadius = 12.f;  // u: how far the stick's knob goes
 constexpr float kStickMinY = 25.f;    // u: the stick starts below this (above it the left side turns the camera)
@@ -64,6 +69,9 @@ constexpr auto kRunMinHold = std::chrono::milliseconds(600);
 // The menu's set stays until the game has drawn this many frames with no menu: between two prompts, or a prompt and
 // the next screen, it draws none for a few (4 and 6 seen), and the fight's buttons flashed up between them.
 constexpr uint64_t kMenuGoneFrames = 12;
+// The game's frames a screen the taps don't reach must last before its arrows show by themselves: a
+// list closing and its grid coming back pass through a few such frames, and the arrows flashed.
+constexpr uint64_t kUnreachedFrames = 15;
 
 // Degrees the camera turns for a drag of 1 % of the screen's height, by Touch camera speed.
 constexpr float kLookSpeeds[4] = {1.0f, 1.6f, 2.4f, 3.4f};
@@ -74,81 +82,95 @@ constexpr uint32_t kSelect = 1u << 0, kL3 = 1u << 1, kR3 = 1u << 2, kStart = 1u 
                    kRight = 1u << 5, kDown = 1u << 6, kLeft = 1u << 7, kL2 = 1u << 8, kR2 = 1u << 9, kL1 = 1u << 10,
                    kR1 = 1u << 11, kTriangle = 1u << 12, kCircle = 1u << 13, kCross = 1u << 14, kSquare = 1u << 15;
 
-enum class Shape { Circle, Pill };
+// How a control looks: a pad's shape (<menu-art>, bare) on a disc, words on a disc (the shoulders), or words on a bar.
+enum class Look { Art, Round, Bar };
 
-// Which controls show: the fight's while playing, the menu's while a menu of the game is up, some always.
-enum class Set { Fight, Menu, Always };
+// Which controls show: the fight's while playing, the menu's while a menu of the game is up, the menu's arrows while
+// it is up and they are wanted (Act::Arrows, or a screen the taps don't reach), some always.
+enum class Set { Fight, Menu, Arrows, Always };
 
-// One button, in the UI's pixels. art: <menu-art>'s button, or with label set the words it shows.
+// What a press does besides its buttons: this UI's menu (F1), or the menu's arrows shown or hidden.
+enum class Act { Pad, Menu, Arrows };
+
+// One button, in the UI's pixels.
 struct Control {
-    const char* art;
-    bool label;
-    Shape shape;
+    const char* name;  // its name in the log (PAD_TOUCH_LOG)
+    const char* text;  // Look::Art: <menu-art>'s button; else the words it shows
+    Look look;
     float cx, cy, w, h;
     uint32_t buttons;
     int trigger;  // 1: L2, 2: R2 (their axis goes to 255 too)
     Set set;
-    bool menu = false;  // this UI's menu (F1), not the pad's
+    Act act = Act::Pad;
 };
 
-constexpr size_t kControls = 25;
+constexpr size_t kControls = 26;
 
 // The action arc (docs/204): R1 under the right thumb, Circle, R2, L1 and L2 round it, Cross, Square and Triangle
-// further out, lock-on above. The D-pad as four words on the left edge. In the game's menus, the pad's four buttons
-// as on the pad on the right and the D-pad's arrows on the left (a screen the taps don't reach takes them). Select,
-// Start and Menu at the top, left of the middle: the pause menu's bar starts 9.9 % of the height right of it.
+// further out, lock-on above. The D-pad as four words on the left edge, above the stick's resting place (the HUD's
+// equipment is under it). Menu, Select and Start at the top, left of the middle (the pause menu's bar starts 9.9 % of
+// the height right of it, and the frame rate's box may sit in the middle).
+// In the game's menus a tap clicks, so the pad keeps to the edges, where a 16:9 menu has nothing: its four buttons in a
+// column on the right (Circle, back, lowest), and on the left a button that shows the D-pad's arrows (shown anyway on a
+// screen the taps don't reach). Only Start stays at the top.
 std::vector<Control> layout(float width, float height) {
     const float u = height / 100.f, W = width;
-    const float rx = W - 19.f * u, ry = 81.f * u;  // R1
+    const float rx = W - 18.f * u, ry = 80.f * u;  // R1
     auto at = [&](float radius, float degrees, float& x, float& y) {
         const float a = degrees * 0.0174532925f;
         x = rx + radius * u * std::cos(a);
         y = ry - radius * u * std::sin(a);
     };
     float ox, oy, r2x, r2y, l1x, l1y, l2x, l2y, xx, xy, sx, sy, tx, ty;
-    at(23.f, 180.f, ox, oy);
-    at(23.f, 144.f, r2x, r2y);
-    at(23.f, 108.f, l1x, l1y);
-    at(23.f, 72.f, l2x, l2y);
-    at(40.f, 165.f, xx, xy);
-    at(40.f, 135.f, sx, sy);
-    at(40.f, 105.f, tx, ty);
-    const float big = 18.f * u, ring = 13.f * u, outer = 12.f * u;
-    const float lx = 12.f * u, lw = 20.f * u, lh = 8.f * u;  // the D-pad's words
-    const float tw = 12.f * u, th = 6.f * u, top = 7.f * u;  // the top's pills
-    const float mx = W - 23.f * u, my = 70.f * u, mr = 12.5f * u, mb = 12.f * u;  // the menu's four buttons
-    const float dx = 17.f * u, dy = 58.f * u, ds = 10.f * u, db = 9.5f * u;      // the menu's arrows
+    at(21.f, 180.f, ox, oy);
+    at(21.f, 144.f, r2x, r2y);
+    at(21.f, 108.f, l1x, l1y);
+    at(21.f, 72.f, l2x, l2y);
+    at(37.f, 165.f, xx, xy);
+    at(37.f, 135.f, sx, sy);
+    at(37.f, 105.f, tx, ty);
+    const float big = 16.f * u, ring = 11.5f * u, outer = 10.5f * u;
+    const float lx = 10.f * u, lw = 16.f * u, lh = 6.f * u;  // the D-pad's words
+    const float tw = 10.f * u, th = 4.6f * u, top = 4.5f * u;  // the top's bars
+    const float ex = W - 6.f * u, eb = 8.5f * u;  // the menu's column of buttons
+    const float dx = 14.f * u, dy = 50.f * u, ds = 8.5f * u, db = 8.f * u;  // the menu's arrows (clear of its panels)
     return {
-        {"r1", false, Shape::Circle, rx, ry, big, big, kR1, 0, Set::Fight},
-        {"circle", false, Shape::Circle, ox, oy, ring, ring, kCircle, 0, Set::Fight},
-        {"r2", false, Shape::Circle, r2x, r2y, ring, ring, kR2, 2, Set::Fight},
-        {"l1", false, Shape::Circle, l1x, l1y, ring, ring, kL1, 0, Set::Fight},
-        {"l2", false, Shape::Circle, l2x, l2y, ring, ring, kL2, 1, Set::Fight},
-        {"cross", false, Shape::Circle, xx, xy, outer, outer, kCross, 0, Set::Fight},
-        {"square", false, Shape::Circle, sx, sy, outer, outer, kSquare, 0, Set::Fight},
-        {"triangle", false, Shape::Circle, tx, ty, outer, outer, kTriangle, 0, Set::Fight},
-        {"r3", false, Shape::Circle, W - 11.f * u, 42.f * u, 11.f * u, 11.f * u, kR3, 0, Set::Fight},
-        {"L. Hand", true, Shape::Pill, lx, 34.f * u, lw, lh, kLeft, 0, Set::Fight},
-        {"R. Hand", true, Shape::Pill, lx, 44.f * u, lw, lh, kRight, 0, Set::Fight},
-        {"Spell", true, Shape::Pill, lx, 54.f * u, lw, lh, kUp, 0, Set::Fight},
-        {"Item", true, Shape::Pill, lx, 64.f * u, lw, lh, kDown, 0, Set::Fight},
-        {"l3", false, Shape::Circle, lx, 22.f * u, 9.f * u, 9.f * u, kL3, 0, Set::Fight},
-        {"circle", false, Shape::Circle, mx + mr, my, mb, mb, kCircle, 0, Set::Menu},
-        {"cross", false, Shape::Circle, mx, my + mr, mb, mb, kCross, 0, Set::Menu},
-        {"square", false, Shape::Circle, mx - mr, my, mb, mb, kSquare, 0, Set::Menu},
-        {"triangle", false, Shape::Circle, mx, my - mr, mb, mb, kTriangle, 0, Set::Menu},
-        {"up", false, Shape::Circle, dx, dy - ds, db, db, kUp, 0, Set::Menu},
-        {"down", false, Shape::Circle, dx, dy + ds, db, db, kDown, 0, Set::Menu},
-        {"left", false, Shape::Circle, dx - ds, dy, db, db, kLeft, 0, Set::Menu},
-        {"right", false, Shape::Circle, dx + ds, dy, db, db, kRight, 0, Set::Menu},
-        {"select", false, Shape::Pill, W / 2.f - 21.f * u, top, tw, th, kSelect, 0, Set::Always},
-        {"start", false, Shape::Pill, W / 2.f - 3.f * u, top, tw, th, kStart, 0, Set::Always},
-        {"Menu", true, Shape::Pill, W / 2.f - 39.f * u, top, tw, th, 0, 0, Set::Always, true},
+        {"r1", "R1", Look::Round, rx, ry, big, big, kR1, 0, Set::Fight},
+        {"circle", "circle", Look::Art, ox, oy, ring, ring, kCircle, 0, Set::Fight},
+        {"r2", "R2", Look::Round, r2x, r2y, ring, ring, kR2, 2, Set::Fight},
+        {"l1", "L1", Look::Round, l1x, l1y, ring, ring, kL1, 0, Set::Fight},
+        {"l2", "L2", Look::Round, l2x, l2y, ring, ring, kL2, 1, Set::Fight},
+        {"cross", "cross", Look::Art, xx, xy, outer, outer, kCross, 0, Set::Fight},
+        {"square", "square", Look::Art, sx, sy, outer, outer, kSquare, 0, Set::Fight},
+        {"triangle", "triangle", Look::Art, tx, ty, outer, outer, kTriangle, 0, Set::Fight},
+        {"r3", "R3", Look::Round, W - 10.f * u, 44.f * u, 10.f * u, 10.f * u, kR3, 0, Set::Fight},
+        {"lhand", "L. Hand", Look::Bar, lx, 33.f * u, lw, lh, kLeft, 0, Set::Fight},
+        {"rhand", "R. Hand", Look::Bar, lx, 41.f * u, lw, lh, kRight, 0, Set::Fight},
+        {"spell", "Spell", Look::Bar, lx, 49.f * u, lw, lh, kUp, 0, Set::Fight},
+        {"item", "Item", Look::Bar, lx, 57.f * u, lw, lh, kDown, 0, Set::Fight},
+        {"l3", "L3", Look::Round, lx, 22.f * u, 8.f * u, 8.f * u, kL3, 0, Set::Fight},
+        {"mtriangle", "triangle", Look::Art, ex, 40.f * u, eb, eb, kTriangle, 0, Set::Menu},
+        {"msquare", "square", Look::Art, ex, 51.f * u, eb, eb, kSquare, 0, Set::Menu},
+        {"mcross", "cross", Look::Art, ex, 62.f * u, eb, eb, kCross, 0, Set::Menu},
+        {"mcircle", "circle", Look::Art, ex, 73.f * u, eb, eb, kCircle, 0, Set::Menu},
+        {"arrows", "dpad", Look::Art, 6.f * u, 73.f * u, eb, eb, 0, 0, Set::Menu, Act::Arrows},
+        {"up", "up", Look::Art, dx, dy - ds, db, db, kUp, 0, Set::Arrows},
+        {"down", "down", Look::Art, dx, dy + ds, db, db, kDown, 0, Set::Arrows},
+        {"left", "left", Look::Art, dx - ds, dy, db, db, kLeft, 0, Set::Arrows},
+        {"right", "right", Look::Art, dx + ds, dy, db, db, kRight, 0, Set::Arrows},
+        {"menu", "Menu", Look::Bar, W / 2.f - 50.f * u, top, tw, th, 0, 0, Set::Fight, Act::Menu},
+        {"select", "Select", Look::Bar, W / 2.f - 39.f * u, top, tw, th, kSelect, 0, Set::Fight},
+        {"start", "Start", Look::Bar, W / 2.f - 28.f * u, top, tw, th, kStart, 0, Set::Always},
     };
 }
 
-bool in_set(const Control& c, bool in_menu) {
-    return c.set == Set::Always || (c.set == Set::Menu) == in_menu;
+bool in_set(const Control& c, bool in_menu, bool arrows) {
+    switch (c.set) {
+    case Set::Fight: return !in_menu;
+    case Set::Menu: return in_menu;
+    case Set::Arrows: return in_menu && arrows;
+    default: return true;
+    }
 }
 
 struct Stick {
@@ -170,12 +192,17 @@ struct Finger {
     clock_type::time_point at{};
     bool moved = false;          // further than kTapSlop from where it came down
     float wheel = 0.f;           // a menu drag short of a notch (u)
+    int wx = 0, wy = 0;          // Pointer: where it came down, in the window's pixels (the game menu's)
+    bool held = false;           // Pointer: looked at once held still kHoldTime
+    bool unequipped = false;     // Pointer: held on an equipment slot, so Unequip went (its lifting clicks nothing)
 };
 
 // Shared between the window's thread (on_finger) and the UI's (update).
 std::mutex g_mutex;
 bool g_shown = false;    // update's decision: fingers may take controls
 bool g_in_menu = false;  // update's: a menu of the game is up (its controls show, the fight's don't)
+bool g_arrows = false;   // update's: the menu's arrows show (asked for, or the taps don't reach the screen)
+bool g_arrows_asked = false;  // the arrows' button turned them on (until the menu goes)
 float g_w = 0.f, g_h = 0.f;
 std::vector<Control> g_controls;
 int g_held[kControls] = {};
@@ -220,6 +247,7 @@ struct Elements {
     float w = 0.f, h = 0.f;  // the size it was placed for
     bool down[kControls] = {};
     bool gone[kControls] = {};
+    bool arrows_on = false;  // the arrows' button lit
     bool idle = true, stick_gone = false;
     int knob_x = kNone, knob_y = kNone, base_x = kNone, base_y = kNone;
     bool hidden = true;
@@ -258,10 +286,10 @@ int hit(float x, float y) {
     float best_score = 1.f;
     for (size_t i = 0; i < g_controls.size(); i++) {
         const Control& c = g_controls[i];
-        if (!in_set(c, g_in_menu)) continue;
+        if (!in_set(c, g_in_menu, g_arrows)) continue;
         const float rx = c.w * 0.5f * kHitScale, ry = c.h * 0.5f * kHitScale;
         const float nx = (x - c.cx) / rx, ny = (y - c.cy) / ry;
-        const float score = c.shape == Shape::Circle ? std::sqrt(nx * nx + ny * ny) : std::max(std::fabs(nx), std::fabs(ny));
+        const float score = c.look != Look::Bar ? std::sqrt(nx * nx + ny * ny) : std::max(std::fabs(nx), std::fabs(ny));
         if (score <= best_score) {
             best_score = score;
             best = int(i);
@@ -382,11 +410,12 @@ void look(float dx, float dy) {
     g_look_y = std::clamp(g_look_y + dy * k, -180.f, 180.f);
 }
 
-// Where the stick's ring rests while nobody holds it: where it was last, or its first place.
+// Where the stick's ring rests while nobody holds it: where it was last, or its first place (right of the D-pad's words
+// and above the HUD's equipment, which starts 82.7 % down).
 void idle_base(float width, float height, float& x, float& y) {
     const float u = height / 100.f;
-    x = g_last_x >= 0.f ? g_last_x : 24.f * u;
-    y = g_last_y >= 0.f ? g_last_y : 74.f * u;
+    x = g_last_x >= 0.f ? g_last_x : 30.f * u;
+    y = g_last_y >= 0.f ? g_last_y : 69.f * u;
     (void)width;
 }
 
@@ -399,8 +428,8 @@ void place(Rml::Element* e, float cx, float cy, float w, float h) {
     e->SetProperty(Rml::PropertyId::Height, px(h));
 }
 
-// touch-controls > (touch-pad > menu-art) or (touch-pad.label > touch-words), one per control, and touch-stick(.idle) >
-// touch-knob. Under the other elements of the overlay (the notes draw over it).
+// touch-controls > (touch-pad > menu-art) or (touch-pad.words[.bar] > touch-words), one per control, and
+// touch-stick(.idle) > touch-knob. Under the other elements of the overlay (the notes draw over it).
 void build(Rml::ElementDocument* doc) {
     g_el = Elements{};
     g_el.root = doc->InsertBefore(doc->CreateElement("touch-controls"), doc->GetFirstChild());
@@ -410,17 +439,19 @@ void build(Rml::ElementDocument* doc) {
     for (size_t i = 0; i < kControls; i++) {
         g_el.pad[i] = append(g_el.root, "touch-pad");
         if (g_el.pad[i] == nullptr) continue;
-        if (controls[i].label) {
-            g_el.pad[i]->SetClass("label", true);
+        if (controls[i].look != Look::Art) {
+            g_el.pad[i]->SetClass("words", true);
+            g_el.pad[i]->SetClass("bar", controls[i].look == Look::Bar);
             // (in an element of their own: RmlUi lays out no bare text in a flex box, and draws none)
             Rml::Element* words = append(g_el.pad[i], "touch-words");
-            if (words != nullptr) words->SetInnerRML(controls[i].art);
+            if (words != nullptr) words->SetInnerRML(controls[i].text);
             continue;
         }
         g_el.art[i] = append(g_el.pad[i], "menu-art");
         if (g_el.art[i] == nullptr) continue;
         g_el.art[i]->SetAttribute("device", Rml::String("playstation"));
-        g_el.art[i]->SetAttribute("button", Rml::String(controls[i].art));
+        g_el.art[i]->SetAttribute("button", Rml::String(controls[i].text));
+        g_el.art[i]->SetAttribute("bare", Rml::String("1"));
     }
     g_el.base = append(g_el.root, "touch-stick");
     if (g_el.base != nullptr) g_el.knob = append(g_el.base, "touch-knob");
@@ -433,9 +464,17 @@ void place_all() {
         const Control& c = g_controls[i];
         if (g_el.pad[i] == nullptr) continue;
         place(g_el.pad[i], c.cx, c.cy, c.w, c.h);
-        if (c.label) g_el.pad[i]->SetProperty(Rml::PropertyId::FontSize, px(c.h * 0.45f));
-        if (g_el.art[i] != nullptr) g_el.art[i]->SetProperty(Rml::PropertyId::Height, px(std::min(c.h, c.w) * 0.62f));
+        if (c.look != Look::Art)
+            g_el.pad[i]->SetProperty(Rml::PropertyId::FontSize, px(c.h * (c.look == Look::Bar ? 0.44f : 0.34f)));
+        if (g_el.art[i] != nullptr) g_el.art[i]->SetProperty(Rml::PropertyId::Height, px(std::min(c.h, c.w) * 0.7f));
     }
+    static const bool log = [] {
+        const char* v = std::getenv("PAD_TOUCH_LOG");
+        return v != nullptr && v[0] != '\0' && v[0] != '0';
+    }();
+    if (log)  // (where each control is, for a test that taps them)
+        for (const Control& c : g_controls)
+            std::fprintf(stderr, "[ui] touch control %s %.0f %.0f\n", c.name, c.cx, c.cy);
     if (g_el.base != nullptr) {
         g_el.base->SetProperty(Rml::PropertyId::Width, px(2.f * kStickRadius * u));
         g_el.base->SetProperty(Rml::PropertyId::Height, px(2.f * kStickRadius * u));
@@ -447,13 +486,18 @@ void place_all() {
     }
 }
 
-// Shows the controls of the set in use and hides the rest (the UI's thread).
-void show_sets(bool in_menu) {
+// Shows the controls of the set in use and hides the rest, and lights the arrows' button while they show (the UI's
+// thread).
+void show_sets(bool in_menu, bool arrows) {
     for (size_t i = 0; i < kControls; i++) {
-        const bool gone = !in_set(g_controls[i], in_menu);
+        const bool gone = !in_set(g_controls[i], in_menu, arrows);
         if (g_el.pad[i] != nullptr && gone != g_el.gone[i]) {
             g_el.gone[i] = gone;
             g_el.pad[i]->SetClass("gone", gone);
+        }
+        if (g_controls[i].act == Act::Arrows && g_el.pad[i] != nullptr && arrows != g_el.arrows_on) {
+            g_el.arrows_on = arrows;
+            g_el.pad[i]->SetClass("on", arrows);
         }
     }
     if (g_el.base != nullptr && in_menu != g_el.stick_gone) {
@@ -502,6 +546,43 @@ void buzz() {
     if (env->ExceptionCheck()) env->ExceptionClear();
 }
 
+// A finger held still kHoldTime on an equipment slot of a game menu: Unequip, as the mouse's middle button does
+// (#746), with a buzz, and its lifting clicks nothing (a tap there opens the slot's list). Elsewhere a held finger is
+// still a tap. The UI's thread, each frame of a menu (a finger held still sends nothing).
+void hold_to_unequip() {
+    struct Held {
+        int id, wx, wy;
+        clock_type::time_point at;  // (Android gives a lifted finger's id to the next one: this tells them apart)
+    };
+    Held held[4];
+    int n = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        const clock_type::time_point now = clock_type::now();
+        for (Finger& f : g_fingers) {
+            if (f.owner != Owner::Pointer || f.moved || f.held || now - f.at < kHoldTime || n == 4) continue;
+            f.held = true;
+            held[n++] = {f.id, f.wx, f.wy, f.at};
+        }
+    }
+    bool any = false;
+    for (int i = 0; i < n; i++) {
+        float cx, cy;
+        if (!ui::game_menu::canvas_of(held[i].wx, held[i].wy, cx, cy) || !des_menu_mouse_unequip_at(cx, cy)) continue;
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            Finger* f = find_finger(held[i].id);
+            // (lifted meanwhile, its id maybe another finger's now: it clicked)
+            if (f == nullptr || f->owner != Owner::Pointer || f->at != held[i].at) continue;
+            f->unequipped = true;
+        }
+        des_menu_mouse_middle(cx, cy);
+        std::fprintf(stderr, "[ui] touch controls: held on an equipment slot, unequip\n");
+        any = true;
+    }
+    if (any) buzz();
+}
+
 }  // namespace
 
 bool on_finger(unsigned long long wp, long long lp, int clientW, int clientH,
@@ -512,6 +593,7 @@ bool on_finger(unsigned long long wp, long long lp, int clientW, int clientH,
     std::vector<Message> out;  // sent after the lock is let go
     bool menu_key = false;     // (so is F1)
     bool pressed = false;      // a control or the lock-on's double tap: a buzz (after the lock too)
+    bool pointer_up = false;   // a finger in a game menu lifted: the pointer (the sword) hides, after its messages
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         const float x = g_w > 0.f && clientW > 0 ? float(px_x) * g_w / float(clientW) : float(px_x);
@@ -533,10 +615,16 @@ bool on_finger(unsigned long long wp, long long lp, int clientW, int clientH,
                 if (const int c = hit(x, y); c >= 0) {
                     f.idx = c;
                     g_held[c]++;
-                    menu_key = g_controls[c].menu;
+                    menu_key = g_controls[c].act == Act::Menu;
+                    if (g_controls[c].act == Act::Arrows) {  // (update shows them anyway where the taps don't reach)
+                        g_arrows_asked = !g_arrows;
+                        g_arrows = g_arrows_asked;
+                    }
                     pressed = true;
                 } else if (g_in_menu) {  // the game's menu: the pointer goes there (its glow), a tap clicks on lifting
                     f.owner = Owner::Pointer;
+                    f.wx = px_x;
+                    f.wy = px_y;
                     out.push_back({kMouseMove, 0, lp});
                 } else if (x < g_w * kLeftZone && y > kStickMinY * u) {
                     f.owner = Owner::Stick;
@@ -587,11 +675,12 @@ bool on_finger(unsigned long long wp, long long lp, int clientW, int clientH,
                         const unsigned short delta = static_cast<unsigned short>(short(notches * kWheelDelta));
                         out.push_back({kWheel, static_cast<unsigned long long>(delta) << 16, lp});
                     }
-                } else if (action == 2 && !f->moved) {  // a tap: a click where it lifted
+                } else if (action == 2 && !f->moved && !f->unequipped) {  // a tap: a click where it lifted
                     out.push_back({kMouseMove, 0, lp});
                     out.push_back({kLeftDown, 0, lp});
                     out.push_back({kLeftUp, 0, lp});
                 }
+                pointer_up = lifted;
             } else if (f->owner == Owner::Mouse) {
                 out.push_back({lifted ? kLeftUp : kMouseMove, 0, lp});
             }
@@ -615,6 +704,9 @@ bool on_finger(unsigned long long wp, long long lp, int clientW, int clientH,
             send(kKeyUp, kF1, (3ll << 30) | 1);
         }
     }
+    // No finger hovers: the sword stayed where the last one lifted. The next one shows it again where it lands,
+    // before its click (a click while it is hidden would only show it).
+    if (pointer_up) ui::game_menu::on_key();
     return true;
 }
 
@@ -649,6 +741,10 @@ void update(Rml::ElementDocument* overlay, bool menu_open) {
     const uint64_t frame = des_frame_count();
     if (ui::game_menu::active()) menu_frame = frame, menu_seen = true;
     const bool in_menu = menu_seen && frame - menu_frame < kMenuGoneFrames;
+    static uint64_t reach_frame = 0;  // the game's frame when the taps last reached the screen
+    if (!in_menu || des_menu_mouse_reach() != 0) reach_frame = frame;
+    const bool unreached = frame - reach_frame >= kUnreachedFrames;  // (back at once when they reach again)
+    bool arrows = false;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         if (w != g_w || h != g_h) {
@@ -660,8 +756,16 @@ void update(Rml::ElementDocument* overlay, bool menu_open) {
         }
         if (in_menu != g_in_menu) {  // (the other set's controls: what they held is let go)
             g_in_menu = in_menu;
+            g_arrows_asked = false;  // (the next menu starts without its arrows)
             release_all(false);
             std::fprintf(stderr, "[ui] touch controls: %s\n", in_menu ? "the game's menu" : "playing");
+        }
+        // (a finger on an arrow that goes keeps it held until it lifts, as on any control)
+        arrows = in_menu && (g_arrows_asked || unreached);
+        if (arrows != g_arrows) {
+            g_arrows = arrows;
+            std::fprintf(stderr, "[ui] touch controls: arrows %s%s\n", arrows ? "shown" : "hidden",
+                arrows && !g_arrows_asked ? " (the taps don't reach this screen)" : "");
         }
         if (!g_shown) {
             std::fprintf(stderr, "[ui] touch controls shown (%.0fx%.0f)\n", w, h);
@@ -679,7 +783,8 @@ void update(Rml::ElementDocument* overlay, bool menu_open) {
         g_el.hidden = false;
         g_el.root->SetClass("off", false);
     }
-    show_sets(in_menu);
+    show_sets(in_menu, arrows);
+    if (in_menu) hold_to_unequip();
     if (g_opacity != g_el.opacity) {
         g_el.opacity = g_opacity;
         g_el.root->SetProperty(Rml::PropertyId::Opacity, Rml::Property(g_opacity, Rml::Unit::NUMBER));
@@ -705,7 +810,7 @@ void update(Rml::ElementDocument* overlay, bool menu_open) {
     }
     if (g_el.base == nullptr || g_el.knob == nullptr) return;
     const float u = h / 100.f, r = kStickRadius * u, kr = 4.5f * u;
-    const float border = 2.f * Rml::ElementUtilities::GetDensityIndependentPixelRatio(overlay);
+    const float border = 1.f * Rml::ElementUtilities::GetDensityIndependentPixelRatio(overlay);  // (overlay.rcss's)
     const bool idle = stick.finger < 0;
     float dx = 0.f, dy = 0.f;
     if (!idle) {

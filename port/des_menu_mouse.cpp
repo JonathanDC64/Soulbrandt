@@ -884,15 +884,20 @@ void build_menus(ppu_context* ctx)
 struct PubSpot {
     float box[4];
     int menu, spot;
+    bool unequip;   /* an equipment slot: a middle click (a finger held on it) unequips (#746) */
 };
 std::mutex s_pub_mu;
 std::vector<PubSpot> s_pub;   /* the menus' spots, the top menu's first */
 bool s_pub_open;
+bool s_pub_reach = true;   /* the menus take clicks: no screen found has the pad (pad_elsewhere) */
 unsigned s_pub_flip;   /* the flip it was made at: none drawn for long, no menu */
 constexpr unsigned kStaleFlips = 30;
 
+bool pad_elsewhere();
+
 void publish()
 {
+    const bool elsewhere = pad_elsewhere();
     std::vector<int> order(s_menus.size());
     for (size_t i = 0; i < order.size(); i++) order[i] = (int)i;
     std::sort(order.begin(), order.end(), [](int a, int b) { return s_menus[a].z > s_menus[b].z; });
@@ -903,11 +908,14 @@ void publish()
             memcpy(p.box, s_menus[mi].spots[k].box, sizeof p.box);
             p.menu = mi;
             p.spot = (int)k;
+            p.unequip = !elsewhere && grid_spot(s_menus[mi].spots[k]) &&
+                        vm_read32(s_menus[mi].owner) == DES_AT(kEquipSlotsVt);   /* (as kEvMiddle checks) */
             pub.push_back(p);
         }
     std::lock_guard<std::mutex> lk(s_pub_mu);
     s_pub.swap(pub);
     s_pub_open = !s_menus.empty();
+    s_pub_reach = !elsewhere;
     s_pub_flip = des_flip_count();
 }
 
@@ -1998,6 +2006,25 @@ extern "C" int des_menu_mouse_hit(float x, float y, float box[4])
             return 1;
         }
     return 0;
+}
+
+/* A middle click at (x, y) would unequip there (an equipment slot under it): 1, or 0. The touch controls hold a
+ * finger still on one for it. */
+extern "C" int des_menu_mouse_unequip_at(float x, float y)
+{
+    std::lock_guard<std::mutex> lk(s_pub_mu);
+    if (!s_pub_open || des_flip_count() - s_pub_flip >= kStaleFlips) return 0;
+    for (const PubSpot& p : s_pub)
+        if (inside(p.box, x, y)) return p.unequip ? 1 : 0;
+    return 0;
+}
+
+/* 0 while the menus shown take no clicks (a screen not found has the pad): the touch controls then show the pad's
+ * arrows. 1 otherwise, and with no menu. */
+extern "C" int des_menu_mouse_reach(void)
+{
+    std::lock_guard<std::mutex> lk(s_pub_mu);
+    return !s_pub_open || s_pub_reach ? 1 : 0;
 }
 
 extern "C" void des_menu_mouse_click(float x, float y) { post({kEvClick, x, y, 0}); }

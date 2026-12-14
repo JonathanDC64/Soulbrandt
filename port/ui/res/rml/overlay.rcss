@@ -366,9 +366,11 @@ perf.times perf-scale {
 }
 
 /* The touch controls (touch_controls.hpp, Android): buttons and the stick over the game, placed by touch_controls.cpp.
-   Fingers reach them through the window, not RmlUi, so they take no pointer. A pad's picture is a <menu-art>, or words
-   (.label); a held control (.down) is brighter; the stick's base is dim (.idle) while nobody holds it; the controls of
-   the set not in use (the fight's in a menu of the game, the menu's while playing) are .gone. */
+   Fingers reach them through the window, not RmlUi, so they take no pointer. The game's menu look (docs/148): a dark
+   see-through disc or bar with a thin tan edge, the pad's shape (a bare <menu-art>, tinted) or words in tan, never
+   white; a bar for words (.bar), square-cornered; a held control (.down) fills with the focus's blood red. The arrows'
+   button is lit (.on) while they show. The stick's base is dim (.idle) while nobody holds it; the controls of the set
+   not in use are .gone. */
 touch-controls {
     position: absolute;
     left: 0;
@@ -391,9 +393,9 @@ touch-knob {
     box-sizing: border-box;
     align-items: center;
     justify-content: center;
-    background-color: rgba(0, 0, 0, 90);
-    border-width: 2dp;
-    border-color: rgba(255, 255, 255, 110);
+    background-color: rgba(3, 3, 3, 105);
+    border-width: 1dp;
+    border-color: rgba(200, 170, 140, 130);
     border-radius: 999dp;
 }
 
@@ -402,8 +404,24 @@ touch-stick.gone {
     display: none;
 }
 
-touch-pad.label {
-    color: rgba(255, 255, 255, 220);
+touch-pad.bar {
+    border-radius: 2dp;
+}
+
+touch-pad.words {
+    color: #c8aa8c;
+    font-family: Old Standard TT;
+    font-weight: bold;
+    font-effect: glow(0dp 2dp 0dp 1dp rgba(0, 0, 0, 170));
+}
+
+touch-pad.bar touch-words {
+    text-transform: uppercase;
+    letter-spacing: 1dp;
+}
+
+touch-pad menu-art {
+    image-color: #c8aa8c;
 }
 
 touch-words {
@@ -411,14 +429,33 @@ touch-words {
     white-space: nowrap;
 }
 
+touch-pad.on {
+    border-color: #e8d6c0;
+    background-color: rgba(66, 17, 15, 150);
+}
+
 touch-pad.down {
-    background-color: rgba(255, 255, 255, 90);
+    background-color: rgba(117, 42, 41, 215);
+    border-color: #e8d6c0;
+}
+
+touch-pad.down.words {
+    color: #e8d6c0;
+}
+
+touch-pad.down menu-art {
+    image-color: #e8d6c0;
+}
+
+touch-stick {
+    background-color: rgba(3, 3, 3, 60);
 }
 
 touch-stick.idle {
-    opacity: 0.5;
+    opacity: 0.45;
 }
 
 touch-knob {
-    background-color: rgba(255, 255, 255, 70);
+    background-color: rgba(168, 146, 122, 120);
+    border-color: rgba(232, 214, 192, 150);
 }
