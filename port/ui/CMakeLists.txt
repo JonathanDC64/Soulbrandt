@@ -434,7 +434,9 @@ endif()
 if(WIN32)
   add_executable(android_send_check EXCLUDE_FROM_ALL tests/android_send_check.cpp src/android_send.cpp
     src/setup_http.cpp src/setup_unzip.cpp src/child_process.cpp src/sha256.cpp src/stb_impl.cpp)
-  target_include_directories(android_send_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${stb_SOURCE_DIR})
+  target_include_directories(android_send_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${DES_VERSION_DIR}
+    ${stb_SOURCE_DIR})
+  add_dependencies(android_send_check des_version)
   target_compile_definitions(android_send_check PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
   if(MSVC)
     target_compile_options(android_send_check PRIVATE /EHsc /W3 /wd4100)

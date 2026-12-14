@@ -187,9 +187,9 @@ public class GameActivity extends SDLActivity {
 
     // ---- What the PC sent ---------------------------------------------------------------------------------------
     // The PC's "Install on my Android device" (android_send.cpp, docs/203 section 7) puts the module, its pipeline
-    // lists, setup's prepared copies and the game in Soulbrandt-Android. The module and the lists are copied into the
-    // app's own folder (a library loads only from there) when they differ in size or time; the game and the copies are
-    // read in place. A developer's knobs.txt, read later on the native side, still names other folders.
+    // lists, setup's prepared copies and the game in the sent folder (below). The module and the lists are copied into
+    // the app's own folder (a library loads only from there) when they differ in size or time; the game and the copies
+    // are read in place. A developer's knobs.txt, read later on the native side, still names other folders.
 
     private static void takeInSent(File files) throws Exception {
         File sent = new File(Environment.getExternalStorageDirectory(), "Soulbrandt-Android");   // (the fixed folder name)

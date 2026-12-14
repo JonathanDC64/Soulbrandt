@@ -10,6 +10,7 @@
 #include "setup_http.hpp"
 #include "setup_unzip.hpp"
 #include "sha256.hpp"
+#include "version.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -43,7 +44,7 @@ namespace fs = std::filesystem;
 constexpr char kPackage[] = "org.soulbrandt.app";
 // Where on the phone: the app takes the module and the lists in from here, and reads the game and the prepared
 // copies in place (GameActivity.java).
-constexpr char kPhone[] = "/sdcard/Soulbrandt-Android";
+constexpr char kPhone[] = "/sdcard/Soulbrandt-Android";   // (the fixed folder name)
 
 // Google's platform-tools, pinned (docs/203 section 7): the file in https://dl.google.com/android/repository/, its size
 // and SHA-256. Google's own listing gives SHA-1s; these are of the same files.
@@ -442,8 +443,8 @@ private:
         const Run r = adb({"-s", serial, "install", "-r", "-g", path_utf8(apk)});
         if (!r.ok() || !r.says("Success")) {
             if (r.says("INSTALL_FAILED_UPDATE_INCOMPATIBLE"))
-                return fail("Another build of the app is on your phone. Uninstall Soulbrandt there (your saves in "
-                            "the Soulbrandt folder stay), then try again.");
+                return fail("Another build of the app is on your phone. Uninstall " DES_PRODUCT_NAME
+                            " there (your saves stay), then try again.");
             if (r.says("INSTALL_FAILED_INSUFFICIENT_STORAGE"))
                 return fail("Your phone has no room for the app. Free some space, then try again.");
             if (r.says("INSTALL_FAILED_USER_RESTRICTED") || r.says("INSTALL_FAILED_ABORTED"))
@@ -512,7 +513,7 @@ private:
         if (!start_server()) return idle_if_stopped();
 
         std::string serial, model;
-        if (!find_phone(serial, model) || !install(serial, dir / "Soulbrandt.apk")) return idle_if_stopped();
+        if (!find_phone(serial, model) || !install(serial, dir / "des_app.apk")) return idle_if_stopped();
 
         unsigned long long done = 0;
         line("Copying the game's code for phones");
@@ -595,7 +596,7 @@ bool available() {
 std::vector<std::string> missing() {
     std::vector<std::string> out;
     const fs::path f = folder();
-    if (!is_file(f / "Soulbrandt.apk")) out.push_back("the Android app (Soulbrandt.apk)");
+    if (!is_file(f / "des_app.apk")) out.push_back("the Android app (des_app.apk)");
     if (!is_file(f / "des_game.so")) out.push_back("the game's code for phones (des_game.so)");
     if (!is_file(setup::data_dir() / "inputs" / "PS3_GAME" / "USRDIR" / "EBOOT.elf"))
         out.push_back("setup's prepared files (run setup first)");
