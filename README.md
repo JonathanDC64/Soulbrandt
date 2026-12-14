@@ -180,7 +180,7 @@ CI builds the Linux program on every change, and each release includes a Linux d
 
 Linux is newer and less tested than Windows. Players run it on desktop Linux and on the Steam Deck, on Vulkan ([docs/106](docs/106-setup-on-linux.md)).
 
-On a Steam Deck, keys and the mouse stay out of the game while its controls are on, because Steam's desktop layout presses them too. The same goes for a Steam Controller when Steam runs but didn't start the game, on Windows too. To use a keyboard on a docked Deck, set `PAD_KEYBOARD_WITH_PAD=1`.
+On a Steam Deck, keys and the mouse stay out of the game while its controls are on, because Steam's desktop layout presses them too. The same goes for a Steam Controller when Steam runs but didn't start the game, on Windows too. To use a keyboard on a docked Deck, set **Keyboard and mouse with a gamepad** to **On** (Settings > Controls).
 
 On a Steam Deck the game runs best with **Manual GPU Clock Control** at **800 MHz** and the **Thermal Power (TDP) Limit** at **15 W** (Quick Access menu > Performance).
 

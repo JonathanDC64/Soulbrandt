@@ -990,6 +990,11 @@ std::vector<TabDesc> make_tabs() {
                 "right / left hand<br/>"
                 "<b>Esc</b> menu (Start) &nbsp; <b>G</b> or <b>Tab</b> Select<br/><br/>"
                 "The mouse buttons and wheel need Mouse look on. Change Buttons changes any of these."),
+            choice("Keyboard and mouse with a gamepad", "PAD_KEYBOARD_WITH_PAD",
+                {{"", "Automatic", true}, {"1", "On"}, {"0", "Off"}},
+                "Whether the keyboard and mouse play while a gamepad is connected. Automatic: they do, except on a "
+                "Steam Deck, or with a Steam Controller while Steam runs in the background, where Steam presses keys "
+                "for the controller too. Pick On to use a keyboard on a docked Deck."),
         }},
         {"Camera", {
             toggle("Camera follows your movement", "DES_CAM_FOLLOW",
