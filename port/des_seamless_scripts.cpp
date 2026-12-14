@@ -397,6 +397,27 @@ bool edit_global(std::string& t, const std::string& nl)
     return true;
 }
 
+// Trophies (global_event.lua's Lua_RequestUnlockTrophy, the one way every area script asks for one: a boss's kill,
+// an Archstone, an NPC). The game asks only for the host in body or soul form, so a blue phantom never got the
+// trophy of a boss it helped kill, although each player's game runs the kill's handlers (OnEvent_<id>_1, between
+// NotNetMessage_begin and _end). In seamless co-op a friend keeps its boss's souls and progress (edit_area), so its
+// game now asks for the trophy too; and a host that is dead at the kill (it respawns once the boss is dead, see
+// SeamlessHostWait) gets it as well. A black phantom still gets none, and a player alone is as in the original game.
+// Each game asks for its own player only, once (IsUnlockTrophy). Its own edit: the other co-op edits don't need it.
+bool trophies_for_friends(std::string& t)
+{
+    std::string e = t;
+    if (!replace_in(e, "Lua_RequestUnlockTrophy", "if proxy:IsClient() == false then",
+                    "if proxy:IsClient() == false or proxy:IsWhiteGhost() == true then --SEAMLESS a friend too"))
+        return false;
+    if (!replace_in(e, "Lua_RequestUnlockTrophy", "if proxy:IsLivePlayer() == true or proxy:IsGreyGhost() == true then",
+                    "if proxy:IsLivePlayer() == true or proxy:IsGreyGhost() == true or proxy:IsWhiteGhost() == true or "
+                    "proxy:IsSession() == true then --SEAMLESS a friend, and a dead host"))
+        return false;
+    t = e;
+    return true;
+}
+
 // Whether pos in a script is between NotNetMessage_begin and _end.
 bool in_not_net(const std::string& t, size_t pos)
 {
@@ -2110,8 +2131,12 @@ bool des_seamless_script(ppu_context* ctx, uint32_t buf, uint32_t size, uint32_t
     bool lizard_edit = false;
     if (global) {
         if (coop) {
-            if (edit_global(ed, nl)) edits = 19;
-            else ed = t;
+            if (edit_global(ed, nl)) {
+                edits = 19;
+                if (trophies_for_friends(ed)) edits++;
+                else std::fprintf(stderr, "[coop] script global_event.lua: the trophy rule isn't as expected, so a "
+                                          "friend gets trophies as in the original game (none)\n");
+            } else ed = t;
         }
         if (lizards) {
             lizard_edit = edit_lizards(ed, nl);
