@@ -1011,6 +1011,9 @@ std::vector<TabDesc> make_tabs() {
             toggle("Roll toward the stick", "DES_ROLLDIR",
                 "Locked on, a roll goes where the stick points. Off, it goes only forward, back, left or right, as in "
                 "the original."),
+            toggle("Roll out of gestures", "DES_GESTURE_ROLL",
+                "The roll button ends a gesture at once: you roll toward the stick, or backstep with the stick at "
+                "rest. Off, a gesture plays to its end, as in the original."),
             choice("Forward attack", "DES_KICK", {{"0", "Forward + attack", true}, {"1", "Own key"}},
                 "The forward attack is the kick, or with a weapon held in both hands that weapon's forward attack."
                 "<br/>Forward + attack: push the left stick forward as you attack, as in the original.<br/>"

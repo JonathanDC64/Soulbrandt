@@ -3040,6 +3040,101 @@ extern "C" void des_kick(ppu_context* ctx, uint32_t addr)
     if (mode == 1) ctx->gpr[10] = kick ? 1 : 0;
 }
 
+/* DES_GESTURE_ROLL=1 (0, the original, is the default): a roll or a backstep
+ * ends a gesture at once (Settings > Controls > Roll out of gestures). The
+ * player's script (c0000.esd, map 1) plays each gesture in its own state
+ * (animations 6800-6899), and those states already hold the game's rolls out:
+ * a roll forward, back, left or right, or with the stick at rest a backstep,
+ * as in the idle state, with the same stamina test. They are gated twice, by
+ * the animation's own cancel windows: the script's function 112 (the case at
+ * 0x00300E30 of 0x002FF5C0: the byte at the script object + 0x408) and its
+ * function 108 for each pad slot (0x002F7D68: the slot's buffered press at
+ * + 0x8C + slot and its window at + 0x3E4 + slot, which must be 1). A gesture
+ * keeps them shut for most of its length, so the press is lost. Slots: 10 the
+ * backstep (stick at rest), 15 forward, 16 back, 17 left, 18 right.
+ * While the player's gesture plays and a roll slot is pressed, this opens
+ * both gates for the roll slots only; the script picks the roll as usual.
+ * A gesture is "playing" from the play-animation call (0x002FC9A8, r3 = the
+ * script object, r4 = the animation, r5 = its layer: 7 for gestures, 6 for
+ * rolls) that starts it to the one that replaces or stops it (-1) on that
+ * layer. The game's buffered press is empty during a gesture, so the slot's
+ * press is taken from the pad manipulator as function 100 reads it. Other
+ * characters are left alone. Live. DES_GESTURE_ROLL_LOG=1 prints the player's
+ * animation calls and each gate it opens (or, off, would open). */
+namespace {
+struct GestureRoll {
+    uint32_t obj = 0;      /* the player's script object the animations below are for */
+    int32_t anim[16] = {}; /* the last animation asked for on each layer; -1 stopped */
+};
+GestureRoll s_groll;
+bool groll_is_gesture(int32_t a) { return a >= 6800 && a <= 6899; }
+bool groll_playing(uint32_t obj)
+{
+    if (obj != s_groll.obj) return false;
+    for (int32_t a : s_groll.anim)
+        if (groll_is_gesture(a)) return true;
+    return false;
+}
+bool groll_slot(uint32_t x) { return x == 10 || (x >= 15 && x <= 18); }
+/* The pad manipulator holds the slot down and not yet used: function 100's test. */
+bool groll_pad(uint32_t ctrl, uint32_t x)
+{
+    const uint32_t m = vm_read32(ctrl + 0x174);
+    return guest_ptr_ok(m) && vm_read8(m + 0x84 + x) != 0 && vm_read8(m + 0xA7 + x) == 0;
+}
+bool groll_pending(uint32_t obj, uint32_t ctrl)
+{
+    for (uint32_t x : {10u, 15u, 16u, 17u, 18u})
+        if (vm_read8(obj + 0x8C + x) != 0 || groll_pad(ctrl, x)) return true;
+    return false;
+}
+}  // namespace
+
+extern "C" void des_gesture_roll(ppu_context* ctx, uint32_t addr)
+{
+    static int on = 0, log = 0;
+    PS3_KNOB(on, ps3_env_int("DES_GESTURE_ROLL", 0) != 0);
+    PS3_KNOB(log, env_on("DES_GESTURE_ROLL_LOG"));
+    if (!on && !log) return;
+    const uint32_t ctrl = player_controller();
+    if (!ctrl) return;
+    if (addr == 0x002FC9E4u) {   /* mr r25, r4: the play-animation call, r3 object, r4 animation, r5 layer */
+        const uint32_t obj = (uint32_t)ctx->gpr[3];
+        if (vm_read32(obj + 4) != ctrl) return;
+        if (obj != s_groll.obj) {
+            s_groll.obj = obj;
+            for (int32_t& a : s_groll.anim) a = -1;
+        }
+        const int32_t anim = (int32_t)ctx->gpr[4];
+        const uint32_t layer = (uint32_t)ctx->gpr[5];
+        if (layer < 16) s_groll.anim[layer] = anim;
+        if (log)
+            fprintf(stderr, "[gestureroll] play animation %d on layer %u%s\n", anim, layer,
+                    groll_playing(obj) ? ": a gesture plays" : "");
+        return;
+    }
+    if (addr == 0x00300E30u) {   /* lbz r0, 0x408(r22): function 112, the animation's cancel window */
+        const uint32_t obj = (uint32_t)ctx->gpr[22];
+        if ((uint32_t)ctx->gpr[29] != ctrl || ctx->gpr[0] || !groll_playing(obj) || !groll_pending(obj, ctrl)) return;
+        if (log) fprintf(stderr, "[gestureroll] roll pressed in a gesture: cancel window %s\n", on ? "opened" : "shut");
+        if (on) ctx->gpr[0] = 1;
+        return;
+    }
+    /* function 108 (r29 = the script object, r31 = the slot) */
+    const uint32_t obj = (uint32_t)ctx->gpr[29], x = (uint32_t)ctx->gpr[31];
+    if (!groll_slot(x) || vm_read32(obj + 4) != ctrl || !groll_playing(obj)) return;
+    if (addr == 0x002F7DD8u) {   /* lbz r11, 0xC(r9): the slot's buffered press */
+        if (ctx->gpr[11] || !groll_pad(ctrl, x)) return;
+        if (log) fprintf(stderr, "[gestureroll] slot %u pressed, not buffered: %s\n", x, on ? "buffered" : "left");
+        if (on) ctx->gpr[11] = 1;
+        return;
+    }
+    /* 0x002F7DE4 (lbz r9, 4(r4)): the slot's window, 1 = open */
+    if (ctx->gpr[9] == 1) return;
+    if (log) fprintf(stderr, "[gestureroll] slot %u window %u: %s\n", x, (unsigned)ctx->gpr[9], on ? "opened" : "shut");
+    if (on) ctx->gpr[9] = 1;
+}
+
 extern "C" uint8_t* vm_base;                        /* the flat guest address space */
 extern "C" int cellPad_host_keys_live(void);        /* cellPad.c: the keyboard reaches the game now */
 constexpr unsigned kGestureCancelMask   = 0xBFA9u;  /* Left/Right D-pad, L2/R2/L1/R1/Triangle/Circle/Square,

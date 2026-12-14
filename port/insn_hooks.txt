@@ -291,6 +291,14 @@
 0x00300BAC=des_kick   # lwz r0, -0x7F84(r30): function 212's answer in r10 (both paths); r29 = the controller
 0x00310AA8=des_kick   # stb r17, 0x84(r31): the pad manipulator's slot 0, r17 = R1 down this frame
 
+# des_gesture_roll (port/des_options.cpp): DES_GESTURE_ROLL=1, a roll or a
+# backstep ends the player's gesture at once: the gesture's own rolls out,
+# with the animation's cancel windows opened for the roll slots alone.
+0x002FC9E4=des_gesture_roll   # mr r25, r4: the play-animation call; r3 the script object, r4 animation, r5 layer
+0x00300E30=des_gesture_roll   # lbz r0, 0x408(r22): script function 112, the cancel window; r29 = the controller
+0x002F7DD8=des_gesture_roll   # lbz r11, 0xC(r9): function 108, the slot's buffered press; r29 object, r31 slot
+0x002F7DE4=des_gesture_roll   # lbz r9, 4(r4): function 108, the slot's window (1 = open)
+
 # des_game_error (port/des_options.cpp): the game's error report goes to the log.
 # On a PS3 it stops the game; here the game goes on with the part that failed
 # (docs/116: NPC talks that end at once when no sound stream starts).
