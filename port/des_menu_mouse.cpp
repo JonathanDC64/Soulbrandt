@@ -885,6 +885,7 @@ struct PubSpot {
     float box[4];
     int menu, spot;
     bool unequip;   /* an equipment slot: a middle click (a finger held on it) unequips (#746) */
+    bool slider;    /* a slider: a finger that comes down on it drags its thumb (the touch controls) */
 };
 std::mutex s_pub_mu;
 std::vector<PubSpot> s_pub;   /* the menus' spots, the top menu's first */
@@ -910,6 +911,7 @@ void publish()
             p.spot = (int)k;
             p.unequip = !elsewhere && grid_spot(s_menus[mi].spots[k]) &&
                         vm_read32(s_menus[mi].owner) == DES_AT(kEquipSlotsVt);   /* (as kEvMiddle checks) */
+            p.slider = !elsewhere && s_menus[mi].spots[k].slider != 0;
             pub.push_back(p);
         }
     std::lock_guard<std::mutex> lk(s_pub_mu);
@@ -2016,6 +2018,17 @@ extern "C" int des_menu_mouse_unequip_at(float x, float y)
     if (!s_pub_open || des_flip_count() - s_pub_flip >= kStaleFlips) return 0;
     for (const PubSpot& p : s_pub)
         if (inside(p.box, x, y)) return p.unequip ? 1 : 0;
+    return 0;
+}
+
+/* A slider under (x, y): 1, or 0. A finger that comes down on one holds the button and drags its thumb (elsewhere a
+ * moving finger scrolls the list). */
+extern "C" int des_menu_mouse_slider_at(float x, float y)
+{
+    std::lock_guard<std::mutex> lk(s_pub_mu);
+    if (!s_pub_open || des_flip_count() - s_pub_flip >= kStaleFlips) return 0;
+    for (const PubSpot& p : s_pub)
+        if (inside(p.box, x, y)) return p.slider ? 1 : 0;
     return 0;
 }
 

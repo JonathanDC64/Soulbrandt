@@ -16,6 +16,7 @@
 #include "settings.hpp"
 #include "setup_folder.hpp"
 #include "start_sword.hpp"
+#include "touch_controls.hpp"
 #include "menu_pages.hpp"
 #include "menu_shell.hpp"
 #include "ui.hpp"
@@ -456,7 +457,8 @@ void Prelaunch::update() {
         set_text_content(mVersion, kVersion);
     }
     if (mHint != nullptr) {
-        set_text_content(mHint, Rml::String("In the game, F1 or ") +
+        set_text_content(mHint, Rml::String(touch::wanted() ? "In the game, the Menu button at the top or "
+                                                            : "In the game, F1 or ") +
                                     input::chord_label(settings::get_int("pad_menu_chord")) + " opens the menu.");
     }
     update_prompts();

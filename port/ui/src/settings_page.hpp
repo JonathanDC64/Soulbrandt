@@ -75,6 +75,7 @@ private:
         Rml::Element* tag = nullptr;
         Rml::Element* fill = nullptr;  // a number row's: its share of the value box (menu-gauge > menu-fill)
         float fillShown = -1.f;
+        bool slides = false;  // a number row with the focus: its value box drags (update_rows), the bar follows
         Rml::Element* swatch = nullptr;  // a colour row's: its colour, beside the value (menu-swatch)
         std::string swatchShown;
         std::string info;  // an info row's value, read once (unless it is read each frame)
@@ -167,6 +168,8 @@ private:
     Rml::Element* mInput = nullptr;
     std::unique_ptr<ScopedEventListener> mInputKeys;
     int mInputFocusFrames = 0;
+    bool mBarDragged = false;  // a number's bar was dragged: the click its release makes is not a press
+    float mBarDownX = 0.f;     // where the pointer came down on it
     bool mStopEdit = false;
     bool mCommitEdit = false;
 

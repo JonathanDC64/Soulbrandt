@@ -31,8 +31,10 @@
 extern "C" {
 void cellPad_host_touch(int on, uint32_t buttons, const uint8_t axes[6]);  // ps3recomp, libs/input/cellPad.h
 uint64_t des_frame_count(void);                                             // des_options.cpp: the game's frames
-// des_menu_mouse.cpp, on the menu canvas: a middle click there unequips; the menus take clicks; the middle click.
+// des_menu_mouse.cpp, on the menu canvas: a middle click there unequips; a slider is there; the menus take clicks;
+// the middle click.
 int des_menu_mouse_unequip_at(float x, float y);
+int des_menu_mouse_slider_at(float x, float y);
 int des_menu_mouse_reach(void);
 void des_menu_mouse_middle(float x, float y);
 }
@@ -192,9 +194,11 @@ struct Finger {
     clock_type::time_point at{};
     bool moved = false;          // further than kTapSlop from where it came down
     float wheel = 0.f;           // a menu drag short of a notch (u)
-    int wx = 0, wy = 0;          // Pointer: where it came down, in the window's pixels (the game menu's)
+    int wx = 0, wy = 0;          // Pointer, Mouse: where it came down, in the window's pixels (the game menu's)
     bool held = false;           // Pointer: looked at once held still kHoldTime
     bool unequipped = false;     // Pointer: held on an equipment slot, so Unequip went (its lifting clicks nothing)
+    bool slide = false;          // Pointer: came down on a slider: the left button held, the thumb follows the finger
+    bool dragged = false;        // Mouse: further than kTapSlop (of the window's height) from where it came down
 };
 
 // Shared between the window's thread (on_finger) and the UI's (update).
@@ -560,7 +564,7 @@ void hold_to_unequip() {
         std::lock_guard<std::mutex> lock(g_mutex);
         const clock_type::time_point now = clock_type::now();
         for (Finger& f : g_fingers) {
-            if (f.owner != Owner::Pointer || f.moved || f.held || now - f.at < kHoldTime || n == 4) continue;
+            if (f.owner != Owner::Pointer || f.moved || f.held || f.slide || now - f.at < kHoldTime || n == 4) continue;
             f.held = true;
             held[n++] = {f.id, f.wx, f.wy, f.at};
         }
@@ -594,6 +598,11 @@ bool on_finger(unsigned long long wp, long long lp, int clientW, int clientH,
     bool menu_key = false;     // (so is F1)
     bool pressed = false;      // a control or the lock-on's double tap: a buzz (after the lock too)
     bool pointer_up = false;   // a finger in a game menu lifted: the pointer (the sword) hides, after its messages
+    bool on_slider = false;    // a finger came down on a slider of the game's menu (asked before the lock)
+    if (action == 0) {
+        float cx, cy;
+        on_slider = ui::game_menu::canvas_of(px_x, px_y, cx, cy) && des_menu_mouse_slider_at(cx, cy) != 0;
+    }
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         const float x = g_w > 0.f && clientW > 0 ? float(px_x) * g_w / float(clientW) : float(px_x);
@@ -626,6 +635,10 @@ bool on_finger(unsigned long long wp, long long lp, int clientW, int clientH,
                     f.wx = px_x;
                     f.wy = px_y;
                     out.push_back({kMouseMove, 0, lp});
+                    if (on_slider) {  // a slider: the button down now, its thumb goes to the finger and follows it
+                        f.slide = true;
+                        out.push_back({kLeftDown, 0, lp});
+                    }
                 } else if (x < g_w * kLeftZone && y > kStickMinY * u) {
                     f.owner = Owner::Stick;
                     if (g_stick.finger < 0) g_stick = {id, x, y, x, y};
@@ -638,9 +651,11 @@ bool on_finger(unsigned long long wp, long long lp, int clientW, int clientH,
             }
             if (!taken && g_mouse_finger < 0) {
                 g_mouse_finger = id;
-                g_fingers.push_back({id, Owner::Mouse});
-                out.push_back({kMouseMove, 0, lp});
-                out.push_back({kLeftDown, 0, lp});
+                Finger f{id, Owner::Mouse};
+                f.wx = px_x;
+                f.wy = px_y;
+                g_fingers.push_back(f);
+                out.push_back({kTouchMessage, static_cast<unsigned long long>(id & 0xFFFF), lp});
             }
         } else if (Finger* f = find_finger(id)) {
             const bool lifted = action >= 2;
@@ -666,8 +681,11 @@ bool on_finger(unsigned long long wp, long long lp, int clientW, int clientH,
                     }
                 }
             } else if (f->owner == Owner::Pointer) {
-                if (f->moved && !lifted) {  // a drag scrolls the list under where it came down: a notch per kWheelStep
-                    f->wheel += y - f->ly;
+                if (f->slide) {  // a slider's thumb follows the finger (game_menu's on_move); lifting lets the button go
+                    out.push_back({kMouseMove, 0, lp});
+                    if (lifted) out.push_back({kLeftUp, 0, lp});
+                } else if (f->moved && !lifted) {  // a drag scrolls the list under where it came down
+                    f->wheel += y - f->ly;  // (a notch per kWheelStep)
                     const int notches = int(f->wheel / (kWheelStep * u));
                     if (notches != 0) {
                         f->wheel -= float(notches) * kWheelStep * u;
@@ -682,7 +700,17 @@ bool on_finger(unsigned long long wp, long long lp, int clientW, int clientH,
                 }
                 pointer_up = lifted;
             } else if (f->owner == Owner::Mouse) {
-                out.push_back({lifted ? kLeftUp : kMouseMove, 0, lp});
+                // (kTouchMessage: still until past the slop; a tap lifts where it came down)
+                const float slop = kTapSlop * float(clientH > 0 ? clientH : int(g_h)) / 100.f;
+                if (!f->dragged && std::hypot(float(px_x - f->wx), float(px_y - f->wy)) > slop) f->dragged = true;
+                if (lifted || f->dragged) {
+                    const long long at = f->dragged ? lp
+                                                    : static_cast<long long>((unsigned(f->wy) & 0xFFFFu) << 16 |
+                                                                             (unsigned(f->wx) & 0xFFFFu));
+                    const unsigned long long twp = static_cast<unsigned long long>(id & 0xFFFF) |
+                                                   static_cast<unsigned long long>(action) << 16;
+                    out.push_back({kTouchMessage, twp, at});
+                }
             }
             f->lx = x;
             f->ly = y;
@@ -843,6 +871,8 @@ bool visible() {
     return want() && !g_menu_open.load(std::memory_order_relaxed);
 }
 
+bool wanted() { return want(); }
+
 }  // namespace ui::touch
 
 extern "C" int des_touch_controls_on(void) {
@@ -872,6 +902,7 @@ bool on_finger(unsigned long long, long long, int, int,
 }
 void update(Rml::ElementDocument*, bool) {}
 bool visible() { return false; }
+bool wanted() { return false; }
 }  // namespace ui::touch
 
 extern "C" int des_touch_controls_on(void) { return 0; }

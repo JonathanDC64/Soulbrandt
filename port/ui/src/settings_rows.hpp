@@ -32,6 +32,9 @@ bool waits(const RowDesc& row);     // restart-only, changed since the game star
 bool steps(const RowDesc& row);
 // Left (-1) or Right (+1): whether the value changed (not at an end, not locked). Runs the row's changed().
 bool step(const RowDesc& row, int dir);
+// A number set from where along its bar the pointer is (0 its least, 1 its most), to the nearest step: whether it
+// changed (not locked, not already there).
+bool set_fill(const RowDesc& row, float fill);
 
 // What Enter does: lists the choices (or a row's buttons), lets the value be typed, opens a page (Controls), or
 // presses the row's one button (Open the website).

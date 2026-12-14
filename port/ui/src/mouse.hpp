@@ -42,6 +42,12 @@ void set_cursor(int shape);
 // or no answer came: the caller keeps the menus' own copy then.
 bool set_clipboard(const char* text);
 bool get_clipboard(std::string& text);
+
+// The on-screen keyboard for a text field of the menus, on Android (elsewhere the desktop's keyboard types into the
+// window already, and this does nothing). From RmlUi on the render thread, each time a field shows its caret: on, with
+// the field's box as fractions of the picture (x, y, w, h) and what it takes (kind: 0 text, 1 digits, 2 a password);
+// off when the field lets the keys go. If the player put the keyboard away (Back), the next call shows it again.
+void text_input(bool on, float x, float y, float w, float h, int kind);
 #endif
 
 // A menu of the game opened or closed (game_menu.cpp, the render thread). While one is open the mouse is the menu's:

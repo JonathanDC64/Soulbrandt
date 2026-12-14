@@ -26,6 +26,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 namespace ui {
 namespace {
@@ -324,7 +325,38 @@ void SettingsPage::build_tab() {
                     moved();
                 }
             }));
+            if (v.fill) {
+                // A number with the focus: dragging along its value box sets it, the bar under the pointer (a
+                // finger or the mouse). Only that row drags (update_rows): elsewhere a finger's drag scrolls the list.
+                const auto slide = [this, index](Rml::Event& e) {
+                    if (index != mModel.focus() || mModel.mode() != SettingsModel::Mode::Rows) return;
+                    const RowView& view = mViews[index];
+                    const float px = e.GetParameter<float>("mouse_x", 0.f);
+                    if (!mBarDragged) {  // a tap's few pixels of wobble are no drag: it still steps (its arrow) or types
+                        const Rml::Context* context = view.value->GetContext();
+                        const float dp = context ? context->GetDensityIndependentPixelRatio() : 1.f;
+                        if (std::fabs(px - mBarDownX) < 12.f * dp) return;
+                        compare(false);
+                        mBarDragged = true;
+                    }
+                    Rml::Element* bar = view.fill->GetParentNode();  // menu-gauge; a look that hides it: the box
+                    if (!bar || bar->GetClientWidth() <= 0.f) bar = view.value;
+                    const float w = bar->GetClientWidth();
+                    if (w <= 0.f) return;
+                    const float x = px - bar->GetAbsoluteLeft() - bar->GetClientLeft();
+                    if (rows::set_fill(*view.desc, x / w)) play_sound(kSoundItemChange);
+                };
+                mRowListeners.push_back(std::make_unique<ScopedEventListener>(v.value, Rml::EventId::Mousedown, [this](Rml::Event& e) {
+                    mBarDownX = e.GetParameter<float>("mouse_x", 0.f);
+                    mBarDragged = false;
+                }));
+                mRowListeners.push_back(std::make_unique<ScopedEventListener>(v.value, Rml::EventId::Dragstart, slide));
+                mRowListeners.push_back(std::make_unique<ScopedEventListener>(v.value, Rml::EventId::Drag, slide));
+                mRowListeners.push_back(std::make_unique<ScopedEventListener>(v.value, Rml::EventId::Dragend,
+                                                                              [this](Rml::Event&) { mBarDragged = false; }));
+            }
             mRowListeners.push_back(std::make_unique<ScopedEventListener>(v.row, Rml::EventId::Click, [this, index](Rml::Event& e) {
+                if (std::exchange(mBarDragged, false)) return;  // (the release that ends a drag of its bar)
                 if (index != mModel.focus()) {
                     if (!mModel.set_focus(index, mFacts)) return;
                     play_sound(kSoundItemFocus);
@@ -530,6 +562,11 @@ void SettingsPage::update_rows() {
         if (v.fill && value.fill >= 0.f && value.fill != v.fillShown) {
             v.fillShown = value.fill;
             v.fill->SetProperty(Rml::PropertyId::Width, Rml::Property(value.fill * 100.f, Rml::Unit::PERCENT));
+        }
+        if (const bool slides = v.fill && focused && mode == SettingsModel::Mode::Rows && mFacts[i].steps; slides != v.slides) {
+            v.slides = slides;
+            if (slides) v.value->SetProperty(Rml::PropertyId::Drag, Rml::Property(Rml::Style::Drag::Drag));
+            else v.value->RemoveProperty(Rml::PropertyId::Drag);
         }
         if (v.swatch && value.swatch != v.swatchShown) {
             v.swatchShown = value.swatch;

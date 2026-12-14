@@ -152,11 +152,12 @@ constexpr auto kCustomServerNoticeDuration = std::chrono::seconds(15);
 constexpr auto kReportSavedNoticeDuration = std::chrono::seconds(30);
 
 struct InputEvent {
-    enum Type { KeyDown, KeyUp, Char, MouseMove, MouseDown, MouseUp, Wheel, Leave } type;
+    enum Type { KeyDown, KeyUp, Char, MouseMove, MouseDown, MouseUp, Wheel, Leave, TouchDown, TouchMove, TouchUp, TouchCancel } type;
     int a = 0;  // key (VK) / character / button / x
     int b = 0;  // y
     int mods = 0;
     float wheel = 0.0f;
+    int finger = 0;  // the Touch ones': the finger's id
 };
 
 std::mutex sQueueLock;
@@ -407,6 +408,27 @@ int wndproc(void*, void* hwnd_, unsigned msg, unsigned long long wp, long long l
         push_event({InputEvent::Char, int(wp)});
         *result = 0;
         return 1;
+    case ui::touch::kTouchMessage: {  // the finger that is the menus' (touch_controls.cpp)
+        const unsigned phase = unsigned(wp >> 16) & 3u;
+        if (!capturing) {  // not this UI's menus: the mouse, as SDL's touch-to-mouse was (a menu of the game's taps)
+            long long r = 0;
+            if (phase == 0) wndproc(nullptr, hwnd_, WM_MOUSEMOVE, 0, lp, &r);
+            wndproc(nullptr, hwnd_, phase == 0 ? WM_LBUTTONDOWN : phase == 1 ? WM_MOUSEMOVE : WM_LBUTTONUP, 0, lp, &r);
+            *result = 0;
+            return 1;
+        }
+        int x, y;
+        map_mouse(hwnd, lp, x, y);
+        InputEvent e{phase == 0   ? InputEvent::TouchDown
+                     : phase == 1 ? InputEvent::TouchMove
+                     : phase == 2 ? InputEvent::TouchUp
+                                  : InputEvent::TouchCancel,
+                     x, y, ui::keys::modifiers()};
+        e.finger = int(wp & 0xFFFFu);
+        push_event(e);
+        *result = 0;
+        return 1;
+    }
     case WM_MOUSEMOVE:
     case WM_LBUTTONDOWN:
     case WM_LBUTTONUP:
@@ -871,6 +893,26 @@ void process_queue() {
             ui::input::reset_input_state();
             ui::host::set_pointer(0, 0, false);
             break;
+        case InputEvent::TouchDown:
+        case InputEvent::TouchMove:
+        case InputEvent::TouchUp:
+        case InputEvent::TouchCancel: {
+            // A finger (Android): RmlUi's touch, the left button for a tap, and a drag scrolls the list under it
+            // (with its fling) unless it took a slider's handle. The sword shows under it until it lifts.
+            // Not a pointer move (begin_pointer_move): a finger that scrolls a list picks none of the rows it passes
+            // over, as the mouse's hover would; a tap picks its row by its click. Lifted, it leaves no hover behind.
+            if (ui::input::binding_capture()) break;
+            const Rml::TouchList touches{{Rml::TouchId(e.finger), Rml::Vector2f(float(e.a), float(e.b))}};
+            if (e.type == InputEvent::TouchDown) ui::input::note_device(1);
+            if (e.type == InputEvent::TouchDown) ctx->ProcessTouchStart(touches, e.mods);
+            else if (e.type == InputEvent::TouchMove) ctx->ProcessTouchMove(touches, e.mods);
+            else if (e.type == InputEvent::TouchUp) ctx->ProcessTouchEnd(touches, e.mods);
+            else ctx->ProcessTouchCancel(touches);
+            const bool down = e.type == InputEvent::TouchDown || e.type == InputEvent::TouchMove;
+            if (!down) ctx->ProcessMouseLeave();
+            ui::host::set_pointer(e.a, e.b, down);
+            break;
+        }
         }
     }
 }
