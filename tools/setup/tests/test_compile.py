@@ -710,9 +710,11 @@ class TestAndroid(unittest.TestCase):
 
     def test_pieces_of_the_description_script(self):
         g = self.g
-        cmd = ("C:\\ndk\\clang++.exe --target=aarch64-none-linux-android33 --sysroot=C:/ndk/sysroot -DX -I{0}/inc "
-               "-MD -MT a.o -MF a.o.d -o a.o -c {0}/x.cpp").format("C:/proj/src")
-        roots = g.Roots([("C:/proj/src", "{src}")])
+        # (a command as ninja writes it on the system that runs the script: game_build_desc.py splits it that way)
+        cc_, top = ("C:\\ndk\\clang++.exe", "C:/proj/src") if os.name == "nt" else ("/ndk/clang++", "/proj/src")
+        cmd = ("{1} --target=aarch64-none-linux-android33 --sysroot=/ndk/sysroot -DX -I{0}/inc "
+               "-MD -MT a.o -MF a.o.d -o a.o -c {0}/x.cpp").format(top, cc_)
+        roots = g.Roots([(top, "{src}")])
         args, src, _ = g.template_elf(cmd, roots)
         self.assertEqual(args, ["--target=aarch64-none-linux-android33", "-DX", "-I{src}/inc"])
         self.assertEqual(src, "{src}/x.cpp")
