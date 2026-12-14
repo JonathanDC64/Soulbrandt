@@ -63,6 +63,7 @@ constexpr Def kDefs[] = {
     {"DES_SHADOW_DIST", "100", Apply::Live},   // des_shadow_dist, % of the area's shadow reach; read each frame. No
                                                // row (hard to see in play): settings.ini or the environment only
     {"DES_VSYNC", "1", Apply::Live},           // 1, 0, even, vrr; des_options.cpp sets RSX_VSYNC from it at each flip
+    {"DES_HAVOK_OPT", "0", Apply::Live},       // 1 = the lift's faster copies of the physics functions (func_X_rp); each call checks it
     {"fps_counter", "0", Apply::UiOnly},       // perf_overlay.cpp: 1 = the frame rate in a corner, 2 = with frame times
     {"fps_counter_at", "", Apply::UiOnly},     // its place on the top edge: "" = the right, "centre", "left"
     {"DES_SKIP_INTRO", "0", Apply::Live},      // 1 = no logos, 2 = the last logo only; read at each logo update

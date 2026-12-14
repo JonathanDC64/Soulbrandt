@@ -572,6 +572,9 @@ std::vector<TabDesc> make_tabs() {
                 "motion, and moves the frame rate to one your display fits (60 becomes 72 at 144 Hz). G-Sync / "
                 "FreeSync needs a display with it, turned on in your graphics driver too. Off can tear, but shows more "
                 "fps than the refresh rate."),
+            toggle("Havok optimizations", "DES_HAVOK_OPT",
+                "Runs the game's physics with faster code, for fewer slowdowns when things break or fall. "
+                "Experimental. Off by default."),
             // (drawn by this UI over the game: perf_overlay.hpp)
             own_setting(choice("Frame rate counter", "fps_counter",
                 {{"0", "Off"}, {"1", "Frame rate"}, {"2", "Frame rate and frame times"}},
