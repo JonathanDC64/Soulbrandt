@@ -52,6 +52,7 @@ extern "C" PPU_THREAD_LOCAL void (*g_trampoline_fn)(void*);
 #endif
 extern "C" void ps3_indirect_call(ppu_context* ctx);   /* ppu_loader.cpp: a call to the guest address in CTR */
 extern "C" void des_memstat_frame(ppu_context* ctx);   /* des_memstat.cpp: DES_HEAP_FILL at the game's first frame */
+extern "C" void des_gesture_frame_step(ppu_context* ctx);   /* des_options.cpp: the Gestures key */
 
 namespace {
 
@@ -305,6 +306,7 @@ extern "C" void des_dbgmenu_hook(ppu_context* ctx, uint32_t addr)
         break;
     case 0x0014422Cu:   /* the frame step's bl GetPadDeviceForIdx(0) has returned the pad device (r3) */
         if (s_cam.load(std::memory_order_relaxed)) free_camera(ctx);
+        des_gesture_frame_step(ctx);   /* r31 the frame step: a Gestures key press opens the menu at once */
         break;
     default:
         break;
