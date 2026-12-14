@@ -88,6 +88,10 @@ public class GameActivity extends SDLActivity {
         try {
             Intent i = new Intent(activity, RestartActivity.class);
             i.putExtra(RestartActivity.EXTRA_PID, android.os.Process.myPid());
+            final String session = android.system.Os.getenv("RL_SESSION");   // (RecompLauncher's channel goes on, docs/206)
+            if (session != null && !session.isEmpty()) {
+                i.putExtra("RL_SESSION", session);
+            }
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
             activity.startActivity(i);
             return true;
@@ -200,6 +204,12 @@ public class GameActivity extends SDLActivity {
             // (the menus' settings.ini, logs and problem reports: the same visible folder)
             Os.setenv("DES_DATA_DIR", home.getAbsolutePath(), false);
             takeInSent(files);
+            // RecompLauncher's achievements (docs/206): it opens the game with its channel, "tcp:<port>:<key>", as a
+            // string extra. The native side reads it as RL_SESSION.
+            final String session = getIntent() != null ? getIntent().getStringExtra("RL_SESSION") : null;
+            if (session != null && !session.isEmpty()) {
+                Os.setenv("RL_SESSION", session, true);
+            }
             Log.i(TAG, "DES_ANDROID_FILES=" + files + " DES_ANDROID_HOME=" + home);
             // (The native side reads the developer knobs in <home>/knobs.txt: plat_android.c.)
         } catch (Exception e) {

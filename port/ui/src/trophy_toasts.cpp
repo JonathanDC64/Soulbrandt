@@ -6,6 +6,7 @@
 #include "trophy_toasts.hpp"
 
 #include "host.hpp"
+#include "launcher_achievements.hpp"
 #include "settings.hpp"
 #include "sound.hpp"
 #include "text_fonts.hpp"
@@ -73,6 +74,7 @@ std::atomic<unsigned> sUnlocks{0};
 void on_unlock(const sceNpTrophyUnlockEvent* ev, void*) {
     if (!ev) return;
     sUnlocks.fetch_add(1, std::memory_order_release);
+    launcher_achievements::unlocked(ev->trophyId, ev->grade);  // (RecompLauncher's achievements; queues, never waits)
     Unlock u{ev->trophyId, ev->grade, std::string(ev->name, strnlen(ev->name, sizeof ev->name))};
     std::lock_guard<std::mutex> lock(sLock);
     if (sQueue.size() >= kMaxQueued) return;
@@ -143,6 +145,7 @@ std::string icon_source(int id) {
 }
 
 void install() {
+    launcher_achievements::install();  // (before the hook: an unlock finds it ready; does nothing without RL_SESSION)
     sceNpTrophy_set_unlock_hook(on_unlock, nullptr);
 }
 
@@ -158,6 +161,8 @@ void drain() {
         items.swap(sQueue);
         sPending.store(false, std::memory_order_relaxed);
     }
+    // RecompLauncher shows the toast itself (it said "quiet"): no pop-up and no tune here, and nothing kept for later.
+    if (launcher_achievements::quiet()) return;
     // One tune, even for a trophy and the platinum it completes.
     if (!items.empty() && settings::get_int("trophy_sound") != 0) play_sound(Sound::Trophy);
     const bool show = settings::get_int("trophy_popups") != 0;
@@ -186,6 +191,7 @@ void discard() {
 // scratch folder when testing. Set it at launch, or mid-run with the debug console (setenv DES_TROPHY_TEST=12); each
 // new value unlocks once. Until the game has registered its trophies it retries once a second, without a message.
 void poll_test_knob() {
+    launcher_achievements::poll();  // (also each frame: sends RecompLauncher the trophy list once the set is there)
     static unsigned sGen = 0;
     static std::string sValue;
     static int sWant = -1;
@@ -205,6 +211,7 @@ void poll_test_knob() {
         }
     }
     if (sWant < 0) return;
+    launcher_achievements::casual("debug");  // (a test unlock: not for the leaderboards; once)
     const auto now = clock_type::now();
     if (now < sNext) return;
     const unsigned rc = unsigned(sceNpTrophy_debug_unlock(sWant));
