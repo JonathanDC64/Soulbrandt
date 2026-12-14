@@ -30,6 +30,7 @@
 
 extern "C" {
 void cellPad_host_touch(int on, uint32_t buttons, const uint8_t axes[6]);  // ps3recomp, libs/input/cellPad.h
+int cellSail_host_playing(void);                                           // ps3recomp, libs/codec/cellSail.h
 uint64_t des_frame_count(void);                                             // des_options.cpp: the game's frames
 // des_menu_mouse.cpp, on the menu canvas: a middle click there unequips; a slider is there; the menus take clicks;
 // the middle click.
@@ -166,9 +167,10 @@ std::vector<Control> layout(float width, float height) {
     };
 }
 
-bool in_set(const Control& c, bool in_menu, bool arrows) {
+// movie: a movie plays and no menu of the game is up; only Start (Set::Always) shows then, as it skips it.
+bool in_set(const Control& c, bool in_menu, bool arrows, bool movie) {
     switch (c.set) {
-    case Set::Fight: return !in_menu;
+    case Set::Fight: return !in_menu && !movie;
     case Set::Menu: return in_menu;
     case Set::Arrows: return in_menu && arrows;
     default: return true;
@@ -206,6 +208,7 @@ std::mutex g_mutex;
 bool g_shown = false;    // update's decision: fingers may take controls
 bool g_in_menu = false;  // update's: a menu of the game is up (its controls show, the fight's don't)
 bool g_arrows = false;   // update's: the menu's arrows show (asked for, or the taps don't reach the screen)
+bool g_movie = false;    // update's: a movie plays, no menu of the game is up (only Start shows; no stick)
 bool g_arrows_asked = false;  // the arrows' button turned them on (until the menu goes)
 float g_w = 0.f, g_h = 0.f;
 std::vector<Control> g_controls;
@@ -290,7 +293,7 @@ int hit(float x, float y) {
     float best_score = 1.f;
     for (size_t i = 0; i < g_controls.size(); i++) {
         const Control& c = g_controls[i];
-        if (!in_set(c, g_in_menu, g_arrows)) continue;
+        if (!in_set(c, g_in_menu, g_arrows, g_movie)) continue;
         const float rx = c.w * 0.5f * kHitScale, ry = c.h * 0.5f * kHitScale;
         const float nx = (x - c.cx) / rx, ny = (y - c.cy) / ry;
         const float score = c.look != Look::Bar ? std::sqrt(nx * nx + ny * ny) : std::max(std::fabs(nx), std::fabs(ny));
@@ -492,9 +495,9 @@ void place_all() {
 
 // Shows the controls of the set in use and hides the rest, and lights the arrows' button while they show (the UI's
 // thread).
-void show_sets(bool in_menu, bool arrows) {
+void show_sets(bool in_menu, bool arrows, bool movie) {
     for (size_t i = 0; i < kControls; i++) {
-        const bool gone = !in_set(g_controls[i], in_menu, arrows);
+        const bool gone = !in_set(g_controls[i], in_menu, arrows, movie);
         if (g_el.pad[i] != nullptr && gone != g_el.gone[i]) {
             g_el.gone[i] = gone;
             g_el.pad[i]->SetClass("gone", gone);
@@ -504,9 +507,9 @@ void show_sets(bool in_menu, bool arrows) {
             g_el.pad[i]->SetClass("on", arrows);
         }
     }
-    if (g_el.base != nullptr && in_menu != g_el.stick_gone) {
-        g_el.stick_gone = in_menu;
-        g_el.base->SetClass("gone", in_menu);
+    if (g_el.base != nullptr && (in_menu || movie) != g_el.stick_gone) {
+        g_el.stick_gone = in_menu || movie;
+        g_el.base->SetClass("gone", g_el.stick_gone);
     }
 }
 
@@ -639,7 +642,7 @@ bool on_finger(unsigned long long wp, long long lp, int clientW, int clientH,
                         f.slide = true;
                         out.push_back({kLeftDown, 0, lp});
                     }
-                } else if (x < g_w * kLeftZone && y > kStickMinY * u) {
+                } else if (!g_movie && x < g_w * kLeftZone && y > kStickMinY * u) {
                     f.owner = Owner::Stick;
                     if (g_stick.finger < 0) g_stick = {id, x, y, x, y};
                     else f.owner = Owner::Look;  // (a second finger on the left: the stick is taken)
@@ -772,6 +775,7 @@ void update(Rml::ElementDocument* overlay, bool menu_open) {
     static uint64_t reach_frame = 0;  // the game's frame when the taps last reached the screen
     if (!in_menu || des_menu_mouse_reach() != 0) reach_frame = frame;
     const bool unreached = frame - reach_frame >= kUnreachedFrames;  // (back at once when they reach again)
+    const bool movie = !in_menu && cellSail_host_playing() != 0;
     bool arrows = false;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
@@ -787,6 +791,12 @@ void update(Rml::ElementDocument* overlay, bool menu_open) {
             g_arrows_asked = false;  // (the next menu starts without its arrows)
             release_all(false);
             std::fprintf(stderr, "[ui] touch controls: %s\n", in_menu ? "the game's menu" : "playing");
+        }
+        if (movie != g_movie) {  // (the fight's controls go or come back: what they held is let go)
+            g_movie = movie;
+            release_all(false);
+            if (movie || !in_menu)  // (a menu that ends it has said so above)
+                std::fprintf(stderr, "[ui] touch controls: %s\n", movie ? "a movie (Start only)" : "playing");
         }
         // (a finger on an arrow that goes keeps it held until it lifts, as on any control)
         arrows = in_menu && (g_arrows_asked || unreached);
@@ -811,7 +821,7 @@ void update(Rml::ElementDocument* overlay, bool menu_open) {
         g_el.hidden = false;
         g_el.root->SetClass("off", false);
     }
-    show_sets(in_menu, arrows);
+    show_sets(in_menu, arrows, movie);
     if (in_menu) hold_to_unequip();
     if (g_opacity != g_el.opacity) {
         g_el.opacity = g_opacity;
