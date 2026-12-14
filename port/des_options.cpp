@@ -3125,8 +3125,29 @@ static bool gesture_hold_blocked(uint32_t m)
     return menu_open(m) || menu_var(m, kVarHoldIdle) != 0xFFFFFFFFu || menu_var(m, kVarHoldBlock) != 0;
 }
 
-/* DES_GESTURE_KEYS: a press latches Action (Cross) on so when the gestures menu opens, it stays open while a player
- * selects a gesture with D-pad Up/Down. Pressing a Gesture key again or Action then releases Cross to perform it.
+/* While a Gestures key holds Action, the frame step (0x00144160, r31) gets its hold timer (+0x6C) set to where the
+ * game opens the gestures menu: 2 s, the float at its r30 - 0x7E18 (US). The step's own hold code (0x00145864 to
+ * 0x001458DC) then adds the frame's time and opens the menu (menu var 0x34) on that frame, with all its own tests:
+ * Action held, no menu or talk, var 0x0F and 0xAC. When a test fails it resets the timer, as it does for a held
+ * Action. Called from the 0x0014422C hook (des_dbgmenu.cpp), which comes before that code in the same step. */
+static std::atomic<bool> s_gesture_holding{false};
+
+extern "C" void des_gesture_frame_step(ppu_context* ctx)
+{
+    if (!s_gesture_holding.load(std::memory_order_relaxed))
+        return;
+    const uint32_t step = (uint32_t)ctx->gpr[31];
+    if (!guest_ptr_ok(step))
+        return;
+    constexpr float kOpenAfter = 2.0f;   /* the game's hold time */
+    uint32_t bits;
+    std::memcpy(&bits, &kOpenAfter, 4);
+    vm_write32(step + 0x6Cu, bits);
+}
+
+/* DES_GESTURE_KEYS: a press latches Action (Cross) on, and the gestures menu opens at once
+ * (des_gesture_frame_step). It stays open while a player selects a gesture with D-pad Up/Down. Pressing a Gesture
+ * key again or Action then releases Cross to perform it.
  *
  * Before the menu opens, movement, kGestureCancelMask input, loss of focus, leaving gameplay or the game stopping its
  * own hold drop the hold. Once open, only the game closing the menu or the player leaving does.
@@ -3150,6 +3171,7 @@ static unsigned des_gesture_buttons()
     const bool scripted_run = !!ps3_no_user_input();
     if (!scripted_run && keys.n == 0) {
         state = HoldState::Idle;
+        s_gesture_holding.store(false, std::memory_order_relaxed);
         keys_down = action_down = false;
         return 0;
     }
@@ -3243,6 +3265,7 @@ static unsigned des_gesture_buttons()
                 why ? ": " : "", why ? why : "");
         since = now;
     }
+    s_gesture_holding.store(state == HoldState::Holding, std::memory_order_relaxed);
     return (state == HoldState::Holding || state == HoldState::Open) ? kPadCross : 0;
 }
 

@@ -48,7 +48,7 @@ const Target kTargets[] = {
     {"square", "Use item (Square)", nullptr, nullptr},
     {"triangle", "Two-hand (Triangle)", nullptr, nullptr},
     {"gesture", "Gestures", nullptr,
-     "Opens the gestures menu without holding Action. Still takes about 3 seconds to appear. "
+     "Opens the gestures menu at once, without holding Action. "
      "Choose with Up/Down then press again to confirm."},
     {"up", "Switch spell (Up)", "Equipment", nullptr},
     {"down", "Switch item (Down)", nullptr, nullptr},
