@@ -368,7 +368,7 @@ perf.times perf-scale {
 /* The touch controls (touch_controls.hpp, Android): buttons and the stick over the game, placed by touch_controls.cpp.
    Fingers reach them through the window, not RmlUi, so they take no pointer. The game's menu look (docs/148): a dark
    see-through disc or bar with a thin tan edge, the pad's shape (a bare <menu-art>, tinted) or words in tan, never
-   white; a bar for words (.bar), square-cornered; a held control (.down) fills with the focus's blood red. The arrows'
+   white; a bar for words (.bar), round at the ends; a held control (.down) fills with the focus's blood red. The arrows'
    button is lit (.on) while they show. The stick's base is dim (.idle) while nobody holds it; the controls of the set
    not in use are .gone. */
 touch-controls {
@@ -405,7 +405,7 @@ touch-stick.gone {
 }
 
 touch-pad.bar {
-    border-radius: 2dp;
+    border-radius: 999dp;
 }
 
 touch-pad.words {

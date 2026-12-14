@@ -470,7 +470,7 @@ void Prelaunch::update() {
         set_text_content(mVersion, kVersion);
     }
     if (mHint != nullptr) {
-        set_text_content(mHint, Rml::String(touch::wanted() ? "In the game, the Menu button at the top or "
+        set_text_content(mHint, Rml::String(touch::wanted() ? "In the game, the Menu button at the top right or "
                                                             : "In the game, F1 or ") +
                                     input::chord_label(settings::get_int("pad_menu_chord")) + " opens the menu.");
     }

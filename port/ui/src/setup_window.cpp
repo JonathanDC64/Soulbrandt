@@ -567,7 +567,7 @@ void SetupWindow::draw_done() {
         set_actions({{"Close", [this] { close(false); }, Look::Primary}});
     }
     if (ready) {
-        text(mBody, "setup-note", (touch::wanted() ? "In the game, the Menu button at the top or " : "In the game, F1 or ") +
+        text(mBody, "setup-note", (touch::wanted() ? "In the game, the Menu button at the top right or " : "In the game, F1 or ") +
                                       std::string(input::chord_label(settings::get_int("pad_menu_chord"))) +
                                       " opens the menu.")
             ->SetClass("after", true);

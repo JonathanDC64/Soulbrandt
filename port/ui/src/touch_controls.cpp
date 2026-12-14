@@ -111,11 +111,12 @@ constexpr size_t kControls = 26;
 
 // The action arc (docs/204): R1 under the right thumb, Circle, R2, L1 and L2 round it, Cross, Square and Triangle
 // further out, lock-on above. The D-pad as four words on the left edge, above the stick's resting place (the HUD's
-// equipment is under it). Menu, Select and Start at the top, left of the middle (the pause menu's bar starts 9.9 % of
-// the height right of it, and the frame rate's box may sit in the middle).
+// equipment is under it). Start, Select and Menu stacked in the top right corner, Start lowest and Menu apart above
+// them (clear of the frame rate's box and the HUD's world tendency at the top, R3 and Triangle under them, and the
+// menus' column below).
 // In the game's menus a tap clicks, so the pad keeps to the edges, where a 16:9 menu has nothing: its four buttons in a
 // column on the right (Circle, back, lowest), and on the left a button that shows the D-pad's arrows (shown anyway on a
-// screen the taps don't reach). Only Start stays at the top.
+// screen the taps don't reach). Only Start stays in the corner.
 std::vector<Control> layout(float width, float height) {
     const float u = height / 100.f, W = width;
     const float rx = W - 18.f * u, ry = 80.f * u;  // R1
@@ -134,7 +135,7 @@ std::vector<Control> layout(float width, float height) {
     at(37.f, 105.f, tx, ty);
     const float big = 16.f * u, ring = 11.5f * u, outer = 10.5f * u;
     const float lx = 10.f * u, lw = 16.f * u, lh = 6.f * u;  // the D-pad's words
-    const float tw = 10.f * u, th = 4.6f * u, top = 4.5f * u;  // the top's bars
+    const float tx0 = W - 8.5f * u, tw = 13.f * u, th = 5.5f * u;  // the corner's column
     const float ex = W - 6.f * u, eb = 8.5f * u;  // the menu's column of buttons
     const float dx = 14.f * u, dy = 50.f * u, ds = 8.5f * u, db = 8.f * u;  // the menu's arrows (clear of its panels)
     return {
@@ -161,9 +162,9 @@ std::vector<Control> layout(float width, float height) {
         {"down", "down", Look::Art, dx, dy + ds, db, db, kDown, 0, Set::Arrows},
         {"left", "left", Look::Art, dx - ds, dy, db, db, kLeft, 0, Set::Arrows},
         {"right", "right", Look::Art, dx + ds, dy, db, db, kRight, 0, Set::Arrows},
-        {"menu", "Menu", Look::Bar, W / 2.f - 50.f * u, top, tw, th, 0, 0, Set::Fight, Act::Menu},
-        {"select", "Select", Look::Bar, W / 2.f - 39.f * u, top, tw, th, kSelect, 0, Set::Fight},
-        {"start", "Start", Look::Bar, W / 2.f - 28.f * u, top, tw, th, kStart, 0, Set::Always},
+        {"menu", "Menu", Look::Bar, tx0, 13.f * u, tw, th, 0, 0, Set::Fight, Act::Menu},
+        {"select", "Select", Look::Bar, tx0, 25.5f * u, tw, th, kSelect, 0, Set::Fight},
+        {"start", "Start", Look::Bar, tx0, 32.5f * u, tw, th, kStart, 0, Set::Always},
     };
 }
 
