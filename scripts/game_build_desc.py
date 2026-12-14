@@ -37,6 +37,18 @@ A Mac build (clang and ld64.lld, des_game.dylib, docs/178 2.6) gives
 game_build_macos.json, "system": "macos", the same way. CMake's -isysroot is
 left out of its commands: the player's Mac has no SDK, and the freestanding
 module reads nothing from one.
+An Android build (the NDK's clang, des_game.so for arm64, docs/200) gives
+game_build_android.json, "system": "android". As on the Mac, --sysroot is left
+out: the module reads nothing from the NDK's sysroot (its only NDK reads are the
+compiler's own headers), and the NDK's -latomic and -lm are left out of the link
+for the same reason. Setup's clang is a plain host clang and, on Windows, cannot
+link (the driver looks for ld.lld beside clang.exe), so the description holds the
+linker's own arguments, for lld run directly (lld-link -flavor gnu on Windows,
+ld.lld on Linux). They are the ones the NDK's clang driver gives its linker
+(clang++ -###, run on CMake's link command with its objects, the response file
+and the dependency file left out), less --sysroot, the -L folders, -lm and
+-latomic; nothing else of the NDK is in them (crt objects or the compiler's
+runtime would be, and are an error).
 """
 import argparse
 import difflib
@@ -47,18 +59,25 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUTS = {"windows": os.path.join(ROOT, "tools", "setup", "des_setup", "game_build.json"),
         "linux": os.path.join(ROOT, "tools", "setup", "des_setup", "game_build_linux.json"),
-        "macos": os.path.join(ROOT, "tools", "setup", "des_setup", "game_build_macos.json")}
+        "macos": os.path.join(ROOT, "tools", "setup", "des_setup", "game_build_macos.json"),
+        "android": os.path.join(ROOT, "tools", "setup", "des_setup", "game_build_android.json")}
 DROP = re.compile(r"^(?:/Fo|/Fd|-clang:-MT|-clang:-MF)|^(?:-clang:-MD|-c|--)$")
 ABS = re.compile(r"(?:^|[=:,])(?:[A-Za-z]:[\\/]|\\\\)|^/[a-z]+/")
 # Linux: a path from the root, alone or after an option's letters (-I/usr/include) or an = : ,.
 ABS_ELF = re.compile(r"(?:^|^-[A-Za-z][A-Za-z-]*|[=:,])/")
-LINUX_CC = re.compile(r"^clang(?:\+\+)?(?:-\d+)?$")
+ABS_ANDROID = re.compile(ABS.pattern + "|" + ABS_ELF.pattern, re.I)   # (a build made on Windows has drive letters)
+LINUX_CC = re.compile(r"^clang(?:\+\+)?(?:-\d+)?(?:\.exe)?$", re.I)
 # option -> how many words after it go too. -isysroot: a Mac's SDK, which the player has none of (the docstring).
 ELF_DROP = {"-MD": 0, "-MT": 1, "-MF": 1, "-o": 1, "-c": 0, "-isysroot": 1}
+ELF_DROP_PREFIX = ("--sysroot=",)   # the NDK's (the docstring)
+# What the NDK's toolchain adds to the link and the module does not use (the docstring).
+ANDROID_LIBS = ("-latomic", "-lm")
+OBJECTS_O = "des_objects.o"        # stands for the objects in the clang driver's run
 
 
 def split_cmdline(s):
@@ -92,6 +111,17 @@ def split_cmdline(s):
     if have:
         out.append("".join(cur))
     return out
+
+
+def split_native(cmd):
+    """A command line as the system that made it writes it: ninja's on Windows, a shell's elsewhere."""
+    return split_cmdline(cmd) if os.name == "nt" else shlex.split(cmd)
+
+
+def unwrap_cmd(cmd):
+    """Ninja's command on Windows is cmd.exe /C "cd . && <the command> && cd .": the part in the quotes."""
+    m = re.match(r'^\S*cmd(?:\.exe)?"?\s+/C\s+"(.*)"\s*$', cmd, re.I)
+    return m.group(1) if m else cmd
 
 
 def norm(p):
@@ -157,10 +187,12 @@ def kind_of(src):
 
 
 def system_of(v):
-    """windows (clang-cl), or linux or macos (clang), from the build's compiler and CMake's cache (CMake caches its
-    CMAKE_OSX_ settings on a Mac only)."""
+    """windows (clang-cl), or linux, macos or android (clang), from the build's compiler and CMake's cache (CMake
+    caches its CMAKE_OSX_ settings on a Mac only, and the NDK toolchain file's ANDROID_ABI)."""
     if os.path.basename(v.get("CMAKE_C_COMPILER", "")).lower().startswith("clang-cl"):
         return "windows"
+    if "ANDROID_ABI" in v:
+        return "android"
     return "macos" if "CMAKE_OSX_SYSROOT" in v else "linux"
 
 
@@ -180,7 +212,7 @@ def template(cmd, roots):
 
 def template_elf(cmd, roots):
     """template for a Linux command, as ninja writes it: <clang> ... -MD -MT <obj> -MF <dep> -o <obj> -c <source>."""
-    toks = shlex.split(cmd)
+    toks = split_native(cmd)
     k = next((i for i, t in enumerate(toks) if LINUX_CC.match(os.path.basename(t))), None)
     if k is None:
         raise SystemExit(f"no clang in: {cmd[:200]}")
@@ -193,6 +225,8 @@ def template_elf(cmd, roots):
             skip -= 1
         elif t in ELF_DROP:
             skip = ELF_DROP[t]
+        elif t.startswith(ELF_DROP_PREFIX):
+            pass
         else:
             keep.append(t)
     return [roots.to_ph(t) for t in keep], roots.to_ph(toks[-1]), keep + [toks[-1]]
@@ -201,7 +235,7 @@ def template_elf(cmd, roots):
 def link_elf(cmd, build, roots):
     """(link arguments as placeholders, the module's name) of ninja's link line for des_game.so:
     : && <clang++> <flags> -shared ... -o des_game.so <objects> && :"""
-    toks = shlex.split(cmd)
+    toks = split_native(cmd)
     k = next((i for i, t in enumerate(toks) if LINUX_CC.match(os.path.basename(t))), None)
     if k is None:
         raise SystemExit(f"no clang in the link command: {cmd[:200]}")
@@ -228,9 +262,53 @@ def link_elf(cmd, build, roots):
     return largs, out
 
 
-def elf_resource_dir(v):
+def link_android(cmd, build, roots):
+    """(link arguments as placeholders, the module's name, the compiler, problems) of ninja's link line for
+    des_game.so, as the module docstring says: the NDK clang driver's own linker command (-###), less the NDK's."""
+    toks = split_native(unwrap_cmd(cmd))
+    k = next((i for i, t in enumerate(toks) if LINUX_CC.match(os.path.basename(t))), None)
+    if k is None:
+        raise SystemExit(f"no clang in the link command: {cmd[:200]}")
+    end = next((i for i in range(k, len(toks)) if toks[i] == "&&"), len(toks))
+    cc, drv, i, problems = toks[k], [], k + 1, []
+    while i < end:
+        t = toks[i]
+        i += 1
+        if t == "-Xlinker" and i < end and toks[i].startswith("--dependency-file="):
+            i += 1
+        elif t.startswith("@") and t.lower().endswith(".rsp"):
+            pass   # the objects, then LINK_LIBRARIES (checked below)
+        elif t.endswith(".o") and re.search(r"des_game\.dir", t):
+            pass
+        else:
+            drv.append(t)
+    lv = link_vars(build)
+    for t in split_native(lv.get("LINK_LIBRARIES", "")) + split_native(lv.get("LINK_PATH", "")):
+        if t not in ANDROID_LIBS:
+            problems.append(f"link: the NDK's link has {t}, which the module is not meant to read")
+    with tempfile.TemporaryDirectory() as tmp:
+        open(os.path.join(tmp, OBJECTS_O), "w").close()
+        r = subprocess.run([cc] + drv + [OBJECTS_O, "-###"], cwd=tmp, capture_output=True, text=True)
+    line = next((l for l in reversed(r.stderr.splitlines()) if re.match(r'\s*"[^"]*ld\.lld(?:\.exe)?"', l)), None)
+    if r.returncode != 0 or line is None:
+        raise SystemExit(f"{cc} -### gave no linker command (exit {r.returncode}): {r.stderr.strip()[-300:]}")
+    largs, out = [], None
+    for t in shlex.split(line)[1:]:
+        if t.startswith(("--sysroot=", "-L")) or t in ANDROID_LIBS:
+            continue
+        if t == OBJECTS_O:
+            t = "{objects}"
+        elif largs and largs[-1] == "-o":
+            out = t
+        elif t.startswith("-l") or t.endswith((".o", ".a")) or re.search(r"crt|clang_rt", t):
+            problems.append(f"link: {t} comes from the NDK, which setup's build has none of")
+        largs.append(roots.to_ph(t))
+    return largs, out, cc, problems
+
+
+def elf_resource_dir(v, cc=None):
     """The compiler's own header folder's parent (clang -print-resource-dir), to tell its headers from the system's."""
-    cc = v.get("CMAKE_C_COMPILER", "clang")
+    cc = cc or v.get("CMAKE_C_COMPILER", "clang")
     try:
         return os.path.normpath(subprocess.run([cc, "-print-resource-dir"], capture_output=True, text=True,
                                                check=True).stdout.strip())
@@ -287,8 +365,11 @@ def describe(build, ninja, headers_too=True):
     if v.get("DES_SPLIT_FREESTANDING", "").upper() not in ("ON", "TRUE", "1"):
         raise SystemExit(f"{build} is not a DES_SPLIT_FREESTANDING=ON build: setup builds the DLL with no "
                          "Visual C++ headers or Windows SDK (docs/84)")
-    elf = system_of(v) in ("linux", "macos")
-    absolute = ABS_ELF if elf else ABS
+    system = system_of(v)
+    elf = system in ("linux", "macos", "android")
+    absolute = ABS_ANDROID if system == "android" else ABS_ELF if elf else ABS
+    if system == "android" and v["ANDROID_ABI"] != "arm64-v8a":
+        raise SystemExit(f"{build} is an Android {v['ANDROID_ABI']} build: setup builds the arm64-v8a module only")
     roots = roots_for(build, v)
     db = json.loads(run(ninja, build, "-t", "compdb"))
     db = [e for e in db if re.search(r"[\\/]des_game\.dir[\\/]", e["output"])]
@@ -414,20 +495,27 @@ def _abi(v):
 
 def _describe_elf(build, ninja, v, roots, db, objects, problems, link, headers_too):
     """describe's Linux half: the link by the clang driver, no import libraries, the header check (module docstring)."""
-    largs, out = link_elf(link, build, roots)
+    system = system_of(v)
+    cc = None
+    if system == "android":
+        largs, out, cc, more = link_android(link, build, roots)
+        problems += more
+    else:
+        largs, out = link_elf(link, build, roots)
     for a in largs:
-        if ABS_ELF.search(a):
+        if (ABS_ANDROID if system == "android" else ABS_ELF).search(a):
             problems.append(f"link: a path no placeholder covers: {a}")
     if not out or "{objects}" not in largs:
         problems.append("link: no -o or no des_game objects in the link command")
-    own = norm(elf_resource_dir(v)) + os.sep
+    own = norm(elf_resource_dir(v, cc)) + os.sep
     headers = _headers(build, ninja, roots, db, headers_too, own, problems)
     if problems:
         raise SystemExit("game_build_desc:\n  " + "\n  ".join(problems))
     srcs = {o.get("src") for o in objects}
-    system = system_of(v)
     about = ("des_game.dylib's build, as CMake does it on a Mac with DES_SPLIT=ON DES_SPLIT_FREESTANDING=ON "
              "(docs/178 2.6)" if system == "macos" else
+             "des_game.so's build, as CMake does it for Android arm64 with DES_SPLIT=ON DES_SPLIT_FREESTANDING=ON, "
+             "the link by lld run directly (docs/200)" if system == "android" else
              "des_game.so's build, as CMake does it on Linux with DES_SPLIT=ON DES_SPLIT_FREESTANDING=ON (docs/87)")
     return {
         "about": about + ". Written by scripts/game_build_desc.py; read by tools/setup/des_setup/compile.py.",
@@ -454,7 +542,7 @@ def main(argv=None):
     ap.add_argument("build", help="a CMake build directory configured with DES_SPLIT=ON, des_game built once")
     ap.add_argument("--ninja", help="ninja.exe (default: the one on PATH)")
     ap.add_argument("--out", help="default: tools/setup/des_setup/game_build.json, or game_build_linux.json for a "
-                    "Linux build, game_build_macos.json for a Mac's")
+                    "Linux build, game_build_macos.json for a Mac's, game_build_android.json for Android's")
     ap.add_argument("--check", action="store_true", help="compare with --out instead of writing it")
     ap.add_argument("--commands-only", action="store_true", help="with --check: leave the headers out")
     ap.add_argument("--keep-headers", action="store_true",

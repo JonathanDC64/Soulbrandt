@@ -23,6 +23,15 @@ On a Mac (docs/178 2.6) the module is des_game.dylib and the description is
 game_build_macos.json, "system": "macos", written the same way from a Mac's
 build: as on Linux, with ld64.lld, and with no SDK.
 
+For Android (docs/200) the module is des_game.so for arm64, and the description is
+game_build_android.json, "system": "android" (scripts/game_build_desc.py says what
+is in it). It is built with the same pinned LLVM and no NDK: setup's clang is a plain
+host clang (--target=aarch64-none-linux-android33), and the link runs lld itself
+(lld-link -flavor gnu on Windows, ld.lld on Linux) with GNU linker arguments. It
+never shares anything with the PC build in the same data folder: its objects are in
+build/obj-android, its generated files in build/gen-android, its module in
+data/android/, and its journal steps (cc:<name>, gen, link) start with "android:".
+
 The lifted libsre (the objects in LIBSRE_OBJECTS, and LIBSRE_FLAG on the
 port's part of the module) goes in only when the lift made it, which it does
 only from the PS3 system software's libsre.prx. That file is optional
@@ -67,6 +76,8 @@ SRC = Path(__file__).resolve().parents[3]          # the source tree: tools/setu
 DESC = Path(__file__).resolve().parent / ("game_build.json" if os.name == "nt" else
                                          "game_build_macos.json" if sys.platform == "darwin" else
                                          "game_build_linux.json")
+ANDROID_DESC = Path(__file__).resolve().parent / "game_build_android.json"
+ANDROID_PREFIX = "android:"                        # its journal steps' names (the module's docstring)
 GB = 1 << 30
 KEEP = 2 * GB                                      # left free for the rest of the PC (docs/52 4.4)
 # A job's peak memory before it has been measured, by its kind: a lifted PPU chunk up to 2.4 GB of commit, an SPU
@@ -272,11 +283,34 @@ def toolchain(data: Path, cc=None, ld=None):
     return [str(root / "bin" / "clang.exe"), "--driver-mode=cl"], root / "bin" / "lld-link.exe"
 
 
+def android_toolchain(data: Path, cc=None, ld=None, system=None):
+    """(compiler command, linker command) for the Android module (the module's docstring): a developer's (cc and ld,
+    as local_toolchain; an lld-link is run as the ELF linker), else the pinned LLVM download: bin/clang and
+    bin/ld.lld on Linux, bin/clang.exe (not as clang-cl) and bin/lld-link.exe -flavor gnu on Windows. system:
+    "windows", "linux" or "macos" (default: this PC's; the tests')."""
+    cc, ld = local_toolchain(cc, ld)
+    if cc or ld:
+        if not (cc and ld):
+            raise fetch.FetchError("--cc and --ld (DES_SETUP_CC and DES_SETUP_LD) go together")
+        flavor = ["-flavor", "gnu"] if Path(str(ld)).name.lower().startswith("lld-link") else []
+        return [str(cc)], [str(ld)] + flavor
+    system = system or ("windows" if os.name == "nt" else "macos" if sys.platform == "darwin" else "linux")
+    if system == "macos":
+        raise fetch.FetchError("the Android module is built on Windows or Linux (from a Mac it comes later)")
+    e = next((t for t in fetch.load_manifest()["tools"] if t["name"] == LLVM_ENTRY), None)
+    if e is None:
+        raise fetch.FetchError("no compiler is pinned yet: pass --cc and --ld")
+    root = fetch.ensure(e, Path(data) / "downloads", Path(data) / "tools")
+    if system == "linux":
+        return [str(root / "bin" / "clang")], [str(root / "bin" / "ld.lld")]
+    return [str(root / "bin" / "clang.exe")], [str(root / "bin" / "lld-link.exe"), "-flavor", "gnu"]
+
+
 class Obj:
-    def __init__(self, name, src: Path, args: list, kind=None):
+    def __init__(self, name, src: Path, args: list, kind=None, prefix=""):
         self.name, self.src, self.args = name, src, args
         self.kind = kind or name                   # the description's entry: ppu, spu, libsre, ...
-        self.step = f"cc:{name}"
+        self.step = f"{prefix}cc:{name}"
 
 
 class Compile:
@@ -290,12 +324,14 @@ class Compile:
         self.cc = [str(cc)] if isinstance(cc, (str, Path)) else [str(c) for c in cc]
         self.ld = [str(ld)] if isinstance(ld, (str, Path)) else [str(c) for c in ld]
         self.desc = json.loads(Path(desc).read_text(encoding="utf-8"))
-        self.elf = self.desc.get("system", "windows") in ("linux", "macos")   # clang's spellings and .o (the docstring)
+        system = self.desc.get("system", "windows")
+        self.elf = system in ("linux", "macos", "android")   # clang's spellings and .o (the docstring)
         self.objext = ".o" if self.elf else ".obj"
+        self.pre = ANDROID_PREFIX if system == "android" else ""   # its own steps and folders (the docstring)
         self.work = self.data / "work"
-        self.gen = self.data / "build" / "gen"
-        self.objdir = self.data / "build" / "obj"
-        self.out = self.data / "game"
+        self.gen = self.data / "build" / ("gen-android" if self.pre else "gen")
+        self.objdir = self.data / "build" / ("obj-android" if self.pre else "obj")
+        self.out = self.data / ("android" if self.pre else "game")
         self.logs = self.data / "setup" / "logs"
         self.jobs = jobs                           # 0: by the memory
         self.cpus = max(1, os.cpu_count() or 4)
@@ -334,12 +370,12 @@ class Compile:
                 for f in found:
                     p = Path(f)
                     n = p.stem if o["name"] == "ppu" else p.parent.name
-                    objs.append(Obj(n, p, args, o["name"]))
+                    objs.append(Obj(n, p, args, o["name"], self.pre))
             else:
                 p = Path(self.expand(o["src"]))
                 if not p.is_file() and not p.is_relative_to(self.gen):
                     raise journal.StepFailed("compile", f"{p} is missing: run the lift first")
-                objs.append(Obj(o["name"], p, args))
+                objs.append(Obj(o["name"], p, args, prefix=self.pre))
         if len({o.name for o in objs}) != len(objs):
             raise journal.StepFailed("compile", "two objects with the same name")
         return objs
@@ -387,8 +423,9 @@ class Compile:
     def _gen(self):
         wl_in = self.work / "spu" / "_gen" / "spu_workloads.cpp"
         tables = [self.src / "scripts" / "lift_ppu.json", self.src / "port" / "insn_hooks.txt"]
+        step = self.pre + "gen"
         if not wl_in.is_file():
-            raise journal.StepFailed("gen", f"{wl_in} is missing: run the lift first")
+            raise journal.StepFailed(step, f"{wl_in} is missing: run the lift first")
         fp = journal.fingerprint("gen", 1, [self._sum(p) for p in tables + [wl_in]], self.src.as_posix())
         outs = [self.gen / "des_game_title_funcs.h", self.gen / "spu_workloads.cpp"]
 
@@ -402,7 +439,7 @@ class Compile:
             with self._sums_lock:
                 self._sums.clear()
             return {}
-        self.jr.run("gen", fp, run, outputs=outs)
+        self.jr.run(step, fp, run, outputs=outs)
 
     def _obj_fp(self, o, cc_id, deps):
         return journal.fingerprint("cc", o.name, self.cc, o.args, cc_id, self._sum(o.src),
@@ -605,24 +642,25 @@ class Compile:
                 args.append(self.expand(a))
         fps = [(o.name, self.jr.state(o.step).get("inputs")) for o in objs] + self._lib_fps()
         fp = journal.fingerprint("link", self.ld, args, ld_id, fps)
+        step = self.pre + "link"
 
         def run():
             self.out.mkdir(parents=True, exist_ok=True)
             self.logs.mkdir(parents=True, exist_ok=True)
-            self._log("link").write_text("", encoding="utf-8")
-            rc, out, _ = self._exec("link", self.ld + args, self.out)
+            self._log(step).write_text("", encoding="utf-8")
+            rc, out, _ = self._exec(step, self.ld + args, self.out)
             if rc != 0:
                 tail = " | ".join(out.strip().splitlines()[-5:])
-                raise journal.StepFailed("link", f"the linker failed (exit {rc}): {tail}", self._log("link"))
+                raise journal.StepFailed(step, f"the linker failed (exit {rc}): {tail}", self._log(step))
             return {"dll": str(dll), "size": dll.stat().st_size}
-        self.jr.run("link", fp, run, outputs=[dll], log=self._log("link"))
+        self.jr.run(step, fp, run, outputs=[dll], log=self._log(step))
         return dll
 
     def _libs(self, ld_id):
         """The import libraries the link reads, each made by the linker from a .def file (lld-link /lib), so the
         link needs no Windows SDK (docs/84 3.2): a journal step each, redone when its command or .def changes."""
         for lib in self.desc.get("libs", []):
-            step = f"lib:{lib['name']}"
+            step = f"{self.pre}lib:{lib['name']}"
             args = [self.expand(a) for a in lib["args"]]
             out = next((Path(a[5:]) for a in args if a.lower().startswith("/out:")), None)
             defs = [Path(a[5:]) for a in args if a.lower().startswith("/def:")]
@@ -646,7 +684,7 @@ class Compile:
             self.jr.run(step, fp, run, outputs=[out], log=self._log(step))
 
     def _lib_fps(self) -> list:
-        return [(lib["name"], self.jr.state(f"lib:{lib['name']}").get("inputs")) for lib in self.desc.get("libs", [])]
+        return [(lib["name"], self.jr.state(f"{self.pre}lib:{lib['name']}").get("inputs")) for lib in self.desc.get("libs", [])]
 
 
 class _Run:

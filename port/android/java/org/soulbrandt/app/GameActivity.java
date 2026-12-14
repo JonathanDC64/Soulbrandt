@@ -83,6 +83,28 @@ public class GameActivity extends SDLActivity {
         v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
     }
 
+    // ---- Starting again ---------------------------------------------------------------------------------------------
+
+    /** The game again in a new process (crash_report_posix.cpp's start_again, through JNI, before this one closes):
+     *  RestartActivity waits for this process to end, then starts the game. False when it could not be asked. */
+    @SuppressWarnings("unused")
+    public static boolean restart() {
+        final SDLActivity activity = mSingleton;
+        if (activity == null) {
+            return false;
+        }
+        try {
+            Intent i = new Intent(activity, RestartActivity.class);
+            i.putExtra(RestartActivity.EXTRA_PID, android.os.Process.myPid());
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            activity.startActivity(i);
+            return true;
+        } catch (Exception e) {
+            Log.e(TAG, "the restart could not be asked for: " + e);
+            return false;
+        }
+    }
+
     // ---- The progress screen ------------------------------------------------------------------------------------
     // While the start prepares the game (its shaders, then its graphics pipelines, which the game waits for), a screen
     // over the game's says how far it is, in place of a black screen. The native side (des_prework.cpp) gives

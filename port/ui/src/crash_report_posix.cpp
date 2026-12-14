@@ -29,6 +29,9 @@
 
 #include <SDL3/SDL.h>
 #include <execinfo.h>
+#if defined(__ANDROID__)
+#include <jni.h>
+#endif
 #include <fcntl.h>
 #include <spawn.h>
 #include <sys/wait.h>
@@ -504,7 +507,49 @@ void install() {
     g_prev_abort = std::signal(SIGABRT, on_abort);
 }
 
+#if defined(__ANDROID__)
+// An app cannot start its own program again: its arguments are app_process's, which ends at once when started so. The
+// new start's variables go in <files>/start.env (KEY=VALUE, or -KEY for one it does not have; plat_android.c reads
+// it at the start, after the knobs), and GameActivity.restart has RestartActivity start the app again once this
+// process has ended. The rest of the environment is the app's own at each start.
+static bool start_again_android(const std::vector<std::string>& set, bool play) {
+    const char* files = std::getenv("DES_ANDROID_FILES");
+    if (!files || !*files) return false;
+    const std::string path = std::string(files) + "/start.env", part = path + ".part";
+    {
+        std::ofstream out(part, std::ios::binary | std::ios::trunc);
+        for (const char* name : {"DES_UI_OPEN", "DES_SKIP_UI", "DES_UPDATE_TO", "DES_CRASH_REPORT", "DES_CRASH_PID",
+                                 "DES_SAVE_COPY_FROM"})
+            out << '-' << name << '\n';
+        if (play) out << "DES_SKIP_UI=1\n";
+        for (const std::string& v : set) out << v << '\n';
+        out << "DES_LAUNCH_AFTER=" << getpid() << '\n';
+        if (!out.flush()) return false;
+    }
+    if (std::rename(part.c_str(), path.c_str()) != 0) return false;
+    JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    bool asked = false;
+    if (env && activity) {
+        jclass cls = env->GetObjectClass(activity);
+        jmethodID restart = cls ? env->GetStaticMethodID(cls, "restart", "()Z") : nullptr;
+        if (restart) asked = env->CallStaticBooleanMethod(cls, restart) == JNI_TRUE;
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            asked = false;
+        }
+        if (cls) env->DeleteLocalRef(cls);
+    }
+    if (env && activity) env->DeleteLocalRef(activity);
+    if (!asked) std::remove(path.c_str());  // (no start takes it: the next one is an ordinary start)
+    return asked;
+}
+#endif
+
 bool start_again(const std::vector<std::string>& set, bool play) {
+#if defined(__ANDROID__)
+    return start_again_android(set, play);
+#endif
     // (DES_SAVE_COPY_FROM: the copy that start asked for is made once, save_offer.hpp)
     std::vector<std::string> drops = {"DES_UI_OPEN=", "DES_SKIP_UI=", "DES_LAUNCH_AFTER=", "DES_UPDATE_TO=",
                                       "DES_CRASH_REPORT=", "DES_CRASH_PID=", "DES_SAVE_COPY_FROM="};
