@@ -534,7 +534,7 @@ class TestCompile(unittest.TestCase):
 
     def test_real_descriptions_name_libsre(self):
         """The objects and the flag a build without libsre leaves out are the ones both real descriptions have."""
-        for name in ("game_build.json", "game_build_linux.json", "game_build_macos.json"):
+        for name in ("game_build.json", "game_build_linux.json", "game_build_macos.json", "game_build_android.json"):
             d = json.loads(cc.DESC.with_name(name).read_text(encoding="utf-8"))
             names = [o["name"] for o in d["objects"]]
             for n in cc.LIBSRE_OBJECTS:
@@ -628,6 +628,132 @@ class TestCompile(unittest.TestCase):
             self.assertEqual(lib["args"][0], "/lib")
             for a in lib["args"]:
                 self.assertNotRegex(a, r"[A-Za-z]:[\\/]|\\\\", a)
+        self.assertTrue(all(h.startswith("{src}/") for h in d["headers"]))
+
+
+class TestAndroid(unittest.TestCase):
+    """The Android module (docs/200): its own toolchain, folders and journal steps, and its checked-in description."""
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("game_build_desc", REAL / "scripts" / "game_build_desc.py")
+        cls.g = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.g)
+
+    def setUp(self):
+        self.t = Tree()
+        self.addCleanup(self.t.tmp.cleanup)
+
+    def desc(self):
+        d = dict(DESC, system="android", libs=[], link=["-shared", "-o", "des_game.so", "{objects}"], dll="des_game.so")
+        d["objects"] = [dict(o, args=["--target=aarch64-none-linux-android33"] + [a.replace("/O2", "-O2")
+                                                                              for a in o["args"]])
+                        for o in DESC["objects"]]
+        return d
+
+    def pack(self, system):
+        """android_toolchain's picks from a fake LLVM folder."""
+        from unittest import mock
+        root = self.t.tools / "llvm"
+        with mock.patch.object(fetch, "ensure", return_value=root), \
+                mock.patch.object(fetch, "load_manifest", return_value={"tools": [{"name": cc.LLVM_ENTRY}]}):
+            return root, cc.android_toolchain(self.t.data, system=system)
+
+    def test_toolchain_windows(self):
+        root, (c, ld) = self.pack("windows")
+        self.assertEqual(c, [str(root / "bin" / "clang.exe")])        # not clang-cl: no --driver-mode=cl
+        self.assertEqual(ld, [str(root / "bin" / "lld-link.exe"), "-flavor", "gnu"])
+
+    def test_toolchain_linux(self):
+        root, (c, ld) = self.pack("linux")
+        self.assertEqual(c, [str(root / "bin" / "clang")])
+        self.assertEqual(ld, [str(root / "bin" / "ld.lld")])
+
+    def test_toolchain_mac_and_given(self):
+        with self.assertRaises(fetch.FetchError):
+            cc.android_toolchain(self.t.data, system="macos")
+        self.assertEqual(cc.android_toolchain(self.t.data, "bin/clang", "bin/ld.lld"), (["bin/clang"], ["bin/ld.lld"]))
+        self.assertEqual(cc.android_toolchain(self.t.data, "bin/clang.exe", "bin/lld-link.exe"),
+                         (["bin/clang.exe"], ["bin/lld-link.exe", "-flavor", "gnu"]))
+        with self.assertRaises(fetch.FetchError):
+            cc.android_toolchain(self.t.data, "bin/clang", None)
+
+    def test_never_shares_state_with_the_pc_build(self):
+        """Both builds in one data folder: each has its own objects, generated files, module and journal steps, and
+        one's run leaves the other's done."""
+        pc = self.t.make().run_all()
+        steps_pc = json.loads(self.t.jpath.read_text())["steps"]
+        self.t.calls("cc"), self.t.calls("ld")
+        so = self.t.make(desc=self.desc()).run_all()
+        self.assertEqual(so, self.t.data / "android" / "des_game.so")
+        self.assertTrue(pc.is_file() and pc.parent == self.t.data / "game")
+        self.assertTrue((self.t.data / "build/obj-android/ppu_recomp_000.o").is_file())
+        self.assertTrue((self.t.data / "build/gen-android/spu_workloads.cpp").is_file())
+        self.assertTrue((self.t.data / "build/obj/ppu_recomp_000.obj").is_file())
+        self.assertEqual(len(self.t.calls("cc")), 6)                  # nothing of the PC build's was reused
+        self.assertEqual(self.t.calls("ld"), ["link"])
+        steps = json.loads(self.t.jpath.read_text())["steps"]
+        for name, s in steps_pc.items():
+            self.assertEqual(steps[name], s, name)                    # the PC build's are untouched
+        mine = [n for n in steps if n not in steps_pc]
+        self.assertTrue(mine)
+        self.assertTrue(all(n.startswith("android:") for n in mine), mine)
+        for n in ("android:gen", "android:link", "android:cc:ppu_recomp_000"):
+            self.assertEqual(steps[n]["state"], "done", n)
+        logs = {p.name for p in (self.t.data / "setup/logs").iterdir()}
+        self.assertIn("android_link.log", logs)
+        self.assertIn("link.log", logs)
+        self.t.make().run_all()
+        self.t.make(desc=self.desc()).run_all()
+        self.assertEqual(self.t.calls("cc"), [])
+        self.assertEqual(self.t.calls("ld"), [])
+
+    def test_pieces_of_the_description_script(self):
+        g = self.g
+        # (a command as ninja writes it on the system that runs the script: game_build_desc.py splits it that way)
+        cc_, top = ("C:\\ndk\\clang++.exe", "C:/proj/src") if os.name == "nt" else ("/ndk/clang++", "/proj/src")
+        cmd = ("{1} --target=aarch64-none-linux-android33 --sysroot=/ndk/sysroot -DX -I{0}/inc "
+               "-MD -MT a.o -MF a.o.d -o a.o -c {0}/x.cpp").format(top, cc_)
+        roots = g.Roots([(top, "{src}")])
+        args, src, _ = g.template_elf(cmd, roots)
+        self.assertEqual(args, ["--target=aarch64-none-linux-android33", "-DX", "-I{src}/inc"])
+        self.assertEqual(src, "{src}/x.cpp")
+        self.assertEqual(g.unwrap_cmd('C:\\WINDOWS\\system32\\cmd.exe /C "cd . && clang++ -x && cd ."'),
+                         "cd . && clang++ -x && cd .")
+        self.assertEqual(g.unwrap_cmd(": && clang++ -x && :"), ": && clang++ -x && :")
+        self.assertEqual(g.system_of({"ANDROID_ABI": "arm64-v8a"}), "android")
+
+    def test_real_android_description(self):
+        """The checked-in Android description: placeholders only, the target kept and the NDK's sysroot left out,
+        GNU linker arguments (lld run directly), no NDK library."""
+        d = json.loads(cc.ANDROID_DESC.read_text(encoding="utf-8"))
+        self.assertEqual(d["system"], "android")
+        self.assertEqual(d["dll"], "des_game.so")
+        self.assertIsInstance(d["abi"], int)
+        names = [o["name"] for o in d["objects"]]
+        for n in ("ppu", "spu", "libsre", "libsre_glue", "spu_workloads", "game_module", "des_game_module",
+                  "game_libc"):
+            self.assertIn(n, names)
+        absolute = re.compile(r"(?:^|^-[A-Za-z][A-Za-z-]*|[=:,])/|[A-Za-z]:[\\/]|\\\\")
+        for o in d["objects"]:
+            for a in o["args"] + [o.get("src", ""), o.get("glob", "")]:
+                self.assertNotRegex(a, absolute, a)
+            self.assertIn("--target=aarch64-none-linux-android33", o["args"], o["name"])
+            self.assertFalse([a for a in o["args"] if a.startswith("--sysroot")], o["name"])
+            for a in ("-nostdlibinc", "-fvisibility=hidden", "-fno-stack-protector", "-fPIC",
+                      "-DPS3_GAME_FREESTANDING"):
+                self.assertIn(a, o["args"], o["name"])
+        link = d["link"]
+        for a in ("-shared", "-z", "defs", "--build-id=sha1", "max-page-size=16384", "-soname", "des_game.so",
+                  "{objects}"):
+            self.assertIn(a, link)
+        self.assertEqual(link[link.index("-o") + 1], "des_game.so")
+        for a in link:
+            self.assertNotRegex(a, absolute, a)
+            self.assertFalse(a.startswith(("-l", "-L", "--sysroot", "-Wl,", "-fuse-ld", "-nostdlib")), a)
+            self.assertNotRegex(a, r"crt|clang_rt|\.a$|\.o$|latomic", a)
+        self.assertEqual(d["libs"], [])
+        self.assertTrue(d["headers"])
         self.assertTrue(all(h.startswith("{src}/") for h in d["headers"]))
 
 
