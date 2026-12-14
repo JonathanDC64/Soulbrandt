@@ -35,7 +35,8 @@ constexpr unsigned kTouchMessage = 0x8000u + 0x63u;  // WM_APP + 0x63
 // scale lp to the UI's buffer; 0 for the same). send(msg, wp, lp) gives the window a message: kTouchMessage for the
 // finger that is the menus', WM_MOUSEMOVE, WM_LBUTTONDOWN and WM_LBUTTONUP for a tap in a menu of the game, and F1's
 // WM_KEYDOWN and WM_KEYUP for the Menu button. True: the finger is taken (always, on Android); false: leave it to
-// SDL's mouse.
+// SDL's mouse. wp with bit 18 (the runtime's RSX_FINGER_ASK) is no finger, only the window asking whether the fingers
+// are taken, before SDL's mouse made from the first touch could reach the menus as a second click: true, nothing done.
 bool on_finger(unsigned long long wp, long long lp, int clientW, int clientH,
     const std::function<void(unsigned msg, unsigned long long wp, long long lp)>& send);
 

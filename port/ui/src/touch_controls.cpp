@@ -594,6 +594,8 @@ void hold_to_unequip() {
 
 bool on_finger(unsigned long long wp, long long lp, int clientW, int clientH,
     const std::function<void(unsigned msg, unsigned long long wp, long long lp)>& send) {
+    constexpr unsigned long long kFingerAsk = 1ull << 18;  // the window's question (RSX_FINGER_ASK), no finger
+    if (wp & kFingerAsk) return true;
     const int id = int(wp & 0xFFFF);
     const int action = int((wp >> 16) & 3);  // 0 down, 1 moved, 2 up, 3 cancelled
     const int px_x = int(short(lp & 0xFFFF)), px_y = int(short((lp >> 16) & 0xFFFF));
