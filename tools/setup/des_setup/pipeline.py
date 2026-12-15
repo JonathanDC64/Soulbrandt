@@ -1275,4 +1275,6 @@ def _state(data, ready, steps, running, app) -> str:
         return "interrupted"
     if any(s.get("state") == "failed" for s in steps.values()):
         return "failed"
+    if (data / "setup" / ANDROID_ONLY).is_file():
+        return "android-only"                        # (the start screen's three cards again, docs/203)
     return "partial" if steps else "missing"

@@ -360,6 +360,7 @@ class RunTest(unittest.TestCase):
         self.assertFalse((self.s.data / "setup" / pipeline.READY).exists())
         self.assertFalse((self.s.data / "game" / "des_game.dll").exists())
         self.assertTrue(any("the part for this PC is not built" in x for x in lines), lines)
+        self.assertEqual(pipeline.status(self.s.data)["state"], "android-only")
 
     def test_a_normal_run_removes_the_android_only_marker(self):
         marker = self.s.data / "setup" / pipeline.ANDROID_ONLY
