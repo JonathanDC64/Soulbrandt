@@ -1,6 +1,7 @@
 // Written for Demon's Souls (android_copy.hpp): the Linux desktop's own phone connection, no libmtp. GNOME and most
 // others (gvfs) mount the phone as folders under $XDG_RUNTIME_DIR/gvfs/mtp:host=..., one folder for each storage; the
-// copy there is plain file I/O. `gio mount` mounts a phone the desktop lists but has not mounted. KDE has no such
+// listing and reading there is plain file I/O, the writing of a file is `gio copy` (a big file fails through the
+// mount; a made-up folder in a test has plain writing). `gio mount` mounts a phone the desktop lists but has not mounted. KDE has no such
 // mount: its kioclient copies a file at a time (no sizes, no reading of a file's start: parts of the game pack are
 // copied again each time). The file I/O part builds everywhere, so a made-up folder can pose as a mount in a test; the
 // tools run on Linux only. Nothing here installs anything.
@@ -70,6 +71,21 @@ std::string phone_name(const std::string& mount) {
     return name;
 }
 
+std::string url_encode(const std::string& s) {
+    static const char* const hex = "0123456789ABCDEF";
+    std::string out;
+    for (unsigned char c : s) {
+        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~' || c == '/' || c == ':') {
+            out += char(c);
+        } else {
+            out += '%';
+            out += hex[c >> 4];
+            out += hex[c & 15];
+        }
+    }
+    return out;
+}
+
 // ---- the mounted phone as folders ----
 
 class FileTarget : public Target {
@@ -131,7 +147,7 @@ public:
         return size_t(in.gcount()) == head.size();
     }
 
-private:
+protected:
     fs::path mRoot;
 };
 
@@ -139,20 +155,24 @@ private:
 
 #ifndef _WIN32
 // Runs `program` with `args` (no shell), collecting its lines. false: it did not start or it did not end in
-// `timeoutMs`. `stop` (may be empty) is polled: true ends it. `status`: its exit status.
+// `timeoutMs`. `stop` (may be empty) is polled: true ends it. `status`: its exit status. `onLine` (may be empty)
+// takes each line instead of `lines`, and a lone '\r' ends a line too; `onLine` and `stop` run under one lock.
 bool run_tool(const std::string& program, const std::vector<std::string>& args, int timeoutMs,
-              std::vector<std::string>& lines, int& status, const std::function<bool()>& stop = {}) {
+              std::vector<std::string>& lines, int& status, const std::function<bool()>& stop = {},
+              const std::function<void(const std::string&)>& onLine = {}) {
     std::mutex lock;
     std::condition_variable done;
     bool ended = false;
     status = -1;
     lines.clear();
     ChildProcess child;
+    child.split_on_cr(bool(onLine));
     const bool started = child.start(
         program, args,
         [&](std::string line) {
             std::lock_guard<std::mutex> l(lock);
-            lines.push_back(std::move(line));
+            if (onLine) onLine(line);
+            else lines.push_back(std::move(line));
         },
         [&](int s, bool) {
             std::lock_guard<std::mutex> l(lock);
@@ -174,21 +194,6 @@ bool run_tool(const std::string& program, const std::vector<std::string>& args, 
 }
 
 // ---- KDE ----
-
-std::string url_encode(const std::string& s) {
-    static const char* const hex = "0123456789ABCDEF";
-    std::string out;
-    for (unsigned char c : s) {
-        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~' || c == '/' || c == ':') {
-            out += char(c);
-        } else {
-            out += '%';
-            out += hex[c >> 4];
-            out += hex[c & 15];
-        }
-    }
-    return out;
-}
 
 class KioTarget : public Target {
 public:
@@ -236,14 +241,46 @@ private:
     std::string url(const std::string& path) const { return mBase + (path.empty() ? "" : "/" + url_encode(path)); }
     std::string mTool, mBase;
 };
+
+// A real gvfs mount: its folders as above, but a file goes through `gio copy`. Writing a big file through the FUSE
+// mount fails; gio talks to the phone itself and reports its progress.
+class GioTarget : public FileTarget {
+public:
+    GioTarget(fs::path root, std::string mount, std::string storage)
+        : FileTarget(std::move(root)), mMount(std::move(mount)), mStorage(std::move(storage)) {}
+
+    bool put(const std::string& path, const fs::path& src, uint64_t size, const std::function<bool(uint64_t)>& step) override {
+        std::vector<std::string> lines;
+        int status = 0;
+        uint64_t seen = 0, reported = 0;  // (the bytes gio says it has sent, and what step() has been told)
+        const bool ok = run_tool("env", {"LC_ALL=C", "gio", "copy", "--progress", path_utf8(src), gio_uri(mMount, mStorage, path)},
+                                 24 * 3600 * 1000, lines, status,
+                                 [&] {
+                                     const uint64_t delta = seen - reported;
+                                     reported = seen;
+                                     return !step(delta);  // (also the stop: step() says no)
+                                 },
+                                 [&](const std::string& line) {
+                                     uint64_t bytes = 0;
+                                     if (parse_gio_progress(line, bytes)) seen = std::max(seen, std::min(bytes, size));
+                                 });
+        return ok && status == 0 && step(size - reported);
+    }
+
+private:
+    std::string mMount, mStorage;
+};
 #endif  // !_WIN32
 
 class DesktopBackend : public Backend {
 public:
-    DesktopBackend(fs::path gvfs, std::string prefix) : mGvfs(std::move(gvfs)), mPrefix(std::move(prefix)) {}
+    // `useGio`: the folder is the system's real gvfs one, so files are copied with gio (a made-up one in a test is not).
+    DesktopBackend(fs::path gvfs, std::string prefix, bool useGio)
+        : mGvfs(std::move(gvfs)), mPrefix(std::move(prefix)), mUseGio(useGio) {}
 
     Found find() override {
         Found found;
+        mNamesLoaded = false;
         bool mounts = scan_gvfs(found);
         if (!found.phones.empty()) return found;
 #ifndef _WIN32
@@ -292,9 +329,13 @@ public:
                     continue;
                 storages.erase(std::remove(storages.begin(), storages.end(), std::string()), storages.end());
                 std::vector<std::string> chosen = storages;
-                for (const std::string& s : storages) {  // (several: the one with a Download folder)
+                std::vector<std::string> internal;
+                for (const std::string& s : storages)
+                    if (lower(s).find("internal") != std::string::npos) internal.push_back(s);
+                if (storages.size() > 1 && internal.size() == 1) chosen = internal;  // (the one called internal)
+                for (const std::string& s : storages) {  // (else the one with a Download folder)
                     std::vector<std::string> inside;
-                    if (storages.size() > 1 && run_tool(tool, {"ls", "mtp:/" + url_encode(device) + "/" + url_encode(s) + "/"},
+                    if (chosen.size() > 1 && run_tool(tool, {"ls", "mtp:/" + url_encode(device) + "/" + url_encode(s) + "/"},
                                                        30000, inside, status) && status == 0 &&
                         std::find(inside.begin(), inside.end(), "Download") != inside.end()) {
                         chosen = {s};
@@ -321,11 +362,47 @@ public:
 #ifndef _WIN32
         if (const size_t nl = id.find('\n'); nl != std::string::npos)
             return std::make_unique<KioTarget>(id.substr(0, nl), id.substr(nl + 1));
+        if (mUseGio && have_gio()) {
+            const fs::path root = from_utf8(id);
+            const std::string mount = path_utf8(root.parent_path().filename());
+            if (mount.find("host=") != std::string::npos)
+                return std::make_unique<GioTarget>(root, mount, path_utf8(root.filename()));
+        }
 #endif
         return std::make_unique<FileTarget>(from_utf8(id));
     }
 
 private:
+#ifndef _WIN32
+    bool have_gio() {
+        if (mHaveGio < 0) {
+            std::vector<std::string> lines;
+            int status = 0;
+            mHaveGio = run_tool("gio", {"version"}, 10000, lines, status) && status == 0 ? 1 : 0;
+        }
+        return mHaveGio > 0;
+    }
+#endif
+    // The phone's name as the desktop shows it ("Retroid Pocket 4 Pro"), by the mount's host; the one from the folder's
+    // name when gio does not know it.
+    std::string name_of(const std::string& mount) {
+        const size_t at = mount.find("host=");
+#ifndef _WIN32
+        if (mUseGio && at != std::string::npos) {
+            if (!mNamesLoaded) {
+                std::vector<std::string> lines;
+                int status = 0;
+                mNames.clear();
+                if (run_tool("gio", {"mount", "-li"}, 20000, lines, status) && status == 0) mNames = parse_gio_volumes(lines);
+                mNamesLoaded = true;
+            }
+            const auto it = mNames.find(percent_decode(mount.substr(at + 5)));
+            if (it != mNames.end() && !it->second.empty()) return it->second;
+        }
+#endif
+        return phone_name(mount);
+    }
+
     // Each mounted phone's storage, as a candidate. True when a phone is mounted (with or without a storage).
     bool scan_gvfs(Found& found) {
         found.phones.clear();
@@ -349,7 +426,12 @@ private:
             }
             std::sort(storages.begin(), storages.end());
             std::vector<fs::path> chosen = storages;
-            if (storages.size() > 1) {  // (the one with a Download folder, else the player picks by name)
+            std::vector<fs::path> internal;
+            for (const fs::path& s : storages)
+                if (lower(path_utf8(s.filename())).find("internal") != std::string::npos) internal.push_back(s);
+            if (storages.size() > 1 && internal.size() == 1) {
+                chosen = internal;  // (the one called internal)
+            } else if (storages.size() > 1) {  // (the one with a Download folder, else the player picks by name)
                 std::vector<fs::path> withDownload;
                 for (const fs::path& s : storages) {
                     std::error_code e4;
@@ -361,7 +443,7 @@ private:
                 }
                 if (!withDownload.empty()) chosen = withDownload;
             }
-            const std::string phone = phone_name(path_utf8(m.filename()));
+            const std::string phone = name_of(path_utf8(m.filename()));
             for (const fs::path& s : chosen)
                 found.phones.push_back({path_utf8(s), chosen.size() > 1 ? phone + ", " + path_utf8(s.filename()) : phone});
         }
@@ -370,9 +452,64 @@ private:
 
     fs::path mGvfs;
     std::string mPrefix;  // (the mounts' names start with it)
+    bool mUseGio;
+    int mHaveGio = -1;  // (-1: not asked yet)
+    std::map<std::string, std::string> mNames;  // (gio's names for the phones, by host)
+    bool mNamesLoaded = false;
 };
 
 }  // namespace
+
+std::string gio_uri(const std::string& mountFolder, const std::string& storage, const std::string& path) {
+    const size_t at = mountFolder.find("host=");
+    if (at == std::string::npos) return {};
+    return "mtp://" + mountFolder.substr(at + 5) + "/" + url_encode(storage) + (path.empty() ? "" : "/" + url_encode(path));
+}
+
+bool parse_gio_progress(const std::string& line, uint64_t& transferred) {
+    static const char key[] = "Transferred ";
+    const size_t at = line.find(key);
+    if (at == std::string::npos) return false;
+    size_t i = at + sizeof key - 1;
+    const size_t numStart = i;
+    while (i < line.size() && (std::isdigit(static_cast<unsigned char>(line[i])) || line[i] == '.')) ++i;
+    if (i == numStart) return false;
+    const double value = std::strtod(line.substr(numStart, i - numStart).c_str(), nullptr);
+    while (i < line.size() && !std::isalpha(static_cast<unsigned char>(line[i]))) ++i;  // (a space, or a '?' for a no-break one)
+    std::string unit;
+    while (i < line.size() && std::isalpha(static_cast<unsigned char>(line[i]))) unit += line[i++];
+    double scale = 0;
+    if (unit == "byte" || unit == "bytes") scale = 1;
+    else if (unit == "kB") scale = 1e3;
+    else if (unit == "MB") scale = 1e6;
+    else if (unit == "GB") scale = 1e9;
+    else if (unit == "TB") scale = 1e12;
+    else if (unit == "PB") scale = 1e15;
+    if (scale == 0) return false;
+    transferred = uint64_t(value * scale);
+    return true;
+}
+
+std::map<std::string, std::string> parse_gio_volumes(const std::vector<std::string>& lines) {
+    std::map<std::string, std::string> names;
+    std::string current;
+    for (const std::string& raw : lines) {
+        const size_t first = raw.find_first_not_of(" \t");
+        const std::string l = first == std::string::npos ? std::string() : raw.substr(first);
+        if (l.rfind("Volume(", 0) == 0) {
+            const size_t colon = l.find(": ");
+            current = colon == std::string::npos ? std::string() : l.substr(colon + 2);
+        } else if (l.rfind("Mount(", 0) == 0 || l.rfind("Drive(", 0) == 0) {
+            current.clear();
+        } else if (l.rfind("activation_root=mtp://", 0) == 0 && !current.empty()) {
+            std::string host = l.substr(sizeof "activation_root=mtp://" - 1);
+            const size_t slash = host.find('/');
+            if (slash != std::string::npos) host.resize(slash);
+            names[percent_decode(host)] = current;
+        }
+    }
+    return names;
+}
 
 fs::path default_gvfs_root() {
 #ifdef _WIN32
@@ -384,12 +521,12 @@ fs::path default_gvfs_root() {
 }
 
 std::unique_ptr<Backend> desktop_backend(const fs::path& gvfsRoot, const std::string& mountPrefix) {
-    return std::make_unique<DesktopBackend>(gvfsRoot, mountPrefix);
+    return std::make_unique<DesktopBackend>(gvfsRoot, mountPrefix, false);
 }
 
 #ifndef _WIN32
 std::unique_ptr<Backend> system_backend() {
-    return desktop_backend(default_gvfs_root());
+    return std::make_unique<DesktopBackend>(default_gvfs_root(), "mtp:", true);
 }
 #endif
 

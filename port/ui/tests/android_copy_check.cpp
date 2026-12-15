@@ -418,17 +418,51 @@ void check_desktop(const fs::path& base) {
 
     // Several storages and none with a Download folder: the player picks by name.
     const fs::path two = base / "gvfs2";
-    fs::create_directories(two / "mtp-host=Phone%20B" / "Internal" / "Music");
+    fs::create_directories(two / "mtp-host=Phone%20B" / "Storage A" / "Music");
     fs::create_directories(two / "mtp-host=Phone%20B" / "Card" / "Music");
     Found f2 = desktop_backend(two, "mtp-")->find();
     check(f2.problem == Problem::None && f2.phones.size() == 2 && f2.phones[0].name == "Phone B, Card",
           "desktop: several storages, none with Download: each offered by name");
+
+    // Two storages, both with a Download folder: the internal one alone, named by the phone.
+    const fs::path both = base / "gvfs4";
+    fs::create_directories(both / "mtp-host=Phone_C" / "Internal shared storage" / "Download");
+    fs::create_directories(both / "mtp-host=Phone_C" / "disk" / "Download");
+    Found f4 = desktop_backend(both, "mtp-")->find();
+    check(f4.problem == Problem::None && f4.phones.size() == 1 && f4.phones[0].name == "Phone C" &&
+              f4.phones[0].id.find("Internal shared storage") != std::string::npos,
+          "desktop: of Internal shared storage and disk, both with Download: the internal one alone");
 
     // A phone mounted with nothing in it (locked).
     const fs::path locked = base / "gvfs3";
     fs::create_directories(locked / "mtp-host=Locked");
     Found f3 = desktop_backend(locked, "mtp-")->find();
     check(f3.phones.empty() && f3.problem == Problem::NoStorage, "desktop: a mount with no storage is a locked phone");
+}
+
+void check_gio() {
+    check(gio_uri("mtp:host=Moore_Phone_123", "Internal shared storage", "Soulbrandt-Android/My game.pack") ==
+              "mtp://Moore_Phone_123/Internal%20shared%20storage/Soulbrandt-Android/My%20game.pack",
+          "gio: the mtp:// address from a mount folder, a storage and a path with spaces");
+    check(gio_uri("mtp:host=P", "disk", "") == "mtp://P/disk" && gio_uri("other", "disk", "a").empty(),
+          "gio: the address of the storage itself; no host, no address");
+
+    uint64_t n = 0;
+    check(parse_gio_progress("\x1b[KTransferred 314.6?MB out of 2.1 GB (3.4 MB/s)", n) && n == 314600000,
+          "gio: a progress line (a '?' for the no-break space)");
+    check(parse_gio_progress("Transferred 1.5 GB out of 2.1 GB (97.1 MB/s)", n) && n == 1500000000,
+          "gio: a progress line in GB");
+    check(parse_gio_progress("Transferred 512 bytes out of 2.1 GB (1 kB/s)", n) && n == 512, "gio: a progress line in bytes");
+    check(!parse_gio_progress("", n) && !parse_gio_progress("gio: Error", n) && !parse_gio_progress("Transferred 1 XB", n),
+          "gio: other lines are not progress");
+
+    const std::map<std::string, std::string> names = parse_gio_volumes(
+        {"Drive(0): Retroid Pocket 4 Pro", "  Type: GProxyDrive (GProxyVolumeMonitorMTP)", "  Volume(0): Retroid Pocket 4 Pro",
+         "    Type: GProxyVolume (GProxyVolumeMonitorMTP)", "    activation_root=mtp://Moore_Phone_123/",
+         "Volume(0): Other Phone", "    activation_root=mtp://Phone%20B/", "Mount(0): Card -> file:///x",
+         "    activation_root=mtp://Ghost/"});
+    check(names.size() == 2 && names.at("Moore_Phone_123") == "Retroid Pocket 4 Pro" && names.at("Phone B") == "Other Phone",
+          "gio: each volume's name by the host of its activation_root");
 }
 
 }  // namespace
@@ -443,6 +477,7 @@ int main() {
     check_stops(base);
     check_thread(base);
     check_desktop(base);
+    check_gio();
     fs::remove_all(base, ec);
     std::printf("android_copy_check: %d passed, %d failed\n", gPassed, gFailed);
     return gFailed ? 1 : 0;

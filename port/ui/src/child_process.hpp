@@ -32,6 +32,8 @@ public:
     // False if it could not start: why() says why.
     bool start(const std::filesystem::path& program, const std::vector<std::string>& args, LineFn on_line,
                ExitFn on_exit, const std::filesystem::path& folder = {});
+    // Before start(): a lone '\r' ends a line too (a progress display that rewrites its line); "\r\n" is still one break.
+    void split_on_cr(bool on) { mSplitCr = on; }
     // Ends it and every process it started, at once (any thread). The reading thread then sees the pipe close.
     void stop();
     bool running() const { return mRunning.load(); }
@@ -47,6 +49,7 @@ private:
     std::mutex mLock;  // stop() against the reading thread closing the process
     std::atomic<bool> mRunning{false};
     std::atomic<bool> mStopped{false};
+    bool mSplitCr = false;
     std::string mWhy;
 };
 

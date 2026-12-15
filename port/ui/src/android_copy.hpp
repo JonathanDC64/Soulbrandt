@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -89,6 +90,15 @@ std::unique_ptr<Backend> system_backend();
 // The Linux desktop's phone connection with the gvfs mounts' folder given (tests point it at a made-up folder).
 std::unique_ptr<Backend> desktop_backend(const std::filesystem::path& gvfsRoot, const std::string& mountPrefix = "mtp:");
 std::filesystem::path default_gvfs_root();  // $XDG_RUNTIME_DIR/gvfs, else /run/user/<uid>/gvfs
+
+// The pieces of the desktop's `gio` copy, here so the check can reach them.
+// "mtp://<host>/<storage>/<path>" for a path in a storage of a gvfs mount ("mtp:host=<host>"), each part
+// percent-encoded; empty when the mount's name has no host.
+std::string gio_uri(const std::string& mountFolder, const std::string& storage, const std::string& path);
+// A `gio copy --progress` line ("Transferred 1.2 MB out of 2.0 GB (...)", in the C locale): the bytes done.
+bool parse_gio_progress(const std::string& line, uint64_t& transferred);
+// `gio mount -li`'s lines: each phone's name by its host (the "Volume(0): <name>" line, then its "activation_root").
+std::map<std::string, std::string> parse_gio_volumes(const std::vector<std::string>& lines);
 
 struct Result {
     Problem problem = Problem::None;

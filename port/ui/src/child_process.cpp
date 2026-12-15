@@ -316,14 +316,20 @@ void ChildProcess::stop() {
 void ChildProcess::read_loop(LineFn on_line, ExitFn on_exit) {
     std::string pending;
     char buffer[4096];
+    bool skipLf = false;
     for (;;) {
         const long long n = os_read(*mOs, buffer, sizeof buffer);
         if (n < 0) break;
         pending.append(buffer, size_t(n));
         size_t from = 0;
-        for (size_t nl; (nl = pending.find('\n', from)) != std::string::npos; from = nl + 1) {
+        for (size_t nl; (nl = pending.find_first_of(mSplitCr ? "\r\n" : "\n", from)) != std::string::npos; from = nl + 1) {
+            if (skipLf) {  // (the '\n' after a '\r' that already ended a line)
+                skipLf = false;
+                if (nl == from && pending[nl] == '\n') continue;
+            }
             size_t end = nl;
-            if (end > from && pending[end - 1] == '\r') --end;
+            if (pending[nl] == '\r') skipLf = true;
+            else if (end > from && pending[end - 1] == '\r') --end;
             on_line(pending.substr(from, end - from));
         }
         pending.erase(0, from);
