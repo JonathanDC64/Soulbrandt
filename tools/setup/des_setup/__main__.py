@@ -305,7 +305,7 @@ def cmd_run(a) -> int:
     return pipeline.run(Path(a.data), req, app=a.app, jobs=a.jobs, check_only=a.check_only, cc=a.cc, ld=a.ld,
                         unlock_only=a.unlock_only, rpcs3_path=a.rpcs3, host=a.host, imports=a.imports,
                         no_import=a.no_import, gamedata=a.gamedata, from_library=from_library,
-                        disc_anyway=a.disc_anyway)
+                        disc_anyway=a.disc_anyway, no_pc=a.no_pc)
 
 
 def cmd_program_mods(a) -> int:
@@ -817,6 +817,8 @@ def main(argv=None) -> int:
     gamedata_arg(sp)
     sp.add_argument("--disc-anyway", action="store_true",
                     help="build although files of the disc copy are missing or of another size (kept for that folder)")
+    only.add_argument("--no-pc", action="store_true", help="build only what the phone needs too: no PC module, no PC "
+                      "shader pass (for \"Android only\", docs/203)")
     sp.set_defaults(fn=cmd_run)
     sp = sub.add_parser("compile", help="compile and link the lift into des_game.dll (resumes where it stopped)")
     data_arg(sp)

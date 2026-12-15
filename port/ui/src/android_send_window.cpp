@@ -34,6 +34,8 @@ void SetupAndroidWindow::draw() {
     if (launch.state == setup::State::Ready)
         found(box, "setup-ok", "Your game",
               "Set up on this PC" + (launch.game.empty() ? std::string(".") : ", from " + path_utf8(launch.game) + "."));
+    else if (launch.state == setup::State::AndroidOnly)  // (the PC's part is not built: docs/203)
+        found(box, "setup-ok", "Your game", "Set up for your phone.");
     else
         found(box, "setup-info", "Your game", "Set up the game on this PC first.");
     if (ready)
@@ -64,7 +66,8 @@ void SetupAndroidWindow::draw() {
     actions.push_back({"Prepare for Android", [this] { prepare(); }, ready ? Look::Plain : Look::Primary});
     actions.push_back({"Back", [this] { back(); }, Look::Quiet});
     set_buttons(mActions, footer_row(), std::move(actions));
-    const bool built = launch.state == setup::State::Ready;  // (else the Android step stops at once: set up first)
+    // (else the Android step stops at once: set up first)
+    const bool built = launch.state == setup::State::Ready || launch.state == setup::State::AndroidOnly;
     set_rail({{"Your game", "", built ? S::Done : S::Now},
               {"Build", built ? "Done" : "", built ? S::Done : S::Todo},
               {"Prepare", ready ? "Done" : "", ready ? S::Done : built ? S::Now : S::Todo},

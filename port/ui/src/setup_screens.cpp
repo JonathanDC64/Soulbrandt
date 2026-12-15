@@ -91,6 +91,49 @@ std::string build_time() {
     return "About " + time_text(setup::setup_time());
 }
 
+// The cards of "Where will you play?" (docs/203), for that screen and for the start screen after Android only: This PC,
+// the phone, both. A card's own listener must not be destroyed while it runs, so pick runs later (the page's mPending).
+void place_cards(Rml::Element* parent, std::vector<std::unique_ptr<Button>>& cards,
+                 const std::function<void(Place)>& pick) {
+    struct Card {
+        std::string title, tag, text;
+        Place place;
+    };
+    const std::string phone = "Android 13 or newer";
+    const Card kCards[] = {
+        {"This PC", build_time(), "Setup builds the game for this PC. Then you pick your options and play.",
+         Place::ThisPc},
+        {"An Android phone or handheld", phone,
+         "Setup builds the game for phones, and a folder to copy onto the phone. It skips the build for this PC.",
+         Place::AndroidOnly},
+        {"Both", phone, "Setup builds the game for this PC first, then for phones, and a folder to copy onto the phone.",
+         Place::Both},
+    };
+    auto* row = append(parent, "setup-choices");
+    for (const Card& c : kCards) {
+        auto button = std::make_unique<Button>(row, "");
+        Rml::Element* root = button->root();
+        root->SetClass("setup-choice", true);
+        append_text_element(root, "setup-choice-title", c.title);
+        append_text_element(root, "setup-tag", c.tag)->SetClass("muted", true);
+        append_text_element(root, "setup-choice-text", c.text);
+        button->on_pressed([pick, place = c.place] {
+            play_sound(kSoundClick);
+            pick(place);
+        });
+        cards.push_back(std::move(button));
+    }
+}
+
+const char* place_name(Place place) {
+    switch (place) {
+    case Place::ThisPc: return "this PC";
+    case Place::AndroidOnly: return "an Android phone or handheld only";
+    case Place::Both: return "this PC and an Android phone or handheld";
+    }
+    return "?";
+}
+
 const char* state_name(setup::State s) {
     switch (s) {
     case setup::State::Ready: return "ready";
@@ -99,6 +142,7 @@ const char* state_name(setup::State s) {
     case setup::State::Outdated: return "outdated";
     case setup::State::Damaged: return "damaged";
     case setup::State::GameMoved: return "game moved";
+    case setup::State::AndroidOnly: return "android only";
     }
     return "?";
 }
@@ -257,6 +301,7 @@ void SetupStartWindow::refresh() {
     mMain.clear();  // (their listeners go before their elements)
     mMore.clear();
     mFolderButton.clear();
+    mCards.clear();
     clear_children(mBody);
     std::vector<Action> main;
     Rml::Element* row = nullptr;
@@ -321,6 +366,23 @@ void SetupStartWindow::refresh() {
         main.push_back({"Choose the game folder", [this] { open_folder(); }, Look::Primary});
         set_rail({{"Your game", "Moved", S::Now}, {"Build", "", S::Done}, options_step(), {"Play", "", S::Todo}});
         break;
+    case State::AndroidOnly: {  // (the phone's part is done: the PC's is still to pick, docs/203)
+        const std::string time = build_time();
+        set_heading("Where will you play?", "The game is set up for your phone, not for this PC yet. To play here too, "
+                                            "pick This PC or Both.");
+        // The game is known: the cards skip "Where is your game?".
+        place_cards(mBody, mCards, [this](Place place) {
+            mPending = [this, place] {
+                std::fprintf(stderr, "[setup] where you will play: %s\n", place_name(place));
+                if (place == Place::AndroidOnly && android_send::ready()) push(std::make_unique<SetupAndroidWindow>());
+                else run(mProps.request, place);
+            };
+        });
+        row = footer_row();
+        main.push_back({"Start over", [this] { open_start(); }, Look::Quiet});
+        set_rail({{"Your game", "", S::Done}, {"Build", time, S::Now}, options_step(), {"Play", "", S::Todo}});
+        break;
+    }
     case State::Ready: {  // (the options next, if they were not picked after the build)
         const bool chosen = options_chosen();
         if (chosen) set_heading("Ready to play", "The game is built for this PC and your options are set.");
@@ -356,6 +418,7 @@ void SetupStartWindow::refresh() {
         if (const std::string why = setup::engine_problem(); !why.empty()) {
             main.clear();
             mFolderButton.clear();  // (its listener goes before its element)
+            mCards.clear();
             clear_children(mBody);
             set_heading("Setup cannot start", "");
             callout(mBody, "err", "Setup's files are missing", why);
@@ -406,6 +469,7 @@ void SetupStartWindow::folder_picked(const BuildFolderPick::Next& next) {
 
 bool SetupStartWindow::focus() {
     if (asking()) return SetupPage::focus();
+    if (!mCards.empty() && mCards[0]->focus()) return true;
     if (!mMain.empty() && mMain[0]->focus()) return true;
     return SetupPage::focus();
 }
@@ -434,7 +498,7 @@ void SetupStartWindow::open_start() {
     }
     push(std::make_unique<SetupPlaceWindow>(SetupPlaceWindow::Props{
         .request = mProps.request,
-        .onStart = [this](setup::Request request, bool android) { run(std::move(request), android); },
+        .onStart = [this](setup::Request request, Place place) { run(std::move(request), place); },
     }));
 }
 
@@ -457,12 +521,14 @@ void SetupStartWindow::open_folder() {
 
 // The progress screen. From this screen it covers this one. From the screens this one opened (closed by now, this one
 // still covered by them) it goes on top without covering it again, so that this one comes back when it closes.
-// android: the phone picked on "Where will you play?": the build goes on to Prepare for Android.
-void SetupStartWindow::run(setup::Request request, bool android) {
+// place: what "Where will you play?" picked; the phone's part has the build go on to Prepare for Android, and Android
+// only builds nothing for this PC (docs/203).
+void SetupStartWindow::run(setup::Request request, Place place) {
+    request.pc = place != Place::AndroidOnly;
     auto window = std::make_unique<SetupWindow>(SetupWindow::Props{
         .request = std::move(request),
         .onPlay = [this] { play(); },
-        .thenCommand = android ? android_send::prepare_command() : std::vector<std::string>{},
+        .thenCommand = place == Place::ThisPc ? std::vector<std::string>{} : android_send::prepare_command(),
     });
     if (visible()) push(std::move(window));
     else push_document(std::move(window));
@@ -492,8 +558,11 @@ void SetupStartWindow::ask_quit() {
 std::vector<std::vector<Button*>> SetupStartWindow::nav_lines() const {
     std::vector<Button*> all = line(mMain);
     for (Button* button : line(mMore)) all.push_back(button);
-    if (mFolderButton.empty()) return {all};
-    return {line(mFolderButton), all};
+    std::vector<std::vector<Button*>> lines;
+    if (!mCards.empty()) lines.push_back(line(mCards));
+    if (!mFolderButton.empty()) lines.push_back(line(mFolderButton));
+    lines.push_back(std::move(all));
+    return lines;
 }
 
 void SetupStartWindow::back() {
@@ -505,32 +574,8 @@ void SetupStartWindow::back() {
 SetupPlaceWindow::SetupPlaceWindow(Props props) : SetupPage("setup-place"), mProps(std::move(props)) {
     using S = RailStep::State;
     set_rail({{"Your game", "", S::Now}, {"Build", build_time(), S::Todo}, options_step(), {"Play", "", S::Todo}});
-    set_heading("Where will you play?", "Pick where you will play. Both start with the game set up on this PC.");
-    auto* cards = append(content(), "setup-choices");
-    struct Card {
-        std::string title, tag, text;
-        bool android;
-    };
-    const Card kCards[] = {
-        {"This PC", build_time(), "Setup builds the game for this PC. Then you pick your options and play.", false},
-        {"An Android phone or handheld", "Android 13 or newer",
-         "Setup builds the game on this PC first, then the game's code for phones and a folder to copy onto the "
-         "phone. The game plays on this PC too.",
-         true},
-    };
-    for (const Card& c : kCards) {
-        auto button = std::make_unique<Button>(cards, "");
-        Rml::Element* root = button->root();
-        root->SetClass("setup-choice", true);
-        text(root, "setup-choice-title", c.title);
-        text(root, "setup-tag", c.tag)->SetClass("muted", true);
-        text(root, "setup-choice-text", c.text);
-        button->on_pressed([this, android = c.android] {
-            play_sound(kSoundClick);
-            mPending = [this, android] { open_source(android); };
-        });
-        mCards.push_back(std::move(button));
-    }
+    set_heading("Where will you play?", "Pick where you will play. You can add the other later.");
+    place_cards(content(), mCards, [this](Place place) { mPending = [this, place] { open_source(place); }; });
     set_buttons(mActions, footer_row(), {{"Back", [this] { back(); }, Look::Quiet}});
     set_hints({{"cross", nullptr, "Select"}, {"circle", nullptr, "Back"}});
 }
@@ -545,14 +590,14 @@ void SetupPlaceWindow::back() {
 
 // "Where is your game?". Its Start building closes this one too (covered, without coming back) on its way to the
 // progress screen.
-void SetupPlaceWindow::open_source(bool android) {
-    std::fprintf(stderr, "[setup] where you will play: %s\n", android ? "an Android phone or handheld" : "this PC");
+void SetupPlaceWindow::open_source(Place place) {
+    std::fprintf(stderr, "[setup] where you will play: %s\n", place_name(place));
     push(std::make_unique<SetupSourceWindow>(SetupSourceWindow::Props{
         .request = mProps.request,
         .onStart =
-            [this, android](setup::Request request) {
+            [this, place](setup::Request request) {
                 force_hide(true);
-                if (mProps.onStart) mProps.onStart(std::move(request), android);
+                if (mProps.onStart) mProps.onStart(std::move(request), place);
             },
     }));
 }

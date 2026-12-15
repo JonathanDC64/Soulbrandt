@@ -348,6 +348,40 @@ class RunTest(unittest.TestCase):
         jr._save()
         self.assertEqual(pipeline.status(self.s.data)["state"], "interrupted")
 
+    def test_no_pc_skips_the_pc_phases_and_marks_android_only(self):
+        marker = self.s.data / "setup" / pipeline.ANDROID_ONLY
+        rc, lines = self.s.run(phases=PHASES + ["compile", "import", "shaders"], compile_fn=fake_compile, no_pc=True)
+        self.assertEqual(rc, 0, lines)
+        plan = next(x for x in lines if x.startswith("@plan ")).split()[1:]
+        self.assertEqual(plan, PHASES)
+        for phase in pipeline.PC_PHASES:
+            self.assertNotIn(phase, plan)
+        self.assertEqual(marker.read_text(encoding="utf-8"), "format=1\n")
+        self.assertFalse((self.s.data / "setup" / pipeline.READY).exists())
+        self.assertFalse((self.s.data / "game" / "des_game.dll").exists())
+        self.assertTrue(any("the part for this PC is not built" in x for x in lines), lines)
+
+    def test_a_normal_run_removes_the_android_only_marker(self):
+        marker = self.s.data / "setup" / pipeline.ANDROID_ONLY
+        self.assertEqual(self.s.run(no_pc=True)[0], 0)
+        self.assertTrue(marker.is_file())
+        self.assertEqual(self.s.run(phases=PHASES + ["compile"], compile_fn=fake_compile)[0], 0)
+        self.assertFalse(marker.exists())
+        self.assertTrue((self.s.data / "setup" / pipeline.READY).is_file())
+
+    def test_check_only_and_unlock_only_leave_the_marker_alone(self):
+        marker = self.s.data / "setup" / pipeline.ANDROID_ONLY
+        self.assertEqual(self.s.run(no_pc=True)[0], 0)
+        self.assertEqual(self.s.run(check_only=True)[0], 0)
+        self.assertTrue(marker.is_file())
+        self.s.run(unlock_only=True)
+        self.assertTrue(marker.is_file())
+        self.assertEqual(self.s.run(check_only=True, no_pc=True)[0], 0)
+        self.assertTrue(marker.is_file())
+        marker.unlink()
+        self.assertEqual(self.s.run(check_only=True, no_pc=True)[0], 0)
+        self.assertFalse(marker.exists())
+
 
 # A stand-in for `des_host --shaders <game folder>` (port/des_prework.cpp's des_prework_shaders): it writes its
 # arguments beside itself, then prints the lines that mode.txt there asks for and exits with its status. Each part

@@ -87,6 +87,8 @@ struct Request {
     bool noImport = false;             // drop an import still pending (its failure's "Go on without it")
     bool discAnyway = false;           // build although files of the disc copy are missing or of another size (the
                                        // check's Continue anyway: `run --disc-anyway`, kept for that game folder)
+    bool pc = true;                    // false = "Android only" on "Where will you play?": no PC module, no PC shader
+                                       // pass (`run --no-pc`, docs/203); a choice of the run, never kept
 };
 // For DES_UI_OPEN=setup and setup-run (a developer's test of the screens): DES_SETUP_GAME, DES_SETUP_DECRYPTED (folders
 // split by ';'), DES_SETUP_FIRMWARE, DES_SETUP_UPDATE, DES_SETUP_RPCS3 and DES_SETUP_IMPORT (save,trophies,settings).
@@ -105,6 +107,7 @@ enum class State {
     Outdated,     // set up by another version: "Set up again", with nothing to pick
     Damaged,      // a file setup made is gone or has changed size: "Repair"
     GameMoved,    // the game folder is not where it was: pick it again, nothing to rebuild
+    AndroidOnly,  // set up for Android only, the PC part not built: "Where will you play?" again (docs/203)
 };
 struct Launch {
     State state = State::Missing;

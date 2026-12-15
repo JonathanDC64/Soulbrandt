@@ -335,6 +335,11 @@ Launch launch_state() {
     std::error_code ec;
     auto ready = read_key_values(setup / "ready.txt");
     if (ready.empty()) {
+        // (setup/android-only.txt: the last run skipped the PC's part on purpose, so it is not "interrupted")
+        if (std::filesystem::exists(setup / "android-only.txt", ec)) {
+            out.state = State::AndroidOnly;
+            return out;
+        }
         out.state = std::filesystem::exists(setup / "journal.json", ec) ? State::Interrupted : State::Missing;
         return out;
     }
@@ -504,6 +509,7 @@ bool Engine::start_engine(unsigned run) {
     }
     if (mRequest.noImport) args.push_back("--no-import");
     if (mRequest.discAnyway) args.push_back("--disc-anyway");
+    if (!mRequest.pc && !mCheckOnly && !mUnlockOnly) args.push_back("--no-pc");
     args.insert(args.end(), {"--data", utf8(data_dir()), "--app", kVersion});
     // The shaders phase starts this program again, with no window (`--shaders`, des_prework.cpp).
     if (const auto self = report::program_path(); !self.empty()) args.insert(args.end(), {"--host", utf8(self)});
