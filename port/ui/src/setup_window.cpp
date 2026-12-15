@@ -573,7 +573,7 @@ void SetupWindow::draw_done() {
               std::string(android_send::kFolder) + ", with the game and its code for phones. " + mTook);
         auto* steps = append(callout(mBody, "info", "Next, with your phone", ""), "setup-guide");
         if (android_send::offered())
-            text(steps, "setup-guide-item", "Or press Copy to my phone to do steps 1 to 3 for you.");
+            text(steps, "setup-guide-item", "Or, with the phone plugged in, press Copy to my phone to do step 2 for you.");
         int n = 0;
         for (const std::string& step : android_send::steps())
             text(steps, "setup-guide-item", std::to_string(++n) + ". " + step);
