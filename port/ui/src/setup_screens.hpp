@@ -2,6 +2,7 @@
 // (setup_page.hpp), in the setup design's order:
 //  1. the start screen: "Set up Demon's Souls" on a first start, else what setup found (Resume, Update, Repair, the
 //     game folder that moved, or Play), by setup::launch_state;
+//  1b. "Where will you play?": this PC, or an Android phone or handheld (where there is an Android version);
 //  2. "Where is your game?": the ways to the game's files, one card each: the player's RPCS3 (setup_rpcs3_window.hpp),
 //     the decrypted files, or how to get either;
 //  3. the game folder: the system's folder dialog, the dumps found in the usual places, and the engine's check
@@ -86,7 +87,8 @@ private:
 };
 
 // 1. The start screen: where setup stands, and the one thing to do about it (docs/88 section 3): Start, Resume setup
-// (or Start over), Update now, Repair, Choose the game folder, or Play; then Settings and Quit.
+// (or Start over), Update now, Repair, Choose the game folder, or Play (and Play on Android beside it, where there is an
+// Android version); then Settings and Quit.
 class SetupStartWindow : public SetupPage {
 public:
     struct Props {
@@ -99,6 +101,9 @@ public:
 
     void uncover() override;  // (back from a screen it opened: the state may have changed)
     bool focus() override;    // (the main button first, not the build folder's Change above it)
+    // Start's: "Where will you play?" first where there is an Android version, else "Where is your game?" (also a
+    // test: DES_UI_OPEN=setup-place).
+    void open_start();
 
 protected:
     std::vector<std::vector<Button*>> nav_lines() const override;
@@ -112,7 +117,7 @@ private:
     void open_update();
     void open_source();
     void open_folder();
-    void run(setup::Request request);
+    void run(setup::Request request, bool android = false);
     void play();
     void ask_quit();
 
@@ -123,6 +128,31 @@ private:
     std::string mUpdateShown;  // the newer release the screen shows (updates.hpp); empty: none
     BuildFolderPick mFolderPick;
     std::string mFolderProblem;  // the last pick's, until the next
+};
+
+// 1b. "Where will you play?" (docs/203 section 11), after the start screen's Start where there is an Android version
+// (android_send::offered): this PC, or an Android phone or handheld. Both open "Where is your game?" and build the game
+// for this PC; the phone's then has the build go on to Prepare for Android, whose last page shows the copy steps and
+// Open the folder in place of Play. A game set up already reaches the same from "Play on Android"
+// (android_send_window.hpp).
+class SetupPlaceWindow : public SetupPage {
+public:
+    struct Props {
+        setup::Request request;
+        std::function<void(setup::Request, bool android)> onStart;  // the folders are checked: run setup with them
+    };
+
+    explicit SetupPlaceWindow(Props props);
+
+protected:
+    std::vector<std::vector<Button*>> nav_lines() const override;
+    void back() override;
+
+private:
+    void open_source(bool android);
+
+    Props mProps;
+    Buttons mCards, mActions;
 };
 
 // 2. "Where is your game?": a card for each way to the game's files. A card opens its page at once.

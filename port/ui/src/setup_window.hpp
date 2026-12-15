@@ -26,6 +26,10 @@ public:
         // docs/203 section 11); `request` is not used then. Its screen says so.
         std::vector<std::string> command;
         std::function<void()> onSkip;   // with `command`: after a failure, "Play without them" (the start without them)
+        // The build first, then this command in the same screen once the build is done: android_send::prepare_command
+        // when the player picked an Android phone on "Where will you play?" (setup_screens.hpp). The Android step's
+        // done page ends it, in place of the options and Play.
+        std::vector<std::string> thenCommand;
     };
 
     explicit SetupWindow(Props props);
@@ -52,6 +56,7 @@ private:
     };
 
     bool for_android() const;  // the command is Prepare for Android's
+    bool android_after() const;  // the build runs, with Prepare for Android after it (Props::thenCommand)
     void start();
     void stop_run();
     void finish();

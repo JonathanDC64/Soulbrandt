@@ -176,6 +176,10 @@ bool SetupWindow::for_android() const {
     return !mProps.command.empty() && mProps.command.front() == "android";
 }
 
+bool SetupWindow::android_after() const {
+    return mProps.command.empty() && !mProps.thenCommand.empty() && mProps.thenCommand.front() == "android";
+}
+
 void SetupWindow::start() {
     mStatus = {};
     mEta.reset();
@@ -201,6 +205,12 @@ void SetupWindow::stop_run() {
 
 void SetupWindow::finish() {
     const std::string& r = mStatus.result;
+    if (r == "ok" && !mProps.thenCommand.empty()) {  // (the build is done: the next command in this screen)
+        std::fprintf(stderr, "[setup] the run ended: ok, then %s\n", mProps.thenCommand.front().c_str());
+        mProps.command = std::exchange(mProps.thenCommand, {});
+        start();
+        return;
+    }
     if (r == "ok") {
         mPhase = Phase::Done;
         mTook = took(now_ms() - mStartMs);
@@ -264,11 +274,12 @@ void SetupWindow::draw_rail(const std::string& buildSub) {
     if (buildSub == mShownRail && !mShownRail.empty()) return;
     mShownRail = buildSub;
     using S = RailStep::State;
-    if (for_android()) {  // (the game is set up on this PC; the phone's part after this one)
+    if (for_android() || android_after()) {  // (the build for this PC, then the phone's parts: SetupAndroidWindow's)
         const bool done = mPhase == Phase::Done;
         set_rail({
             {"Your game", "", S::Done},
-            {"Prepare", buildSub, done ? S::Done : S::Now},
+            {"Build", for_android() ? "Done" : buildSub, for_android() ? S::Done : S::Now},
+            {"Prepare", for_android() ? buildSub : "", !for_android() ? S::Todo : done ? S::Done : S::Now},
             {"Copy to your phone", "", done ? S::Now : S::Todo},
         });
         return;
@@ -283,7 +294,10 @@ void SetupWindow::draw_rail(const std::string& buildSub) {
 }
 
 void SetupWindow::draw_running() {
-    if (mProps.command.empty())
+    if (android_after())
+        set_heading("Building the game for this PC", "Setup turns the game's PS3 code into a program for this PC. "
+                                                      "Then it prepares the files for your phone.");
+    else if (mProps.command.empty())
         set_heading("Building the game for this PC", "Setup turns the game's PS3 code into a program for this PC.");
     else if (for_android())
         set_heading("Preparing for Android",

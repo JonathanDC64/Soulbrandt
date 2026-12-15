@@ -2,8 +2,9 @@
 #include "android_send_window.hpp"
 
 #include "android_send.hpp"
-#include "modal.hpp"
+#include "path_utf8.hpp"
 #include "report.hpp"
+#include "setup_engine.hpp"
 #include "setup_window.hpp"
 #include "sound.hpp"
 #include "ui.hpp"
@@ -13,61 +14,87 @@
 #include <utility>
 
 namespace ui {
-namespace {
 
-std::string page_text() {
-    std::string text = "Play on an Android phone or handheld (Android 13 or newer) with the game set up on this PC. "
-                       "Prepare for Android builds the game's code for phones and a folder to copy onto the phone. The "
-                       "first time takes a while; after that, only what changed.\n\n";
-    text += android_send::ready() ? "The folder is ready. Then:" : "Then:";
-    int n = 0;
-    for (const std::string& step : android_send::steps()) text += "\n" + std::to_string(++n) + ". " + step;
-    return text;
+SetupAndroidWindow::SetupAndroidWindow() : SetupPage("setup-android") {
+    mBody = append(content(), "setup-body");
+    set_hints({{"cross", nullptr, "Select"}, {"circle", nullptr, "Back"}});
+    draw();
 }
 
-// Setup's progress page with the Android step, over the page (which shows again when it closes). cover: the page is
-// up, so it is hidden under it; else (the page just pushed, a test) it goes on top.
-void prepare(Document& page, bool cover) {
+void SetupAndroidWindow::draw() {
+    using S = RailStep::State;
+    const bool ready = android_send::ready();
+    const setup::Launch launch = setup::launch_state();
+    mActions.clear();  // (their listeners go before their elements)
+    clear_children(mBody);
+    set_heading("Play on Android", "On an Android phone or handheld with Android 13 or newer. The phone's files are "
+                                   "made from the game set up on this PC.");
+    auto* box = panel(mBody);
+    if (launch.state == setup::State::Ready)
+        found(box, "setup-ok", "Your game",
+              "Set up on this PC" + (launch.game.empty() ? std::string(".") : ", from " + path_utf8(launch.game) + "."));
+    else
+        found(box, "setup-info", "Your game", "Set up the game on this PC first.");
+    if (ready)
+        found(box, "setup-ok", "The folder for your phone",
+              std::string(android_send::kFolder) + ", in " + path_utf8(android_send::copy_folder()) + ".");
+    else
+        found(box, "setup-info", "The folder for your phone",
+              "Prepare for Android builds the game's code for phones and a folder to copy onto the phone. The first "
+              "time takes a while; after that, only what changed.");
+    auto* steps = append(callout(mBody, "info", ready ? "Next, with your phone" : "Then, with your phone", ""),
+                         "setup-guide");
+    int n = 0;
+    for (const std::string& step : android_send::steps())
+        text(steps, "setup-guide-item", std::to_string(++n) + ". " + step);
+    std::vector<Action> actions;
+    if (ready)
+        actions.push_back({"Open the folder",
+                           [] {
+                               play_sound(kSoundItemChange);
+                               report::open_local(android_send::copy_folder());
+                           },
+                           Look::Primary});
+    actions.push_back({"Prepare for Android", [this] { prepare(); }, ready ? Look::Plain : Look::Primary});
+    actions.push_back({"Back", [this] { back(); }, Look::Quiet});
+    set_buttons(mActions, footer_row(), std::move(actions));
+    set_rail({{"Your game", "", S::Done},
+              {"Build", "Done", S::Done},
+              {"Prepare", ready ? "Done" : "", ready ? S::Done : S::Now},
+              {"Copy to your phone", "", ready ? S::Now : S::Todo}});
+}
+
+void SetupAndroidWindow::uncover() {
+    SetupPage::uncover();
+    draw();
+    if (visible() && !button_focused()) focus();
+}
+
+bool SetupAndroidWindow::focus() {
+    if (asking()) return SetupPage::focus();
+    if (!mActions.empty() && mActions[0]->focus()) return true;
+    return SetupPage::focus();
+}
+
+void SetupAndroidWindow::prepare(bool cover) {
     play_sound(kSoundWindowOpen);
     auto window = std::make_unique<SetupWindow>(SetupWindow::Props{.command = android_send::prepare_command()});
-    if (cover) page.push(std::move(window));
+    if (cover) push(std::move(window));
     else push_document(std::move(window));
 }
 
-class AndroidPage final : public Modal {
-public:
-    explicit AndroidPage(Props props) : Modal(std::move(props)) {}
+std::vector<std::vector<Button*>> SetupAndroidWindow::nav_lines() const {
+    return {line(mActions)};
+}
 
-    // Back from Prepare for Android: the folder may be ready now.
-    void uncover() override {
-        set_body(escape_lines(page_text()));
-        Modal::uncover();
-    }
-};
-
-}  // namespace
+void SetupAndroidWindow::back() {
+    play_sound(kSoundWindowClose);
+    pop();
+}
 
 void open_android_send(bool prepare_now) {
-    Document& page = push_document(std::make_unique<AndroidPage>(Modal::Props{
-        .title = "Android",
-        .bodyRml = escape_lines(page_text()),
-        .actions = {ModalAction{.label = "Prepare for Android", .onPressed = [](Modal& m) { prepare(m, true); }},
-                    ModalAction{.label = "Open the folder",
-                                .onPressed =
-                                    [](Modal&) {
-                                        play_sound(kSoundItemChange);
-                                        report::open_local(android_send::copy_folder());
-                                    },
-                                .isDisabled = [] { return !android_send::ready(); }},
-                    ModalAction{.label = "Close",
-                                .onPressed =
-                                    [](Modal& m) {
-                                        play_sound(kSoundWindowClose);
-                                        m.pop();
-                                    }}},
-        .isVertical = true,
-    }));
-    if (prepare_now) prepare(page, false);
+    Document& page = push_document(std::make_unique<SetupAndroidWindow>());
+    if (prepare_now) static_cast<SetupAndroidWindow&>(page).prepare(false);
 }
 
 }  // namespace ui

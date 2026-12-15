@@ -8,6 +8,9 @@
 #include "setup_screens.hpp"
 #include "path_utf8.hpp"
 
+#include "android_send.hpp"
+#include "android_send_window.hpp"
+
 #include "app.hpp"
 #include "host.hpp"
 #include "portable.hpp"
@@ -287,7 +290,7 @@ void SetupStartWindow::refresh() {
               "Close the window at any point. Setup carries on where it stopped the next time.");
         folder_row(box);
         row = footer_row();
-        main.push_back({"Start", [this] { open_source(); }, Look::Primary});
+        main.push_back({"Start", [this] { open_start(); }, Look::Primary});
         set_rail({{"Your game", "", S::Now}, {"Build", time, S::Todo}, options_step(), {"Play", "", S::Todo}});
         break;
     }
@@ -295,7 +298,7 @@ void SetupStartWindow::refresh() {
         welcome_back("info", "Setup was interrupted", "It carries on where it stopped. The finished parts are kept.");
         folder_row(panel(mBody));
         main.push_back({"Resume setup", [this] { run(mProps.request); }, Look::Primary});
-        main.push_back({"Start over", [this] { open_source(); }, Look::Quiet});
+        main.push_back({"Start over", [this] { open_start(); }, Look::Quiet});
         set_rail({{"Your game", "", S::Done}, {"Build", "Stopped", S::Now}, options_step(), {"Play", "", S::Todo}});
         break;
     case State::Outdated:
@@ -338,6 +341,9 @@ void SetupStartWindow::refresh() {
             main.push_back(
                 {"Choose your options", [this] { push(std::make_unique<SetupPresetWindow>()); }, Look::Primary});
         }
+        // The phone's files, from this build (docs/203 section 11): nothing is built again for this PC.
+        if (android_send::offered())
+            main.push_back({"Play on Android", [this] { push(std::make_unique<SetupAndroidWindow>()); }, Look::Plain});
         set_rail({{"Your game", "", S::Done}, {"Build", "Done", S::Done}, options_step(S::Now),
                   {"Play", "", chosen ? S::Now : S::Todo}});
         break;
@@ -421,6 +427,17 @@ void SetupStartWindow::open_update() {
         UpdateWindow::Props{.open = UpdateWindow::Open::Notes, .release = updates::found(), .overGame = false}));
 }
 
+void SetupStartWindow::open_start() {
+    if (!android_send::offered()) {
+        open_source();
+        return;
+    }
+    push(std::make_unique<SetupPlaceWindow>(SetupPlaceWindow::Props{
+        .request = mProps.request,
+        .onStart = [this](setup::Request request, bool android) { run(std::move(request), android); },
+    }));
+}
+
 void SetupStartWindow::open_source() {
     push(std::make_unique<SetupSourceWindow>(SetupSourceWindow::Props{
         .request = mProps.request,
@@ -440,10 +457,12 @@ void SetupStartWindow::open_folder() {
 
 // The progress screen. From this screen it covers this one. From the screens this one opened (closed by now, this one
 // still covered by them) it goes on top without covering it again, so that this one comes back when it closes.
-void SetupStartWindow::run(setup::Request request) {
+// android: the phone picked on "Where will you play?": the build goes on to Prepare for Android.
+void SetupStartWindow::run(setup::Request request, bool android) {
     auto window = std::make_unique<SetupWindow>(SetupWindow::Props{
         .request = std::move(request),
         .onPlay = [this] { play(); },
+        .thenCommand = android ? android_send::prepare_command() : std::vector<std::string>{},
     });
     if (visible()) push(std::move(window));
     else push_document(std::move(window));
@@ -479,6 +498,63 @@ std::vector<std::vector<Button*>> SetupStartWindow::nav_lines() const {
 
 void SetupStartWindow::back() {
     ask_quit();
+}
+
+// ---- 1b. Where will you play? ----
+
+SetupPlaceWindow::SetupPlaceWindow(Props props) : SetupPage("setup-place"), mProps(std::move(props)) {
+    using S = RailStep::State;
+    set_rail({{"Your game", "", S::Now}, {"Build", build_time(), S::Todo}, options_step(), {"Play", "", S::Todo}});
+    set_heading("Where will you play?", "Pick where you will play. Both start with the game set up on this PC.");
+    auto* cards = append(content(), "setup-choices");
+    struct Card {
+        std::string title, tag, text;
+        bool android;
+    };
+    const Card kCards[] = {
+        {"This PC", build_time(), "Setup builds the game for this PC. Then you pick your options and play.", false},
+        {"An Android phone or handheld", "Android 13 or newer",
+         "Setup builds the game on this PC first, then the game's code for phones and a folder to copy onto the "
+         "phone. The game plays on this PC too.",
+         true},
+    };
+    for (const Card& c : kCards) {
+        auto button = std::make_unique<Button>(cards, "");
+        Rml::Element* root = button->root();
+        root->SetClass("setup-choice", true);
+        text(root, "setup-choice-title", c.title);
+        text(root, "setup-tag", c.tag)->SetClass("muted", true);
+        text(root, "setup-choice-text", c.text);
+        button->on_pressed([this, android = c.android] {
+            play_sound(kSoundClick);
+            mPending = [this, android] { open_source(android); };
+        });
+        mCards.push_back(std::move(button));
+    }
+    set_buttons(mActions, footer_row(), {{"Back", [this] { back(); }, Look::Quiet}});
+    set_hints({{"cross", nullptr, "Select"}, {"circle", nullptr, "Back"}});
+}
+
+std::vector<std::vector<Button*>> SetupPlaceWindow::nav_lines() const {
+    return {line(mCards), line(mActions)};
+}
+
+void SetupPlaceWindow::back() {
+    pop();
+}
+
+// "Where is your game?". Its Start building closes this one too (covered, without coming back) on its way to the
+// progress screen.
+void SetupPlaceWindow::open_source(bool android) {
+    std::fprintf(stderr, "[setup] where you will play: %s\n", android ? "an Android phone or handheld" : "this PC");
+    push(std::make_unique<SetupSourceWindow>(SetupSourceWindow::Props{
+        .request = mProps.request,
+        .onStart =
+            [this, android](setup::Request request) {
+                force_hide(true);
+                if (mProps.onStart) mProps.onStart(std::move(request), android);
+            },
+    }));
 }
 
 // ---- 2. Where is your game? ----
