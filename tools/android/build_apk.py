@@ -6,6 +6,7 @@ import argparse
 import glob
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -32,6 +33,37 @@ def module_stamp():
     return mod.for_tree(ROOT)
 
 
+def app_version(header, release):
+    """(versionCode, versionName). The name is the program's own version, DES_VERSION of the host build's
+    des_version.h (port/cmake/DesVersion.cmake: 0.2.2, 0.2.2+N.gHASH, ...), the one the PC build shows. The code is the
+    commit count of the tree, so each newer commit installs over the older one."""
+    name = None
+    if header and os.path.isfile(header):
+        with open(header, encoding="utf-8") as f:
+            for line in f:
+                m = re.match(r'\s*#define\s+DES_VERSION\s+"([^"]+)"', line)
+                if m:
+                    name = m.group(1)
+    if not name:
+        if release:
+            sys.exit("no DES_VERSION in %s (the host build's des_version/des_version.h): --release needs it" % header)
+        name = "0.0.0-dev"
+    code = None
+    try:
+        shallow = subprocess.run(["git", "-C", ROOT, "rev-parse", "--is-shallow-repository"],
+                                 capture_output=True, text=True).stdout.strip()
+        count = subprocess.run(["git", "-C", ROOT, "rev-list", "--count", "HEAD"], capture_output=True, text=True)
+        if count.returncode == 0 and shallow == "false":
+            code = int(count.stdout.strip())
+    except (OSError, ValueError):
+        pass
+    if code is None:
+        if release:
+            sys.exit("no commit count (git, a full clone): --release needs it for versionCode")
+        code = 1
+    return code, name
+
+
 def run(cmd):
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
@@ -54,7 +86,14 @@ def main():
     ap.add_argument("--ks-pass-env")
     ap.add_argument("--key-pass-env")
     ap.add_argument("--key-alias", default="debug")
+    # A build for players (CI's): not debuggable. Without it the app is debuggable, as the developer tools need
+    # (tools/android/spike_push.sh copies into the app's folder with run-as).
+    ap.add_argument("--release", action="store_true")
+    # The host build's des_version.h (the app's versionName); by default des_version/des_version.h in --lib's folder.
+    ap.add_argument("--version-header")
     a = ap.parse_args()
+    header = a.version_header or os.path.join(os.path.dirname(os.path.abspath(a.lib)), "des_version", "des_version.h")
+    version_code, version_name = app_version(header, a.release)
     ff_libs = []
     if a.ffmpeg:
         ff_libs = [os.path.join(a.ffmpeg, "lib", "lib%s.so" % n) for n in ("avutil", "avcodec", "swresample", "avformat")]
@@ -92,7 +131,8 @@ def main():
     base = os.path.join(tmp, "base.apk")
     run([os.path.join(BT, "aapt2" + EXE), "link", "-o", base, "-I", ANDROID_JAR,
          "--manifest", os.path.join(APP, "AndroidManifest.xml"), "--min-sdk-version", "33",
-         "--target-sdk-version", "35", res_zip])
+         "--target-sdk-version", "35", "--version-code", str(version_code), "--version-name", version_name]
+        + ([] if a.release else ["--debug-mode"]) + [res_zip])
 
     # classes.dex and the native library, stored uncompressed
     unaligned = os.path.join(tmp, "unaligned.apk")
@@ -125,7 +165,8 @@ def main():
     run([java, "-jar", jar, "sign", "--ks", a.keystore, "--ks-pass", ks_pass,
          "--key-pass", key_pass, "--ks-key-alias", a.key_alias, "--out", a.out, aligned])
     run([java, "-jar", jar, "verify", a.out])
-    print("%s  %d bytes" % (a.out, os.path.getsize(a.out)))
+    print("%s  %d bytes, version %s (%d)%s" % (a.out, os.path.getsize(a.out), version_name, version_code,
+                                                "" if a.release else ", debuggable"))
 
 
 main()
