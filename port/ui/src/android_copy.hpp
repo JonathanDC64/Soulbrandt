@@ -144,40 +144,40 @@ using ProgressFn = std::function<void(const Progress&)>;
 Result run(Target& phone, const std::vector<SrcFile>& source, const std::string& folder, const ProgressFn& progress,
            const std::atomic<bool>& cancel);
 
-// The copy on a thread of its own, for the screen.
+// The copy on a thread of its own, for the screen. A call to the phone can wait on the phone for good (its "allow
+// access" prompt unanswered), so nothing on the caller's thread ever waits for the thread: the thread's state is shared
+// with it, a stopped Copier lets it go, and it ends by itself when its call returns and sees the stop.
 class Copier {
 public:
     enum class Phase { Idle, Finding, Choosing, Copying, Done, Stopped };
     struct Status {
         Phase phase = Phase::Idle;
         std::vector<std::string> phones;  // Choosing: the names to pick from
+        std::string phone;                // Copying: the shown name of the phone copied to
+        bool answered = false;            // Copying: the phone has answered the first look at its folder and space
         Progress progress;
         Result result;  // Done (problem None) or Stopped
     };
 
     // `source`: the folder to copy (its name is android_send::kFolder's).
     Copier(std::unique_ptr<Backend> backend, std::filesystem::path source);
-    ~Copier();  // stops and waits
+    ~Copier();  // stops the copy and lets its thread go; does not wait for it
     Copier(const Copier&) = delete;
     Copier& operator=(const Copier&) = delete;
 
-    void start();  // find the phone; with one, copy at once, with more, wait in Choosing
+    void start();  // find the phone; with one, copy at once, with more, wait in Choosing. A thread still on an earlier
+                   // start is stopped and let go
     void choose(size_t index);
     void cancel();
     Status status() const;
 
 private:
-    void join();
-    void find_thread();
-    void copy_thread(std::string id);
+    struct State;  // what the thread works on, shared with it
+    static void find_thread(std::shared_ptr<State> state);
+    static void copy_thread(std::shared_ptr<State> state, std::string id);
 
-    std::unique_ptr<Backend> mBackend;
-    std::filesystem::path mSource;
+    std::shared_ptr<State> mState;
     std::thread mThread;
-    std::atomic<bool> mCancel{false};
-    mutable std::mutex mLock;
-    Status mStatus;
-    std::vector<Candidate> mPhones;
 };
 
 }  // namespace ui::android_copy

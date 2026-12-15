@@ -33,6 +33,8 @@ private:
     std::unique_ptr<android_copy::Copier> mCopier;
     android_copy::Copier::Phase mShownPhase = android_copy::Copier::Phase::Idle;
     size_t mShownPhones = 0;
+    bool mShownAnswered = false;
+    std::string mShownPhone;
     Rml::Element* mPercent = nullptr;
     Rml::Element* mBytes = nullptr;
     Rml::Element* mFiles = nullptr;
