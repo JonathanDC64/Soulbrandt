@@ -701,7 +701,7 @@ void push_setup(const char* open) {
         ui::push_document(std::make_unique<ui::UpdateWindow>(ui::UpdateWindow::Props{
             .open = back ? ui::UpdateWindow::Open::Back : ui::UpdateWindow::Open::Update, .release = release}));
     }
-    // (a test: "Play on Android" over it, as the start screen's Android row opens it; android-prepare presses its
+    // (a test: "Play on Android" over it, as its Ready screen's button opens it; android-prepare presses its
     // Prepare for Android at once)
     if (open && (!std::strcmp(open, "android") || !std::strcmp(open, "android-prepare")))
         ui::open_android_send(!std::strcmp(open, "android-prepare"));
