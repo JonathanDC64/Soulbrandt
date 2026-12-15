@@ -35,7 +35,7 @@ AndroidCopyWindow::AndroidCopyWindow() : SetupPage("setup-android-copy") {
 
 AndroidCopyWindow::~AndroidCopyWindow() {
     mActions.clear();  // (their listeners go before their elements)
-    mCopier.reset();   // (stops the copy and waits for it)
+    mCopier.reset();   // (stops the copy; a call still waiting on the phone ends by itself)
 }
 
 void AndroidCopyWindow::begin() {
@@ -66,6 +66,8 @@ void AndroidCopyWindow::draw(const Copier::Status& status) {
     using Phase = Copier::Phase;
     mShownPhase = status.phase;
     mShownPhones = status.phones.size();
+    mShownAnswered = status.answered;
+    mShownPhone = status.phone;
     mActions.clear();  // (their listeners go before their elements)
     clear_children(mBody);
     mPercent = mBytes = mFiles = mBar = nullptr;
@@ -94,7 +96,24 @@ void AndroidCopyWindow::draw(const Copier::Status& status) {
             break;
         }
         case Phase::Copying: {
-            set_heading("Copying to your phone", "Keep the phone plugged in and unlocked. The first copy takes a while.");
+            if (!status.answered) {
+                // (no answer from the phone yet: a phone that answers is here for a moment, one with its "allow
+                // access" prompt up or not set to File transfer stays here)
+                set_heading("Waiting for your phone",
+                            "Keep " + (status.phone.empty() ? std::string("it") : status.phone) +
+                                " plugged in and unlocked.");
+                auto* steps = append(callout(mBody, "info", "If the copy does not start, on the phone", ""), "setup-guide");
+                text(steps, "setup-guide-item", "1. Unlock it.");
+                text(steps, "setup-guide-item", "2. In its USB notification, pick File transfer.");
+                text(steps, "setup-guide-item", "3. If it asks to allow access to its data, tap Allow.");
+                actions.push_back({"Try again", [this] { begin(); }, Look::Plain});
+                actions.push_back({"Cancel", [this] { back(); }, Look::Quiet});
+                break;
+            }
+            set_heading("Copying to your phone",
+                        status.phone.empty() ? std::string("Keep the phone plugged in and unlocked. The first copy takes a while.")
+                                             : "To " + status.phone +
+                                                   ". Keep it plugged in and unlocked; the first copy takes a while.");
             auto* box = panel(mBody, true);
             auto* row = append(box, "setup-row");
             mPercent = append(row, "setup-percent");
@@ -150,7 +169,8 @@ void AndroidCopyWindow::draw(const Copier::Status& status) {
 void AndroidCopyWindow::tick() {
     if (!mCopier) return;
     const Copier::Status status = mCopier->status();
-    if (status.phase != mShownPhase || status.phones.size() != mShownPhones) {
+    if (status.phase != mShownPhase || status.phones.size() != mShownPhones || status.answered != mShownAnswered ||
+        status.phone != mShownPhone) {
         draw(status);
         return;
     }

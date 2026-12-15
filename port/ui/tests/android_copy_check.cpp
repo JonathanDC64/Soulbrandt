@@ -11,9 +11,12 @@
 #include "path_utf8.hpp"
 
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <thread>
@@ -336,6 +339,144 @@ Copier::Status wait_for(const Copier& c, Copier::Phase want) {
     return c.status();
 }
 
+// A phone that does not answer until the test lets it (its "allow access" prompt up): the call named by `blockAt`
+// ("open" or "list") waits on the gate. The backend is the last thing a copy thread lets go of, so its destructor
+// tells the test that the thread has ended.
+struct Gate {
+    std::mutex m;
+    std::condition_variable cv;
+    bool open = false;
+    bool entered = false;  // a call is waiting
+    bool ended = false;    // the thread has let go of the backend
+    void wait() {
+        std::unique_lock<std::mutex> lock(m);
+        entered = true;
+        cv.notify_all();
+        cv.wait(lock, [&] { return open; });
+    }
+    void release() {
+        std::lock_guard<std::mutex> lock(m);
+        open = true;
+        cv.notify_all();
+    }
+    bool wait_entered() {
+        std::unique_lock<std::mutex> lock(m);
+        return cv.wait_for(lock, std::chrono::seconds(5), [&] { return entered; });
+    }
+    bool wait_ended() {
+        std::unique_lock<std::mutex> lock(m);
+        return cv.wait_for(lock, std::chrono::seconds(5), [&] { return ended; });
+    }
+};
+
+class GateBackend : public Backend {
+public:
+    GateBackend(std::shared_ptr<Gate> gate, std::shared_ptr<FakePhone> phone, std::string blockAt)
+        : mGate(std::move(gate)), mPhone(std::move(phone)), mBlockAt(std::move(blockAt)) {}
+    ~GateBackend() override {
+        std::lock_guard<std::mutex> lock(mGate->m);
+        mGate->ended = true;
+        mGate->cv.notify_all();
+    }
+    Found find() override { return {Problem::None, {{"id1", "Test phone"}}}; }
+    std::unique_ptr<Target> open(const std::string&) override {
+        if (mBlockAt == "open") mGate->wait();
+        auto t = std::make_unique<Held>();
+        t->p = mPhone;
+        t->gate = mBlockAt == "list" ? mGate : nullptr;
+        return t;
+    }
+
+private:
+    struct Held : Target {
+        std::shared_ptr<FakePhone> p;
+        std::shared_ptr<Gate> gate;  // (set when list() waits)
+        uint64_t free_bytes() override { return p->free_bytes(); }
+        bool list(const std::string& d, std::vector<Entry>& o) override {
+            if (gate) gate->wait();
+            return p->list(d, o);
+        }
+        bool make_folder(const std::string& d) override { return p->make_folder(d); }
+        bool remove_file(const std::string& d) override { return p->remove_file(d); }
+        bool put(const std::string& d, const fs::path& s, uint64_t n, const std::function<bool(uint64_t)>& f) override {
+            return p->put(d, s, n, f);
+        }
+        bool read_head(const std::string& d, Head& h) override { return p->read_head(d, h); }
+    };
+    std::shared_ptr<Gate> mGate;
+    std::shared_ptr<FakePhone> mPhone;
+    std::string mBlockAt;
+};
+
+double seconds_since(std::chrono::steady_clock::time_point t) {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count();
+}
+
+// A phone that waits on its player: the screen never waits for it, and what the thread touches outlives it.
+void check_waiting(const fs::path& base, const char* blockAt) {
+    const std::string at = blockAt;
+    Source src = make_source(base / ("wait-" + at), {{"des_game.stamp", "NEW"}, {"m.so", bytes_of('m', 100)}});
+    auto gate = std::make_shared<Gate>();
+    auto phone = std::make_shared<FakePhone>();
+    phone->folders.insert(kFolder);
+    {
+        Copier copier(std::make_unique<GateBackend>(gate, phone, at), src.root);
+        copier.start();
+        const bool entered = gate->wait_entered();
+        Copier::Status s = copier.status();
+        check(entered && s.phase == Copier::Phase::Copying && !s.answered && s.phone == "Test phone",
+              ("wait: " + at + "() not answering: Copying, not answered, the phone's name shown").c_str());
+
+        // start() again with the attempt blocked: returns at once (the old thread is let go).
+        auto t0 = std::chrono::steady_clock::now();
+        copier.start();
+        const double again = seconds_since(t0);
+        check(again < 1.0, ("wait: " + at + "(): start() again does not wait for the blocked call").c_str());
+        gate->wait_entered();
+    }  // (the Copier is destroyed here, with the call still blocked)
+    check(!gate->ended, ("wait: " + at + "(): the thread is still waiting on the phone after the Copier is gone").c_str());
+    gate->release();
+    check(gate->wait_ended(), ("wait: " + at + "(): the thread ends once the call returns").c_str());
+    bool wrote = false;
+    for (const std::string& l : phone->log)
+        if (l.rfind("put", 0) == 0 || l.rfind("remove", 0) == 0 || l.rfind("mkdir", 0) == 0) wrote = true;
+    check(!wrote && phone->files.empty(), ("wait: " + at + "(): nothing written to the phone after the cancel").c_str());
+}
+
+// The destroying alone, timed.
+void check_wait_destroy_time(const fs::path& base) {
+    Source src = make_source(base / "wait-time", {{"des_game.stamp", "NEW"}, {"m.so", bytes_of('m', 100)}});
+    auto gate = std::make_shared<Gate>();
+    auto phone = std::make_shared<FakePhone>();
+    auto copier = std::make_unique<Copier>(std::make_unique<GateBackend>(gate, phone, "open"), src.root);
+    copier->start();
+    gate->wait_entered();
+    const auto t0 = std::chrono::steady_clock::now();
+    copier.reset();
+    const double took = seconds_since(t0);
+    check(took < 1.0, "wait: destroying the Copier with open() blocked takes under a second");
+    gate->release();
+    check(gate->wait_ended(), "wait: the thread ended after the gate opened");
+}
+
+// A normal copy: answered, and the phone's name there.
+void check_answered(const fs::path& base) {
+    Source src = make_source(base / "answered", {{"des_game.stamp", "NEW"}, {"m.so", bytes_of('m', 100)}});
+    FakePhone phone;
+    Copier copier(std::make_unique<FakeBackend>(std::vector<Candidate>{{"id1", "Phone"}}, Problem::None, &phone), src.root);
+    copier.start();
+    Copier::Status s = wait_for(copier, Copier::Phase::Done);
+    check(s.phase == Copier::Phase::Done && s.answered && s.phone == "Phone", "wait: a normal copy ends answered, with the phone's name");
+
+    FakePhone phone2;
+    Copier pick(std::make_unique<FakeBackend>(std::vector<Candidate>{{"a", "One"}, {"b", "Two"}}, Problem::None, &phone2), src.root);
+    pick.start();
+    wait_for(pick, Copier::Phase::Choosing);
+    pick.choose(1);
+    s = wait_for(pick, Copier::Phase::Done);
+    check(s.phase == Copier::Phase::Done && s.answered && s.phone == "Two", "wait: the picked phone's name is shown");
+}
+
 void check_thread(const fs::path& base) {
     Source src = make_source(base / "thread", {{"des_game.stamp", "NEW"}, {"m.so", bytes_of('m', 100)}});
     {
@@ -476,6 +617,10 @@ int main() {
     check_run(base);
     check_stops(base);
     check_thread(base);
+    check_answered(base);
+    check_waiting(base, "open");
+    check_waiting(base, "list");
+    check_wait_destroy_time(base);
     check_desktop(base);
     check_gio();
     fs::remove_all(base, ec);
