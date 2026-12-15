@@ -4,6 +4,7 @@
 #include "setup_window.hpp"
 #include "path_utf8.hpp"
 
+#include "android_send.hpp"
 #include "input.hpp"
 #include "portable.hpp"
 #include "program_mods.hpp"
@@ -81,7 +82,17 @@ constexpr TaskText kTasks[] = {
     {"program-mods", "Build the game with your mods", "The mods change the game's code, so it is built again"},
 };
 
-const TaskText* task_text(const std::string& id) {
+// Prepare for Android's phases (android_send.hpp), where they differ.
+constexpr TaskText kAndroidTasks[] = {
+    {"compile", "Compile for phones", "Builds des_game.so from the translated code"},
+    {"shaders", "Prepare the shaders", "So that the game starts smoothly on the phone"},
+    {"folder", "Make the folder", "The folder you copy onto the phone"},
+};
+
+const TaskText* task_text(const std::string& id, bool android) {
+    if (android)
+        for (const TaskText& t : kAndroidTasks)
+            if (id == t.id) return &t;
     for (const TaskText& t : kTasks)
         if (id == t.id) return &t;
     return nullptr;
@@ -159,6 +170,10 @@ std::string took(unsigned long long ms) {
 SetupWindow::SetupWindow(Props props) : SetupPage("setup-run"), mProps(std::move(props)) {
     mBody = append(content(), "setup-body");
     start();
+}
+
+bool SetupWindow::for_android() const {
+    return !mProps.command.empty() && mProps.command.front() == "android";
 }
 
 void SetupWindow::start() {
@@ -249,6 +264,15 @@ void SetupWindow::draw_rail(const std::string& buildSub) {
     if (buildSub == mShownRail && !mShownRail.empty()) return;
     mShownRail = buildSub;
     using S = RailStep::State;
+    if (for_android()) {  // (the game is set up on this PC; the phone's part after this one)
+        const bool done = mPhase == Phase::Done;
+        set_rail({
+            {"Your game", "", S::Done},
+            {"Prepare", buildSub, done ? S::Done : S::Now},
+            {"Copy to your phone", "", done ? S::Now : S::Todo},
+        });
+        return;
+    }
     const bool ready = mPhase == Phase::Done && options_chosen();
     set_rail({
         {"Your game", "", S::Done},
@@ -261,6 +285,10 @@ void SetupWindow::draw_rail(const std::string& buildSub) {
 void SetupWindow::draw_running() {
     if (mProps.command.empty())
         set_heading("Building the game for this PC", "Setup turns the game's PS3 code into a program for this PC.");
+    else if (for_android())
+        set_heading("Preparing for Android",
+                    "Setup builds the game's code for phones and the folder you copy onto your phone. The first time "
+                    "takes a while; after that, only what changed.");
     else  // (docs/184 stage 5b)
         set_heading("Building the game with your mods",
                     "One or more of your mods change the game's program, so setup builds the game again with them. "
@@ -308,7 +336,7 @@ void SetupWindow::build_tasks() {
             t.row = append(mTasks, "setup-task");
             t.mark = append(t.row, "setup-task-mark");
             auto* words = append(t.row, "setup-task-text");
-            const TaskText* tt = task_text(id);
+            const TaskText* tt = task_text(id, for_android());
             text(words, "setup-task-name", tt ? tt->name : id);
             std::string sub = tt ? tt->sub : "";
             if (id == "program-mods") {  // (the check's estimate: "About 5 to 8 minutes, only once for these mods")
@@ -406,6 +434,7 @@ void SetupWindow::ask_stop() {
 void SetupWindow::draw_failed() {
     const ErrorKind& kind = error_kind(mStatus.errorCode);
     set_heading(mStatus.errorCode == "disc"           ? "Your copy is not complete"
+                : for_android()                       ? "Preparing for Android stopped"  // (its "game": set up first)
                 : kind.fix == Fix::CheckAgain         ? "Some game files need fixing"
                 : mStatus.errorCode == "import" ? "The import from RPCS3 stopped"
                                                 : "The build stopped",
@@ -501,7 +530,8 @@ void SetupWindow::draw_failed() {
 }
 
 void SetupWindow::draw_stopped() {
-    set_heading("The build is stopped", "The finished parts are kept. Next time, setup carries on from here.");
+    set_heading(for_android() ? "Preparing for Android is stopped" : "The build is stopped",
+                "The finished parts are kept. Next time, setup carries on from here.");
     mButtons.clear();  // (their listeners go before their elements)
     clear_children(mBody);
     mDetails = nullptr;
@@ -514,6 +544,25 @@ void SetupWindow::draw_stopped() {
 
 // The build is done: the options next (docs/91), or Ready to play once they are picked (after a rebuild, at once).
 void SetupWindow::draw_done() {
+    if (for_android()) {  // Prepare for Android (docs/203 section 11): the folder, then what the player does with it
+        set_heading("Ready for your phone", "Copy the folder onto your phone, then install the app from it.");
+        mButtons.clear();  // (their listeners go before their elements)
+        clear_children(mBody);
+        mDetails = nullptr;
+        found(panel(mBody), "setup-ok", "The folder",
+              std::string(android_send::kFolder) + ", with the game's code for phones. " + mTook);
+        auto* steps = append(callout(mBody, "info", "Next, with your phone", ""), "setup-guide");
+        int n = 0;
+        for (const std::string& step : android_send::steps())
+            text(steps, "setup-guide-item", std::to_string(++n) + ". " + step);
+        mActions = footer_row();
+        set_actions({{"Open the folder", [] { report::open_local(android_send::copy_folder()); }, Look::Primary},
+                     {"Close", [this] { close(false); }, Look::Quiet}});
+        set_hints({{"cross", nullptr, "Select"}, {"circle", nullptr, "Close"}});
+        mShownRail.clear();
+        draw_rail("Done");
+        return;
+    }
     const bool built = setup::launch_state().state == setup::State::Ready;
     const bool ready = built && options_chosen();
     mButtons.clear();  // (their listeners go before their elements)

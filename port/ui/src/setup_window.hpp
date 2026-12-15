@@ -21,8 +21,9 @@ public:
         setup::Request request;         // empty: the folders the last run used
         std::function<void()> onPlay;   // the game is ready; without it, Close in place of Play
         std::function<void()> onClose;  // closed without playing
-        // Another of the engine's commands in place of the build (program_mods::build_args: the game built again with
-        // the mods that change its program, docs/184 stage 5b); `request` is not used then. Its screen says so.
+        // Another of the engine's commands in place of the build: program_mods::build_args (the game built again with
+        // the mods that change its program, docs/184 stage 5b) or android_send::prepare_command (Prepare for Android,
+        // docs/203 section 11); `request` is not used then. Its screen says so.
         std::vector<std::string> command;
         std::function<void()> onSkip;   // with `command`: after a failure, "Play without them" (the start without them)
     };
@@ -50,6 +51,7 @@ private:
         Rml::Element* num = nullptr;
     };
 
+    bool for_android() const;  // the command is Prepare for Android's
     void start();
     void stop_run();
     void finish();

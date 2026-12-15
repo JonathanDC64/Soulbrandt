@@ -1,10 +1,11 @@
-// Written for Demon's Souls. The start screen's Android page (docs/203 section 7): what the send needs, "Install on my
-// Android device" (android_send.hpp) with each step as it goes, "I'll copy it myself" (opens the folder) and Close,
-// which ends a send that is under way.
+// Written for Demon's Souls. The start screen's Android page (docs/203 section 11, android_send.hpp): what it is for,
+// the steps after Prepare for Android, and its buttons: Prepare for Android (setup's progress page with the engine's
+// Android step, SetupWindow), Open the folder (once it is made) and Close.
 #pragma once
 
 namespace ui {
 
-void open_android_send();
+// prepare: Prepare for Android is pressed at once (a test, DES_UI_OPEN=android-prepare).
+void open_android_send(bool prepare = false);
 
 }  // namespace ui

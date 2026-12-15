@@ -16,7 +16,6 @@
 // the menu closed with something still held.
 #include "des_ui.h"
 
-#include "android_send.hpp"
 #include "android_send_window.hpp"
 #include "app.hpp"
 #include "button_icons.hpp"
@@ -691,11 +690,10 @@ void push_setup(const char* open) {
         ui::push_document(std::make_unique<ui::UpdateWindow>(ui::UpdateWindow::Props{
             .open = back ? ui::UpdateWindow::Open::Back : ui::UpdateWindow::Open::Update, .release = release}));
     }
-    // (a test: the Android page over it, as the start screen's Android row opens it; -run presses its Install at once)
-    if (open && !std::strncmp(open, "android-send", 12)) {
-        ui::open_android_send();
-        if (!std::strcmp(open, "android-send-run")) ui::android_send::start();
-    }
+    // (a test: the Android page over it, as the start screen's Android row opens it; android-prepare presses its Prepare
+    // for Android at once)
+    if (open && (!std::strcmp(open, "android") || !std::strcmp(open, "android-prepare")))
+        ui::open_android_send(!std::strcmp(open, "android-prepare"));
 }
 
 // Off Windows, the crash dialog's process (crash_report.hpp's dialog_process: DES_UI_OPEN=crash-dialog, started by
@@ -713,7 +711,7 @@ bool crash_dialog_process() {
 bool setup_only_open(const char* open) {
     return open && (!std::strcmp(open, "setup") || !std::strcmp(open, "setup-run") ||
                     !std::strcmp(open, "update-run") || !std::strcmp(open, "update-back") ||
-                    !std::strcmp(open, "android-send") || !std::strcmp(open, "android-send-run"));
+                    !std::strcmp(open, "android") || !std::strcmp(open, "android-prepare"));
 }
 
 void push_documents() {
@@ -746,8 +744,8 @@ void push_documents() {
     // check, then the restart; coop-settings is co-op's settings alone, as the Co-op window's Settings opens them).
     // setup is setup's start screen over the game (docs/88: its own window comes with the split host), with
     // DES_SETUP_GAME's folders to begin with; setup-run runs the setup engine at once, on those folders.
-    // android-send and android-send-run (setup alone, push_setup) are the start screen's Android page over setup's
-    // start screen; -run starts sending at once.
+    // android and android-prepare (setup alone, push_setup) are the start screen's Android page over setup's start
+    // screen; android-prepare runs its Prepare for Android at once.
     if (const char* open = std::getenv("DES_UI_OPEN"); open && *open) {
         if (!std::strcmp(open, "menu")) open_menu_bar();
         else if (!std::strcmp(open, "settings")) {

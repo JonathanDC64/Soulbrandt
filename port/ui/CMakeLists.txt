@@ -446,23 +446,6 @@ if(WIN32)
   target_link_libraries(setup_fetch_check PRIVATE winhttp)
 endif()
 
-# The Android page's send on its own (tests/android_send_check.cpp), setup's data folder, the game folder and the
-# player's folder stubbed: adb, the app, the module, setup's prepared files and the game to the one phone on USB, then
-# the app's start; stop=<seconds> presses Close on the way. Windows only. Built on demand:
-#   cmake --build <build> --target android_send_check, then android_send_check <data> <game> <player> [stop=<s>]
-if(WIN32)
-  add_executable(android_send_check EXCLUDE_FROM_ALL tests/android_send_check.cpp src/android_send.cpp
-    src/setup_http.cpp src/setup_unzip.cpp src/child_process.cpp src/sha256.cpp src/stb_impl.cpp)
-  target_include_directories(android_send_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${DES_VERSION_DIR}
-    ${stb_SOURCE_DIR})
-  add_dependencies(android_send_check des_version)
-  target_compile_definitions(android_send_check PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
-  if(MSVC)
-    target_compile_options(android_send_check PRIVATE /EHsc /W3 /wd4100)
-  endif()
-  target_link_libraries(android_send_check PRIVATE winhttp ws2_32)
-endif()
-
 # The same on a Linux with no curl (tests/setup_fetch_linux_check.cpp, issue #521): wget, the system's own python3, a
 # resume with each, a wget that refuses its options, and none of them; then the host's own download (setup_http.hpp)
 # with curl, wget and python3 alone, and with none. PATH is a folder of links to the tools each case may use. It
