@@ -2,7 +2,7 @@
 # The Android spike's files on a device or the emulator, by adb (docs/200 S2):
 #   spike_push.sh <serial> game <game folder>      the game folder as is, to /sdcard/Games/DemonsSouls
 #   spike_push.sh <serial> inputs [<folder>]       setup's prepared copies (default: setup's data folder's inputs/)
-#   spike_push.sh <serial> module <des_game.so>    the module into the app's private folder, read-only
+#   spike_push.sh <serial> module <des_game.so>    the module into the app's private folder, read-only, with its stamp
 #   spike_push.sh <serial> index <folder>          the pipeline indexes (port/data/pso_index) into the app's folder
 #   spike_push.sh <serial> knobs [KEY=VALUE ...]   knobs.txt in the app's data folder: where the files are, plus developer knobs
 #   spike_push.sh <serial> save <folder>           a save folder's contents to the data folder's savedata
@@ -34,9 +34,17 @@ inputs)
   ;;
 module)
   # adb can't write the app's private folder: stage in /data/local/tmp, copy in as the app (a debuggable build).
-  # (files/ exists only once the app has run: a fresh install has none.)
+  # (files/ exists only once the app has run: a fresh install has none.) Its stamp goes with it, which the app checks
+  # (docs/203 s10): setup's des_game.stamp beside the module, else this tree's own (a CMake build of the module).
+  stamp="$(dirname "$(cygpath -u "$1")")/des_game.stamp"
+  if [ -f "$stamp" ]; then
+    value="$(tr -d '\r\n' < "$stamp")"
+  else
+    value="$(python -I "$(cygpath -m "$(dirname "$0")/../setup/des_setup/module_stamp.py")" | tr -d '\r')"
+  fi
+  [[ "$value" =~ ^[0-9a-f]{64}$ ]] || { echo "no module stamp (docs/203 s10)" >&2; exit 1; }
   adb push "$1" /data/local/tmp/des_game.so | tail -1
-  adb shell run-as "$PKG" sh -c "'mkdir -p files && rm -f files/des_game.so && cp /data/local/tmp/des_game.so files/des_game.so && chmod 0500 files/des_game.so && ls -l files/des_game.so'"
+  adb shell run-as "$PKG" sh -c "'mkdir -p files && rm -f files/des_game.so && cp /data/local/tmp/des_game.so files/des_game.so && chmod 0500 files/des_game.so && echo $value > files/des_game.stamp && ls -l files/des_game.so'"
   adb shell rm -f /data/local/tmp/des_game.so
   ;;
 index)

@@ -523,7 +523,15 @@ private:
         const std::string phone = kPhone;
         if (!adb({"-s", serial, "shell", "mkdir -p " + quoted(phone)}).ok())
             return (void)fail("A folder could not be made on your phone: " + phone);
+        // The module's stamp (des_game.stamp, docs/203 s10) goes after the module, and the old one is removed first:
+        // a send cut off in between leaves a module without a stamp, which the app refuses (moduleProblem) rather
+        // than run it with another version's.
+        if (const Run r = adb({"-s", serial, "shell", "rm -f " + quoted(phone + "/des_game.stamp")}); !r.ok())
+            return (void)fail("The game's code could not be copied: " + r.last());
         if (const Run r = adb({"-s", serial, "push", path_utf8(dir / "des_game.so"), phone + "/des_game.so"});
+            !r.ok())
+            return (void)fail("The game's code could not be copied: " + r.last());
+        if (const Run r = adb({"-s", serial, "push", path_utf8(dir / "des_game.stamp"), phone + "/des_game.stamp"});
             !r.ok())
             return (void)fail("The game's code could not be copied: " + r.last());
         if (is_dir(dir / "pso_index") &&
@@ -612,6 +620,8 @@ std::vector<std::string> missing() {
     const fs::path f = folder();
     if (!is_file(f / "des_app.apk")) out.push_back("the Android app (des_app.apk)");
     if (!is_file(f / "des_game.so")) out.push_back("the game's code for phones (des_game.so)");
+    if (!is_file(f / "des_game.stamp"))
+        out.push_back("the version of the game's code for phones (des_game.stamp; run setup again)");
     if (!is_file(setup::data_dir() / "inputs" / "PS3_GAME" / "USRDIR" / "EBOOT.elf"))
         out.push_back("setup's prepared files (run setup first)");
     const fs::path game = setup::launch_state().game;

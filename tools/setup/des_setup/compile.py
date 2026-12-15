@@ -31,6 +31,9 @@ host clang (--target=aarch64-none-linux-android33), and the link runs lld itself
 never shares anything with the PC build in the same data folder: its objects are in
 build/obj-android, its generated files in build/gen-android, its module in
 data/android/, and its journal steps (cc:<name>, gen, link) start with "android:".
+After the link it writes data/android/des_game.stamp, the stamp of the scripts and
+sources the module is built from (module_stamp.py, docs/203 s10): the app runs only
+a module whose stamp matches its own.
 
 The lifted libsre (the objects in LIBSRE_OBJECTS, and LIBSRE_FLAG on the
 port's part of the module) goes in only when the lift made it, which it does
@@ -70,7 +73,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import fetch, journal
+from . import fetch, journal, module_stamp
 
 SRC = Path(__file__).resolve().parents[3]          # the source tree: tools/setup/des_setup/compile.py
 DESC = Path(__file__).resolve().parent / ("game_build.json" if os.name == "nt" else
@@ -418,7 +421,10 @@ class Compile:
         cc_id, ld_id = self._tool_id(self.cc), self._tool_id(self.ld)
         self._compile_all(objs, cc_id)
         self._libs(ld_id)
-        return self._link(objs, ld_id)
+        dll = self._link(objs, ld_id)
+        if self.pre:
+            module_stamp.write(self.out / module_stamp.STAMP_FILE, module_stamp.for_tree(self.src))
+        return dll
 
     def _gen(self):
         wl_in = self.work / "spu" / "_gen" / "spu_workloads.cpp"
