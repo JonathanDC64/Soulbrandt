@@ -515,6 +515,9 @@ constexpr uint64_t kLogKeep = 2ull << 20;
 
 std::mutex g_log_lock;
 FILE* g_log_file = nullptr;
+// Android: des.log is the runtime's (plat_android_log_start writes what is printed to it and to logcat): this file
+// writes none of its own there, only coop.log.
+bool g_log_shared = false;
 uint64_t g_log_bytes = 0;
 int g_tees = 0;
 std::atomic<int> g_tee_idle{0};  // tee threads waiting for output with everything before it in the log file
@@ -621,6 +624,7 @@ void coop_pick(const char* data, size_t n) {
 
 void log_write(const char* data, size_t n) {
     std::lock_guard<std::mutex> lock(g_log_lock);
+    if (g_log_shared) coop_pick(data, n);
     if (g_log_file) {
         coop_pick(data, n);
         if (g_log_bytes + n > kLogCap) {
@@ -824,6 +828,7 @@ bool tee(std::initializer_list<int> fds, int original) {
     return true;
 }
 
+#ifndef __ANDROID__
 // What an older version's Play or update left this process (its start_again passed on all its descriptors): its log
 // pipe as standard output and error, with the pipe's read end, which only this process holds (nobody reads it, so
 // this one's every printing thread waited once 1 MB was in it: #670), and its log files, whose lock made this one
@@ -882,6 +887,7 @@ void drop_inherited(const std::filesystem::path& logs, std::string& note) {
         note = "[log] closed " + std::to_string(drop.size()) + " file(s) an older version's restart handed down" +
                (out_orphaned || err_orphaned ? " (among them its log's pipe, which nothing read)" : "") + "\n";
 }
+#endif
 #endif
 
 void flush_at_exit() {
@@ -2512,7 +2518,19 @@ void start_log() {
     const auto dir = data_dir() / "logs";
     std::filesystem::create_directories(dir, ec);
     std::string inherited;
+#ifdef __ANDROID__
+    // A restart there is a new process (RestartActivity): nothing is handed down. Standard output and error are the
+    // runtime's log pipe (plat_android_log_start: to logcat and to logs/des.log, the run before kept as des.prev.log),
+    // and they stay so: the tee only passes what is printed on to it, and takes the co-op lines for coop.log.
+    g_log_shared = true;
+    g_coop_path = dir / "coop.log";
+    g_log_path = dir / "des.log";
+    if (!tee({1, 2}, fcntl(2, F_DUPFD_CLOEXEC, 3))) return;
+    std::atexit(flush_at_exit);
+    return;
+#else
     drop_inherited(dir, inherited);
+#endif
     auto path = dir / "des.log";
     // Another copy of the game running at the same time holds a lock on des.log: this one then writes its own, which
     // its reports quote (those of finished copies are cleared away after a day). Otherwise des.log starts over and
@@ -2565,14 +2583,16 @@ int original_output(int fd) {
 }
 
 void flush_log() {
-    if (!g_log_file) return;
+    if (!g_log_file && !g_log_shared) return;
     // As on Windows: a moment for the tee threads to wake up for what was just printed, then until they have written
     // it all, never forever.
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
     for (int i = 0; i < 50 && g_tee_idle.load() < g_tees; i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    // (Android: and for the runtime's log thread to write what the tee passed on into des.log)
+    if (g_log_shared) std::this_thread::sleep_for(std::chrono::milliseconds(30));
     for (int i = 0; i < 20; i++) {
         if (g_log_lock.try_lock()) {
-            std::fflush(g_log_file);
+            if (g_log_file) std::fflush(g_log_file);
             if (g_coop_file) std::fflush(g_coop_file);
             g_log_lock.unlock();
             return;
