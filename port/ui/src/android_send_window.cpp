@@ -37,7 +37,8 @@ void SetupAndroidWindow::draw() {
         found(box, "setup-info", "Your game", "Set up the game on this PC first.");
     if (ready)
         found(box, "setup-ok", "The folder for your phone",
-              std::string(android_send::kFolder) + ", in " + path_utf8(android_send::copy_folder()) + ".");
+              std::string(android_send::kFolder) + ", in " +
+                  path_utf8(std::filesystem::path(android_send::copy_folder()).make_preferred()) + ".");
     else
         found(box, "setup-info", "The folder for your phone",
               "Prepare for Android builds the game's code for phones and a folder to copy onto the phone. The first "
@@ -61,8 +62,8 @@ void SetupAndroidWindow::draw() {
     const bool built = launch.state == setup::State::Ready;  // (else the Android step stops at once: set up first)
     set_rail({{"Your game", "", built ? S::Done : S::Now},
               {"Build", built ? "Done" : "", built ? S::Done : S::Todo},
-              {"Prepare", ready ? "Done" : "", ready ? S::Done : S::Now},
-              {"Copy to your phone", "", ready ? S::Now : S::Todo}});
+              {"Prepare", ready ? "Done" : "", ready ? S::Done : built ? S::Now : S::Todo},
+              {"Copy to your phone", "", ready && built ? S::Now : S::Todo}});
 }
 
 void SetupAndroidWindow::uncover() {
