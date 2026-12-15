@@ -78,7 +78,8 @@ std::string problem_text(const Result& r) {
         case Problem::NoPhone:
             return "No phone found. Plug it in with a USB cable, unlock it, and pick File transfer on the phone.";
         case Problem::NoStorage:
-            return "The phone shows no files. Unlock it and allow access to its files, then try again.";
+            return "The phone shows no files. Unlock it and allow access to its files. If that does not help, unplug it "
+                   "and plug it in again.";
         case Problem::NoFolderView:
             return "This computer cannot copy to the phone for you. Close this window and copy the folder by hand, "
                    "with the steps on the previous page.";
@@ -86,7 +87,7 @@ std::string problem_text(const Result& r) {
             return "The phone needs about " + size_text(r.need) + " free for this, and has " + size_text(r.have) +
                    ". Free some space on it, then try again.";
         case Problem::Failed:
-            return "The copy stopped. Check the cable and that the phone is unlocked, then try again.";
+            return "The copy stopped. Unlock the phone, unplug it and plug it in again, then try again.";
         case Problem::NoSource:
             return "The folder for your phone is not made yet. Prepare for Android first.";
         case Problem::Cancelled: return "The copy was stopped.";
