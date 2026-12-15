@@ -4,8 +4,8 @@
   package.py check-tag TAG
       TAG is v<VERSION> (VERSION as committed at the tag), on origin/master, and the ps3recomp.pin committed with it
       names one of the fork's release tags.
-  package.py build --rev REV [--ps3recomp DIR] [--host EXE] [--linux-host DIR] [--macos-host DIR] [--out DIR]
-                   [--dry-run]
+  package.py build --rev REV [--ps3recomp DIR] [--host EXE] [--linux-host DIR] [--macos-host DIR]
+                   [--android-app APK] [--out DIR] [--dry-run]
   package.py check-keys [--rev REV] [--ps3recomp DIR] [--range BASE..HEAD] [--file FILE ...]
   package.py name
       Prints the downloads' name, <name> below (NAME), for the workflows.
@@ -37,6 +37,9 @@ and release-files.txt, the list of the download's files, which tells the update 
 with DIR's files at the top (host.yml's host-linux folder: des_host, renamed, the vkd3d and FFmpeg libraries it
 finds beside it, and their licences in licenses/). A tar, which keeps the execute bits that a zip unpacked by Python
 loses, with the same fixed dates, owner and modes.
+
+--android-app APK puts android.yml's signed app at setup/android/des_app.apk in the Windows and Linux downloads:
+setup's Android step puts it in the folder the player copies onto the phone (docs/203 section 11).
 
 --macos-host DIR writes <out>/<name>-<version>-macos.tar.xz the same way from a folder with the native Mac
 des_host (mac-native.yml's): the program folder tools/release/macos_native_app.py makes the Mac app from (docs/178,
@@ -418,6 +421,31 @@ def host_files(exe, top, program):
 
 
 MANIFEST = f"{SETUP}/release-files.txt"
+# The app for Android phones in the Windows and Linux downloads (--android-app, docs/203 sections 8 and 11): setup's
+# Android step (des_setup/android.py APP, under the source tree, which is setup/ in a download) puts it in the folder
+# the player copies onto the phone. It carries the module stamp it was built for (tools/android/build_apk.py).
+ANDROID_APP = f"{SETUP}/android/des_app.apk"
+ANDROID_APP_NEEDS = ("AndroidManifest.xml", "classes.dex", "assets/module_stamp")
+
+
+def android_app_files(apk, top):
+    """--android-app: android.yml's signed app at ANDROID_APP. Not a test-signed one (android.yml names those
+    *-test-signed.apk): a phone cannot update an app signed with one key to one signed with another."""
+    if not os.path.isfile(apk):
+        raise Error(f"--android-app {apk}: no such file")
+    if "test-signed" in os.path.basename(apk):
+        raise Error(f"--android-app {apk}: signed with a test key, not the release key")
+    with open(apk, "rb") as f:
+        data = f.read()
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            names = set(z.namelist())
+    except zipfile.BadZipFile as e:
+        raise Error(f"--android-app {apk}: not an app ({e})") from None
+    for need in ANDROID_APP_NEEDS:
+        if need not in names:
+            raise Error(f"--android-app {apk}: it has no {need}")
+    return [(top + ANDROID_APP, 0o644, data)]
 
 
 def host_maps(exe, linux_folder, macos_folder=None):
@@ -491,8 +519,12 @@ def cmd_build(args):
         """setup/release-info.txt in a player's download: the source's, and the program's file name (update.py)."""
         return (f"{top}{SETUP}/release-info.txt", 0o644, ("\n".join(info + [f"exe={exe}"]) + "\n").encode())
 
+    if args.android_app and not (args.host or args.linux_host):
+        raise Error("--android-app goes into the Windows and Linux downloads: give --host or --linux-host too")
+    app = android_app_files(args.android_app, top) if args.android_app else []
+
     if args.host:
-        player = tree + host_files(args.host, top, program + ".exe") + [release_info(program + ".exe")]
+        player = tree + host_files(args.host, top, program + ".exe") + app + [release_info(program + ".exe")]
         names = [f[0] for f in player]
         if len(names) != len(set(names)):
             raise Error("--host: a file beside the exe has the path of a packaged file")
@@ -516,7 +548,8 @@ def cmd_build(args):
             continue
         flag = f"--{system}-host"
         tar_name = f"{NAME}-{version}-{system}.tar.xz"
-        tarred = tree + linux_host_files(folder, top, program, flag) + [release_info(program)]
+        tarred = tree + linux_host_files(folder, top, program, flag) + (app if system == "linux" else []) + \
+            [release_info(program)]
         names = [f[0] for f in tarred]
         if len(names) != len(set(names)):
             raise Error(f"{flag}: a file of the host folder has the path of a packaged file")
@@ -546,6 +579,8 @@ def main(argv=None):
     b.add_argument("--host", help="des_host.exe (host.yml's): also write the Windows zip with it")
     b.add_argument("--linux-host", help="host.yml's host-linux folder: also write the Linux tar.xz with it")
     b.add_argument("--macos-host", help="a folder with the native Mac des_host: also write the Mac tar.xz with it")
+    b.add_argument("--android-app", help="android.yml's signed app: put it in the Windows and Linux downloads, at "
+                                         f"{ANDROID_APP}")
     b.add_argument("--out", default=os.path.join(ROOT, "dist"), help="output folder (default dist/)")
     b.add_argument("--dry-run", action="store_true", help="allow a revision without ps3recomp.pin")
     k = sub.add_parser("check-keys", help="check that the repository and the downloads hold no key")
