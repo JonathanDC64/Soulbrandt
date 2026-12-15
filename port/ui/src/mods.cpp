@@ -1,5 +1,6 @@
 // Mods (mods.hpp, docs/143): the mods folder, each mod's files and kind, and PS3_VFS_MODS at start.
 #include "mods.hpp"
+#include "game_vfs.hpp"
 #include "mods_merge.hpp"
 #include "mods_profile.hpp"
 #include "path_utf8.hpp"
@@ -382,16 +383,14 @@ const GameFiles& game_files() {
     if (key.empty()) return sFiles;
     const fs::path r = from_utf8(key);
     for (const fs::path& usr : {r / "PS3_GAME" / "USRDIR", r / "USRDIR"}) {
-        if (!is_dir(usr)) continue;
+        const bool inPack = gamevfs::owns(utf8(usr));   // (the game's pack on a phone)
+        if (inPack ? !gamevfs::is_dir(utf8(usr)) : !is_dir(usr)) continue;
         sFiles.usr = usr;
-        std::error_code ec;
-        for (fs::recursive_directory_iterator it(usr, fs::directory_options::skip_permission_denied, ec), end;
-             !ec && it != end; it.increment(ec)) {
-            std::error_code e2;
-            if (!it->is_regular_file(e2)) continue;
-            std::string rel = utf8(it->path().lexically_relative(usr));
+        auto add = [](std::string rel) {   // (a file's path below USRDIR, '/' or not)
             std::replace(rel.begin(), rel.end(), '\\', '/');
-            const std::string low = lower(rel), name = lower(utf8(it->path().filename()));
+            const std::string low = lower(rel);
+            const std::size_t at = low.rfind('/');
+            const std::string name = at == std::string::npos ? low : low.substr(at + 1);
             sFiles.byName[name].push_back(rel);
             sFiles.paths.insert(low);
             if (const std::size_t slash = low.find('/'); slash != std::string::npos)
@@ -399,6 +398,28 @@ const GameFiles& game_files() {
             sFiles.endings.insert(last_ending(name));
             const std::vector<std::string> parts = split(name, '.');
             for (std::size_t k = 1; k < parts.size(); ++k) sFiles.endings.insert(parts[k]);
+        };
+        if (inPack) {
+            std::vector<std::string> todo{""};   // the folders below USRDIR still to list ('/')
+            while (!todo.empty()) {
+                const std::string folder = todo.back();
+                todo.pop_back();
+                std::vector<gamevfs::Entry> list;
+                gamevfs::list(utf8(usr) + (folder.empty() ? "" : "/" + folder), list);
+                for (const gamevfs::Entry& e : list) {
+                    const std::string rel = folder.empty() ? e.name : folder + "/" + e.name;
+                    if (e.dir) todo.push_back(rel);
+                    else add(rel);
+                }
+            }
+            break;
+        }
+        std::error_code ec;
+        for (fs::recursive_directory_iterator it(usr, fs::directory_options::skip_permission_denied, ec), end;
+             !ec && it != end; it.increment(ec)) {
+            std::error_code e2;
+            if (!it->is_regular_file(e2)) continue;
+            add(utf8(it->path().lexically_relative(usr)));
         }
         break;
     }
@@ -426,12 +447,33 @@ bool same_as_game(const fs::path& p, const std::string& low) {
             if (named == files.byName.end()) continue;
             for (const std::string& rel : named->second) {
                 const fs::path game = files.usr / from_utf8(rel);
-                if (lower(rel) == *it && fs::file_size(game, ec) == size && !ec) same.push_back(game);
+                if (lower(rel) != *it) continue;
+                if (std::uint64_t packed = 0; gamevfs::owns(utf8(game))) {   // (a file in the game's pack)
+                    if (gamevfs::is_file(utf8(game), &packed) && packed == size) same.push_back(game);
+                } else if (fs::file_size(game, ec) == size && !ec) {
+                    same.push_back(game);
+                }
             }
         }
     }
     std::vector<char> x(1 << 16), y(1 << 16);
     for (const fs::path& game : same) {
+        if (gamevfs::owns(utf8(game))) {   // (a file in the game's pack: a FILE*, compared in the same chunks)
+            std::ifstream a(p, std::ios::binary);
+            FILE* g = gamevfs::open(utf8(game));
+            bool equal = a && g;
+            while (equal && a) {
+                a.read(x.data(), x.size());
+                const std::size_t got = std::fread(y.data(), 1, std::size_t(a.gcount()), g);
+                equal = got == std::size_t(a.gcount()) && std::memcmp(x.data(), y.data(), got) == 0;
+            }
+            if (equal && !a.bad() && g && std::fread(y.data(), 1, 1, g) == 0 && !std::ferror(g)) {
+                std::fclose(g);
+                return true;
+            }
+            if (g) std::fclose(g);
+            continue;
+        }
         std::ifstream a(p, std::ios::binary), b(game, std::ios::binary);
         bool equal = a && b;
         while (equal && a && b) {

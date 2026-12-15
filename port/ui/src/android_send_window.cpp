@@ -42,12 +42,12 @@ void SetupAndroidWindow::draw() {
                   path_utf8(std::filesystem::path(android_send::copy_folder()).make_preferred()) + ".");
     else
         found(box, "setup-info", "The folder for your phone",
-              "Prepare for Android builds the game's code for phones and a folder to copy onto the phone. The first "
-              "time takes a while; after that, only what changed.");
+              "Prepare for Android builds the game's code for phones and puts the game in a folder to copy onto the "
+              "phone. The first time takes a while; after that, only what changed.");
     auto* steps = append(callout(mBody, "info", ready ? "Next, with your phone" : "Then, with your phone", ""),
                          "setup-guide");
     if (ready && android_send::offered())
-        text(steps, "setup-guide-item", "Or press Copy to my phone to do steps 1 to 3 for you.");
+        text(steps, "setup-guide-item", "Or, with the phone plugged in, press Copy to my phone to do step 2 for you.");
     int n = 0;
     for (const std::string& step : android_send::steps())
         text(steps, "setup-guide-item", std::to_string(++n) + ". " + step);

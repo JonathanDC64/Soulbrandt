@@ -40,12 +40,9 @@ std::vector<std::string> prepare_command() {
 
 std::vector<std::string> steps() {
     const std::string folder = kFolder;
-    const fs::path game = setup::launch_state().game;
     return {
         "Plug the phone into this PC with a USB cable, and pick File transfer on the phone.",
         "Copy the " + folder + " folder onto the phone's internal storage, not an SD card.",
-        "Copy your game folder" + (game.empty() ? std::string(", the one with PS3_GAME in it,") : " (" + path_utf8(game) + ")") +
-            " into " + folder + " on the phone.",
         "On the phone, open " + folder + " in the Files app and tap " + folder + ".apk to install the app.",
         "Start " + std::string(kProductName) + " on the phone and allow access to your files.",
     };

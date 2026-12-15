@@ -31,6 +31,7 @@
 
 #include "mods.hpp"
 #include "mods_merge.hpp"
+#include "game_vfs.hpp"
 #include "path_utf8.hpp"
 #include "report.hpp"
 
@@ -93,6 +94,12 @@ fs::path from_utf8(const std::string& s) {
 }
 
 bool read_file(const fs::path& p, Bytes& out) {
+    if (const std::string s = utf8(p); gamevfs::owns(s)) {   // (a file in the game's pack on a phone)
+        std::string all;
+        if (!gamevfs::read_all(s, all) || all.size() > (std::size_t(1) << 31)) return false;
+        out.assign(all.begin(), all.end());
+        return true;
+    }
     std::ifstream f(p, std::ios::binary);
     if (!f) return false;
     f.seekg(0, std::ios::end);
@@ -581,11 +588,17 @@ fs::path disc_usrdir() {
     if (!root || !*root) return {};
     std::error_code ec;
     for (const fs::path& p : {from_utf8(root) / "PS3_GAME" / "USRDIR", from_utf8(root) / "USRDIR"})
-        if (fs::is_directory(p, ec)) return p;
+        if (gamevfs::owns(utf8(p)) ? gamevfs::is_dir(utf8(p)) : fs::is_directory(p, ec)) return p;   // (a pack: a phone)
     return {};
 }
 
 std::string stamp(const fs::path& p) {
+    if (const std::string s = utf8(p); gamevfs::owns(s)) {   // (a file in the game's pack: its size and date)
+        std::uint64_t size = 0;
+        std::int64_t when = 0;
+        if (!gamevfs::is_file(s, &size, &when)) return {};
+        return std::to_string(size) + " " + std::to_string(static_cast<long long>(when));
+    }
     std::error_code ec;
     const auto size = fs::file_size(p, ec);
     if (ec) return {};
@@ -728,7 +741,7 @@ void run(const fs::path& merged) {
         const std::string discRel = ui::mods_merge::disc_spelling(usr, rel, listed);
         if (discRel.empty()) return;   // (a new file: no disc size to compare with)
         const fs::path disc = usr / from_utf8(discRel);
-        if (!fs::is_regular_file(disc, ec)) return;
+        if (gamevfs::owns(utf8(disc)) ? !gamevfs::is_file(utf8(disc)) : !fs::is_regular_file(disc, ec)) return;
         const std::string key = utf8(path);
         Line l{stamp(path), stamp(disc), "-", {}};
         const auto old = before.find(key);

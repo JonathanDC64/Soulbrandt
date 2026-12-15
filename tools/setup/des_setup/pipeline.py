@@ -54,7 +54,7 @@ GB = 1 << 30
 # Each phase's share of a whole run, from its CPU time (docs/52 4.3: the compile is most of it).
 WEIGHTS = {"check": 2, "unlock": 1, "fetch": 4, "stage": 1, "lift": 13, "compile": 80, "import": 1, "shaders": 2}
 # Where a step's own count falls in its phase; the phase's small steps fill the rest.
-PARTS = {"ppu": (0.05, 0.75), "spu": (0.75, 0.97), "compile": (0.0, 0.97), "shaders": (0.0, 1.0)}
+PARTS = {"ppu": (0.05, 0.75), "spu": (0.75, 0.97), "compile": (0.0, 0.97), "shaders": (0.0, 1.0), "pack": (0.0, 1.0)}
 # The free space a phase needs from scratch (docs/52 10.2), less what its folders already hold.
 NEED = {"fetch": GB // 2, "lift": GB, "compile": 2 * GB}
 OUTPUTS = {"fetch": ("downloads", "tools"), "lift": ("work",), "compile": ("build", "game")}

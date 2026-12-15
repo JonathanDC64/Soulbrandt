@@ -58,6 +58,7 @@
 #include "des_rsx_route.h"  /* the renderer calls below: through rsx_out in a PS3RECOMP_RSX_HAL build */
 #include "des_region.h"     /* the two discs' title IDs */
 #include "des_pso_predict.h"  /* the pipelines the game can ask for, from its files */
+#include "ui/src/game_vfs.hpp"  /* the game from a pack on a phone */
 
 #ifdef _WIN32
 #include <windows.h>
@@ -142,6 +143,12 @@ bool same_nocase(const char* a, const char* b)
 
 bool read_file(const std::string& path, std::vector<uint8_t>& out)
 {
+    if (gamevfs::owns(path)) {   /* (a file in the game's pack) */
+        std::string s;
+        if (!gamevfs::read_all(path, s)) return false;
+        out.assign(s.begin(), s.end());
+        return !out.empty();
+    }
     FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) return false;
     std::fseek(f, 0, SEEK_END);
@@ -312,6 +319,18 @@ std::vector<std::string> list_archives(const std::string& dir, std::string& stam
 /* One line per input: name, size, last write. */
 void stamp_file(std::string& s, const char* label, const std::string& path)
 {
+    if (gamevfs::owns(path)) {   /* (a file in the game's pack: its size and date) */
+        uint64_t size = 0;
+        int64_t when = 0;
+        if (!gamevfs::is_file(path, &size, &when)) {
+            s += std::string(label) + " none\n";
+            return;
+        }
+        char line[512];
+        std::snprintf(line, sizeof line, "%s %llu %lld\n", label, (unsigned long long)size, (long long)when);
+        s += line;
+        return;
+    }
     std::error_code ec;
     const auto size = std::filesystem::file_size(path, ec);
     if (ec) {
@@ -329,8 +348,15 @@ std::vector<std::string> list_archives(const std::string& dir, std::string& stam
 {
     std::vector<std::string> names;
     std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator(dir, ec))
-        if (e.path().extension() == ".shaderbnd") names.emplace_back(e.path().filename().string());
+    if (gamevfs::owns(dir)) {   /* (the game's pack) */
+        std::vector<gamevfs::Entry> list;
+        gamevfs::list(dir, list);
+        for (const gamevfs::Entry& e : list)
+            if (!e.dir && std::filesystem::path(e.name).extension() == ".shaderbnd") names.push_back(e.name);
+    } else {
+        for (const auto& e : std::filesystem::directory_iterator(dir, ec))
+            if (e.path().extension() == ".shaderbnd") names.emplace_back(e.path().filename().string());
+    }
     std::sort(names.begin(), names.end());
     stamp = "des_prework 2\n";   /* 2: the 2D forms and the executable's programs */
     stamp_file(stamp, "exe", self_exe());   /* (a new build is another size or time) */

@@ -1,5 +1,5 @@
 """The Android phone's files, made on this PC (docs/200, docs/203): the shader pack, and the folder the player copies
-onto the phone by hand.
+onto the phone by hand, with the game in it as a pack.
 
   python -m des_setup android-shaders [--data DIR] --host EXE [--game DIR]
   python -m des_setup android [--data DIR] --host EXE [--game DIR] [--apk FILE] [-j N]
@@ -18,8 +18,9 @@ alone in its parent, so the player drags the one folder they see onto the phone'
 and the app (<FOLDER>.apk, which the player taps on the phone to install it). The old stamp goes first and the new
 one last: a folder cut off in between has none, and the app refuses the module rather than run another version's
 (docs/203 s10). Nothing else is removed (but a pack or an app that this run has not): the copy onto the phone keeps
-what is there anyway, and the player may have put the game folder in it. The game folder is not copied in: it is
-the player's own, on any drive, and they copy it into the folder on the phone.
+what is there anyway, and the player may have put a game folder in it. The game goes in as a pack
+(android_pack, docs/203 s12: a few big files, the phase before the folder), straight from the player's own folder,
+which may be on any drive; the player copies the one folder, nothing else.
 """
 import os
 import re
@@ -28,7 +29,7 @@ import subprocess
 import zipfile
 from pathlib import Path
 
-from . import gamefiles, journal, lift
+from . import android_pack, gamefiles, journal, lift
 
 STEP = "android:shaders"
 VARIANTS = (1, 0)           # (the fetch clamp: 1 first)
@@ -48,8 +49,8 @@ APP = Path("android") / "des_app.apk"      # the release's app, in its setup/ fo
 APP_STAMP = "assets/module_stamp"          # in the app: the module stamp it was built for (tools/android/build_apk.py)
 FOLDER_STEP = "android:folder"
 # The android command's phases and their shares of its bar (pipeline.Overall).
-PHASES = ("compile", "shaders", "folder")
-WEIGHTS = {"compile": 85, "shaders": 12, "folder": 3}
+PHASES = ("compile", "shaders", "pack", "folder")
+WEIGHTS = {"compile": 70, "shaders": 12, "pack": 15, "folder": 3}
 
 
 def cache_dir(data: Path, clamp) -> Path:
@@ -157,6 +158,14 @@ def shaders(host, game, data, jr: journal.Journal, progress=None, note=None, var
         out.unlink(missing_ok=True)
         raise
     return ran
+
+
+def pack_game(game, data, progress=None, note=None, limit=None) -> bool:
+    """The game folder as the pack in the folder the player copies (android_pack). The module's stamp goes first when
+    the pack is written (fill puts it back last), so a folder cut off in between is never ready. Returns True when
+    the parts were written. Raises journal.StepFailed."""
+    kw = {} if limit is None else {"limit": limit}
+    return android_pack.pack(game, copy_folder(data), progress=progress, note=note, clear_first=(MODULE_STAMP,), **kw)
 
 
 def copy_folder(data) -> Path:

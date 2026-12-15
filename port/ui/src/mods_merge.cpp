@@ -31,6 +31,7 @@
 // Knobs: DES_MODS_MERGE=0 leaves every file to the first mod, whole; DES_MODS_MERGE_DIR=<folder> keeps the merged
 // files elsewhere (a test's).
 #include "mods_merge.hpp"
+#include "game_vfs.hpp"
 
 #include "mods.hpp"
 #include "path_utf8.hpp"
@@ -107,6 +108,12 @@ fs::path from_utf8(const std::string& s) {
 }
 
 bool read_file(const fs::path& p, Bytes& out) {
+    if (const std::string s = utf8(p); gamevfs::owns(s)) {   // (a file in the game's pack on a phone)
+        std::string all;
+        if (!gamevfs::read_all(s, all) || all.size() > (std::size_t(1) << 31)) return false;
+        out.assign(all.begin(), all.end());
+        return true;
+    }
     std::ifstream f(p, std::ios::binary);
     if (!f) return false;
     f.seekg(0, std::ios::end);
@@ -911,7 +918,7 @@ fs::path disc_usrdir() {
     if (!root || !*root) return {};
     std::error_code ec;
     for (const fs::path& p : {from_utf8(root) / "PS3_GAME" / "USRDIR", from_utf8(root) / "USRDIR"})
-        if (fs::is_directory(p, ec)) return p;
+        if (gamevfs::owns(utf8(p)) ? gamevfs::is_dir(utf8(p)) : fs::is_directory(p, ec)) return p;   // (a pack: a phone)
     return {};
 }
 
@@ -970,6 +977,12 @@ constexpr const char* kListVersion = "merge 4";
 constexpr char kSep = '\x1E', kSep2 = '\x1F';
 
 std::string stamp(const fs::path& p) {
+    if (const std::string s = utf8(p); gamevfs::owns(s)) {   // (a file in the game's pack: its size and date)
+        std::uint64_t size = 0;
+        std::int64_t when = 0;
+        if (!gamevfs::is_file(s, &size, &when)) return {};
+        return std::to_string(size) + " " + std::to_string(static_cast<long long>(when));
+    }
     std::error_code ec;
     const auto size = fs::file_size(p, ec);
     if (ec) return {};
@@ -1001,10 +1014,16 @@ std::string disc_spelling(const fs::path& usr, const std::string& rel, Listed& l
         const auto [names, isNew] = listed.try_emplace(at);
         if (isNew) {
             std::error_code ec;
-            for (auto it = fs::directory_iterator(at.empty() ? usr : usr / from_utf8(at), ec);
-                 !ec && it != fs::directory_iterator(); it.increment(ec)) {
-                const std::string name = utf8(it->path().filename());
-                names->second.emplace(lower(name), name);
+            if (const std::string folder = utf8(at.empty() ? usr : usr / from_utf8(at)); gamevfs::owns(folder)) {
+                std::vector<gamevfs::Entry> list;   // (the game's pack on a phone)
+                gamevfs::list(folder, list);
+                for (const gamevfs::Entry& e : list) names->second.emplace(lower(e.name), e.name);
+            } else {
+                for (auto it = fs::directory_iterator(at.empty() ? usr : usr / from_utf8(at), ec);
+                     !ec && it != fs::directory_iterator(); it.increment(ec)) {
+                    const std::string name = utf8(it->path().filename());
+                    names->second.emplace(lower(name), name);
+                }
             }
         }
         const auto name = names->second.find(lower(part));

@@ -336,21 +336,36 @@ class AndroidCommand(unittest.TestCase):
             rc = cli.main(["android", "--data", str(self.data), "--host", "des_host", "--game", str(self.game)])
         return rc, out.getvalue().splitlines()
 
-    def test_the_three_phases_and_the_folder(self):
+    def test_the_four_phases_and_the_folder(self):
         rc, lines = self.run_cmd()
         self.assertEqual(rc, 0, lines)
-        self.assertIn("@plan compile shaders folder", lines)
+        self.assertIn("@plan compile shaders pack folder", lines)
         for phase in android.PHASES:
             self.assertIn(f"@step {phase} start", lines)
         self.assertIn("@step shaders done", lines)
+        self.assertIn("@step pack done", lines)
         self.assertIn("@step folder done", lines)
+        self.assertTrue(any(l.startswith("@progress pack ") for l in lines), lines)
         folder = android.copy_folder(self.data)
+        self.assertTrue((folder / "game-1.pack").is_file())
         self.assertIn(f"@file folder {folder}", lines)
         self.assertIn("@overall 1000/1000", lines)
         self.assertEqual(lines[-1], "@done ok")
         self.assertEqual(self.passes, [self.game])
         self.assertTrue((folder / android.PACK).is_file())
         self.assertTrue((self.data / "setup" / "logs" / "android.log").is_file())
+        rc, lines = self.run_cmd()                      # (again: the pack is up to date)
+        self.assertEqual(rc, 0, lines)
+        self.assertIn("@step pack skip", lines)
+
+    def test_a_game_folder_with_names_that_collide_fails_the_pack_with_its_sentence(self):
+        from unittest import mock
+        with mock.patch.object(cli.android, "pack_game",
+                               mock.Mock(side_effect=journal.StepFailed("android:pack", "Two files are the same."))):
+            rc, lines = self.run_cmd()
+        self.assertEqual(rc, 1, lines)
+        self.assertTrue(any("Two files are the same." in l and l.startswith("@error") for l in lines), lines)
+        self.assertEqual(lines[-1], "@done failed")
 
     def test_a_failed_shader_pass_still_makes_the_folder_without_a_pack(self):
         self.shader_failure = True

@@ -48,6 +48,7 @@
 
 #include "rsx_fp_decompiler.h"   /* rsx_fp_texture_units */
 #include "des_rsx_route.h"       /* rsx_d3d12_program_hash64, through rsx_out in a PS3RECOMP_RSX_HAL build */
+#include "ui/src/game_vfs.hpp"    /* the game from a pack on a phone */
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -88,6 +89,12 @@ uint32_t le32(const uint8_t* p) { return uint32_t(p[3]) << 24 | uint32_t(p[2]) <
 
 bool read_file(const std::string& path, std::vector<uint8_t>& out)
 {
+    if (gamevfs::owns(path)) {   /* (a file in the game's pack on a phone) */
+        std::string s;
+        if (!gamevfs::read_all(path, s)) return false;
+        out.assign(s.begin(), s.end());
+        return !out.empty();
+    }
     FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) return false;
     std::fseek(f, 0, SEEK_END);
@@ -477,8 +484,15 @@ std::string des_pso_predict(const std::string& usrdir, const std::string& elf, b
     }
 #else
     std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator(sd, ec))
-        if (e.path().extension() == ".shaderbnd") names.emplace_back(e.path().filename().string());
+    if (gamevfs::owns(sd)) {   /* (the game's pack) */
+        std::vector<gamevfs::Entry> list;
+        gamevfs::list(sd, list);
+        for (const gamevfs::Entry& e : list)
+            if (!e.dir && std::filesystem::path(e.name).extension() == ".shaderbnd") names.push_back(e.name);
+    } else {
+        for (const auto& e : std::filesystem::directory_iterator(sd, ec))
+            if (e.path().extension() == ".shaderbnd") names.emplace_back(e.path().filename().string());
+    }
 #endif
     std::sort(names.begin(), names.end());
     std::vector<std::vector<uint8_t>> keep;   /* (the entries point into these) */
