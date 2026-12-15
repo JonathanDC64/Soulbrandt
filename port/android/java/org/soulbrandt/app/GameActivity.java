@@ -31,6 +31,9 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -253,8 +256,10 @@ public class GameActivity extends SDLActivity {
     // ---- What the PC sent ---------------------------------------------------------------------------------------
     // The sent folder (below) is the PC's folder for the phone, which the player copies into the phone's main storage
     // (setup's android step, the PC's Prepare for Android, docs/203 s11), or what the developer scripts push there with
-    // adb (tools/android/): the module, its pipeline lists, setup's prepared copies (inputs) and the game folder, which
-    // the player copies in under any name (gameFolders). The module and the lists are copied into the app's own folder
+    // adb (tools/android/): the module, its pipeline lists, setup's prepared copies (inputs) and the game, which is the
+    // pack setup wrote (game-1.pack ... game-N.pack, docs/203 s12: PS3_VFS_ROOT names game-1.pack and the runtime reads
+    // the game from the parts as it is), or a game folder the player copied in under any name (gameFolders; the pack
+    // wins when both are there). The module and the lists are copied into the app's own folder
     // (a library loads only from there) when they differ in size or time; the game and the copies are read in place.
     // The shader pack is one file, spv.zip: it is unpacked into the app's own folder (spv-seed) when it changes, and
     // PS3_SPV_SEED names that folder (the runtime copies the files its device uses into its cache). A developer's
@@ -295,6 +300,102 @@ public class GameActivity extends SDLActivity {
         return new File(f, "PS3_GAME/PARAM.SFO").isFile();
     }
 
+    static final int PACK_NONE = 0, PACK_OK = 1, PACK_BROKEN = 2;
+    private static final int PACK_HEADER = 64;
+    private static final int PACK_MAX_PARTS = 255;   // (the runtime reader's ceiling, PACK_MAX_PARTS)
+    private static final byte[] PACK_MAGIC = "SBPACK01".getBytes(StandardCharsets.US_ASCII);
+
+    /** The game pack in the sent folder: PACK_NONE without game-1.pack; PACK_OK when its header is right and parts 2 to
+     *  N are there with their own headers and the same stamp; else PACK_BROKEN (a copy that stopped part way, or parts
+     *  from two packs). The format is setup's (android_pack.py). */
+    static int packState(File sent) {
+        File first = new File(sent, "game-1.pack");
+        if (!first.isFile()) {
+            return PACK_NONE;
+        }
+        byte[] head = packHeader(first);
+        if (head == null || packField(head, 12) != 1 || packField(head, 16) < 1 || packField(head, 16) > PACK_MAX_PARTS) {
+            Log.w(TAG, "the game pack's first part has a wrong header");
+            return PACK_BROKEN;
+        }
+        long count = packField(head, 16);
+        for (int k = 2; k <= count; k++) {
+            File part = new File(sent, "game-" + k + ".pack");
+            byte[] h = part.isFile() ? packHeader(part) : null;
+            if (h == null || packField(h, 12) != k || packField(h, 16) != count
+                    || !Arrays.equals(Arrays.copyOfRange(h, 40, PACK_HEADER), Arrays.copyOfRange(head, 40, PACK_HEADER))) {
+                Log.w(TAG, "the game pack's part " + k + " of " + count + " is missing or from another copy");
+                return PACK_BROKEN;
+            }
+        }
+        return packSizesFit(sent, head, (int) count) ? PACK_OK : PACK_BROKEN;
+    }
+
+    /** Whether each part is at least as long as its last file ends, from part 1's index (one buffered read, about 1 MB):
+     *  a copy cut off inside a part is too short. Also checks that the index lies inside part 1. */
+    private static boolean packSizesFit(File sent, byte[] head, int count) {
+        ByteBuffer hb = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN);
+        long entries = hb.getInt(20) & 0xFFFFFFFFL;
+        long indexAt = hb.getLong(24), indexSize = hb.getLong(32);
+        File first = new File(sent, "game-1.pack");
+        if (indexAt < PACK_HEADER || indexSize < 0 || indexSize > (256L << 20) || indexAt + indexSize > first.length()) {
+            Log.w(TAG, "the game pack's index does not fit in its first part");
+            return false;
+        }
+        long[] need = new long[count + 1];
+        need[1] = indexAt + indexSize;
+        byte[] index = new byte[(int) indexSize];
+        try (RandomAccessFile f = new RandomAccessFile(first, "r")) {
+            f.seek(indexAt);
+            f.readFully(index);
+        } catch (IOException e) {
+            Log.w(TAG, "the game pack's index could not be read: " + e);
+            return false;
+        }
+        ByteBuffer b = ByteBuffer.wrap(index).order(ByteOrder.LITTLE_ENDIAN);
+        for (long i = 0; i < entries; i++) {
+            if (b.remaining() < 32) {
+                return false;
+            }
+            int kind = b.get() & 0xFF, part = b.get() & 0xFF, nameLen = b.getShort() & 0xFFFF;
+            b.getInt();
+            long offset = b.getLong(), size = b.getLong();
+            b.getLong();   // (the date)
+            if (b.remaining() < nameLen) {
+                return false;
+            }
+            b.position(b.position() + nameLen);
+            if (kind == 0 && size > 0) {
+                if (part < 1 || part > count || offset < 0 || size < 0) {
+                    return false;
+                }
+                need[part] = Math.max(need[part], offset + size);
+            }
+        }
+        for (int k = 1; k <= count; k++) {
+            if (new File(sent, "game-" + k + ".pack").length() < need[k]) {
+                Log.w(TAG, "the game pack's part " + k + " is shorter than its files need: the copy stopped part way");
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** A pack part's 64-byte header, or null when the file is too short or does not start with the magic. */
+    private static byte[] packHeader(File part) {
+        byte[] h = new byte[PACK_HEADER];
+        try (RandomAccessFile f = new RandomAccessFile(part, "r")) {
+            f.readFully(h);
+        } catch (IOException e) {
+            return null;
+        }
+        return Arrays.equals(Arrays.copyOf(h, PACK_MAGIC.length), PACK_MAGIC) ? h : null;
+    }
+
+    private static long packField(byte[] h, int at) {
+        return ByteBuffer.wrap(h).order(ByteOrder.LITTLE_ENDIAN).getInt(at) & 0xFFFFFFFFL;
+    }
+
     private static void takeInSent(File files) throws Exception {
         File sent = sentFolder();
         if (!sent.isDirectory()) {
@@ -321,8 +422,13 @@ public class GameActivity extends SDLActivity {
         }
         List<File> games = gameFolders(sent);
         File inputs = new File(sent, "inputs");
-        if (games.size() == 1 && inputs.isDirectory()) {   // (none, or more than one: startProblem says so)
-            Os.setenv("PS3_VFS_ROOT", games.get(0).getAbsolutePath(), false);
+        int packState = packState(sent);
+        boolean pack = packState == PACK_OK;
+        // (a broken pack is not left for a game folder: startProblem says the copy isn't complete; none, or more than
+        // one folder: it says so too)
+        if ((pack || (packState == PACK_NONE && games.size() == 1)) && inputs.isDirectory()) {
+            Os.setenv("PS3_VFS_ROOT", pack ? new File(sent, "game-1.pack").getAbsolutePath()
+                    : games.get(0).getAbsolutePath(), false);
             Os.setenv("PS3_EDAT_PLAIN", inputs.getAbsolutePath(), false);
             Os.setenv("DES_ANDROID_ELF", new File(inputs, "PS3_GAME/USRDIR/EBOOT.elf").getAbsolutePath(), false);
         }
@@ -426,7 +532,7 @@ public class GameActivity extends SDLActivity {
     // ---- What the start needs -----------------------------------------------------------------------------------
     // The first start, and any start the files are not right for (docs/203 s11): the app may read the phone's files
     // (Android's All files access, which the player turns on), the sent folder is there with the module and setup's
-    // prepared copies, the module fits this app (its stamp) and one game folder is in it. Else NoticeActivity says
+    // prepared copies, the module fits this app (its stamp) and the game is in it (the pack, or one game folder). Else NoticeActivity says
     // what to do, in place of the game. A developer's knobs.txt that names the game folder (tools/android/
     // spike_push.sh) leaves only the access and the module's stamp to check.
 
@@ -450,7 +556,7 @@ public class GameActivity extends SDLActivity {
             return new String[] {
                 "Copy the game files to this device",
                 "On your PC, open " + name + " and choose Prepare for Android. Copy the folder it opens, " + SENT
-                        + ", to this device's internal storage (not an SD card), then copy your game folder into it.",
+                        + ", to this device's internal storage (not an SD card).",
                 NoticeActivity.ACTION_RETRY,
             };
         }
@@ -472,13 +578,25 @@ public class GameActivity extends SDLActivity {
         if (!new File(sent, "inputs/PS3_GAME/USRDIR/EBOOT.elf").isFile()) {
             return missing("inputs folder");
         }
+        int pack = packState(sent);
+        if (pack == PACK_OK) {
+            return null;
+        }
+        if (pack == PACK_BROKEN) {
+            return new String[] {
+                "The copy isn't complete",
+                "Some of the game files in the " + SENT + " folder on this device are missing or are from another "
+                        + "copy. Copy the " + SENT + " folder from your PC again.",
+                NoticeActivity.ACTION_RETRY,
+            };
+        }
         List<File> games = gameFolders(sent);
         if (games.isEmpty()) {
-            Log.w(TAG, "no game folder in " + sent);
+            Log.w(TAG, "no game in " + sent);
             return new String[] {
-                "Copy your game folder",
-                "Copy your game folder, the one with PS3_GAME in it that " + name + " uses on your PC, into the "
-                        + SENT + " folder on this device.",
+                "The game is missing",
+                "The " + SENT + " folder on this device has no game in it. Copy the " + SENT + " folder from your "
+                        + "PC again: Prepare for Android puts the game in it.",
                 NoticeActivity.ACTION_RETRY,
             };
         }

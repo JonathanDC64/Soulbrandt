@@ -41,8 +41,8 @@ void SetupAndroidWindow::draw() {
                   path_utf8(std::filesystem::path(android_send::copy_folder()).make_preferred()) + ".");
     else
         found(box, "setup-info", "The folder for your phone",
-              "Prepare for Android builds the game's code for phones and a folder to copy onto the phone. The first "
-              "time takes a while; after that, only what changed.");
+              "Prepare for Android builds the game's code for phones and puts the game in a folder to copy onto the "
+              "phone. The first time takes a while; after that, only what changed.");
     auto* steps = append(callout(mBody, "info", ready ? "Next, with your phone" : "Then, with your phone", ""),
                          "setup-guide");
     int n = 0;

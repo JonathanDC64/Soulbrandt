@@ -37,6 +37,7 @@
 #include "ps3emu/ppu_lift.h"   /* ppu_context */
 
 #include "des_areas_file.hpp"
+#include "ui/src/game_vfs.hpp"   /* the game from a pack on a phone */
 
 #include <atomic>
 #include <cctype>
@@ -71,7 +72,8 @@ bool game_has(const char* rel)
         if (*p == '\\') *p = '/';
     ps3_vfs_ps3game_fallback(path, sizeof path);
     std::error_code ec;
-    const bool has = std::filesystem::is_regular_file(std::filesystem::u8path(path), ec);
+    const bool has = gamevfs::owns(path) ? gamevfs::is_file(path)
+                                         : std::filesystem::is_regular_file(std::filesystem::u8path(path), ec);
     known.emplace(rel, has);
     if (has) std::fprintf(stderr, "[des] new area: %s is there, so the game loads it\n", rel);
     return has;

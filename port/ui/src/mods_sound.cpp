@@ -33,6 +33,7 @@
 #include "mods_sound.hpp"
 
 #include "mods.hpp"
+#include "game_vfs.hpp"
 #include "path_utf8.hpp"
 #include "report.hpp"
 
@@ -150,6 +151,12 @@ bool running(unsigned long pid) {
 }
 
 bool read_file(const fs::path& p, Bytes& out, std::size_t most = std::size_t(1) << 31) {
+    if (const std::string s = utf8(p); gamevfs::owns(s)) {   // (a file in the game's pack on a phone)
+        std::string all;
+        if (!gamevfs::read_all(s, all) || all.size() > most) return false;
+        out.assign(all.begin(), all.end());
+        return true;
+    }
     std::ifstream f(p, std::ios::binary);
     if (!f) return false;
     f.seekg(0, std::ios::end);
@@ -509,7 +516,7 @@ fs::path disc_usrdir() {
     if (!root || !*root) return {};
     std::error_code ec;
     for (const fs::path& p : {from_utf8(root) / "PS3_GAME" / "USRDIR", from_utf8(root) / "USRDIR"})
-        if (fs::is_directory(p, ec)) return p;
+        if (gamevfs::owns(utf8(p)) ? gamevfs::is_dir(utf8(p)) : fs::is_directory(p, ec)) return p;   // (a pack: a phone)
     return {};
 }
 
@@ -823,7 +830,7 @@ void run() {
         if (entries.empty()) return;
         const std::string rel = "sound/" + bank + ".mowb";
         const fs::path src = source(rel);
-        if (!fs::is_regular_file(src, ec)) {
+        if (gamevfs::owns(utf8(src)) ? !gamevfs::is_file(utf8(src)) : !fs::is_regular_file(src, ec)) {
             lines.push_back(rel + ": the game has no such bank");
             return;
         }

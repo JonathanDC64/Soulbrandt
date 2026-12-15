@@ -13,6 +13,7 @@
 // - Drawing takes tens of milliseconds, so it happens on this module's thread; the game's page (or the last one drawn)
 //   shows until the new one is ready. Up to six drawn pages are kept, so switching back is at once.
 #include "button_icons.hpp"
+#include "game_vfs.hpp"
 #include "path_utf8.hpp"
 
 #include "button_pages.hpp"
@@ -95,6 +96,12 @@ State& st() {
 std::string key_of(const bp::Spec& spec, size_t page) { return bp::describe(spec) + " #" + std::to_string(page); }
 
 bool read_file(const fs::path& p, std::vector<uint8_t>& out) {
+    if (const std::string s = path_utf8(p); gamevfs::owns(s)) {  // (a file in the game's pack on a phone)
+        std::string all;
+        if (!gamevfs::read_all(s, all) || all.empty() || all.size() > (size_t(64) << 20)) return false;
+        out.assign(all.begin(), all.end());
+        return true;
+    }
     std::ifstream f(p, std::ios::binary);
     if (!f) return false;
     f.seekg(0, std::ios::end);
@@ -116,8 +123,15 @@ std::vector<bp::Page> load_pages() {
     const fs::path fonts = usrdir / "font";
     std::vector<fs::path> dirs{fonts};
     std::error_code ec;
-    for (fs::directory_iterator it(fonts, ec), end; !ec && it != end; it.increment(ec))
-        if (it->is_directory(ec)) dirs.push_back(it->path());
+    if (const std::string fs8 = path_utf8(fonts); gamevfs::owns(fs8)) {  // (the game's pack on a phone)
+        std::vector<gamevfs::Entry> list;
+        gamevfs::list(fs8, list);
+        for (const gamevfs::Entry& e : list)
+            if (e.dir) dirs.push_back(fonts / fs::path(std::u8string(e.name.begin(), e.name.end())));
+    } else {
+        for (fs::directory_iterator it(fonts, ec), end; !ec && it != end; it.increment(ec))
+            if (it->is_directory(ec)) dirs.push_back(it->path());
+    }
     std::sort(dirs.begin() + 1, dirs.end());
     for (const fs::path& d : dirs) {
         std::vector<uint8_t> ccm, tpf;

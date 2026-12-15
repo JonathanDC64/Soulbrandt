@@ -594,9 +594,10 @@ def cmd_android_shaders(a) -> int:
 def cmd_android(a) -> int:
     """Everything the phone needs, in one folder the player copies onto it by hand (android.py, docs/203 s11): the
     Android module and its stamp (as compile --android), the shader pack (as android-shaders; a failed pass leaves
-    none and the rest goes on, since the phone then prepares its shaders itself), then the folder (android.fill).
+    none and the rest goes on, since the phone then prepares its shaders itself), the game pack (android.pack_game),
+    then the folder (android.fill).
     Setup must have run here (its prepared files and the lift); the game folder is --game, else the one setup last
-    used. The setup screens' protocol: the phases compile, shaders and folder; @file folder <path> names the folder."""
+    used. The setup screens' protocol: the phases compile, shaders, pack and folder; @file folder <path> names the folder."""
     import errno
     import traceback
     data = Path(a.data)
@@ -649,13 +650,19 @@ def cmd_android(a) -> int:
             emit.step(phase, "skip")
         total.part(1.0)
 
+        phase = "pack"
+        total.start(phase)
+        emit.step(phase, "start")
+        ran = android.pack_game(game, data, progress=lambda d, t: total.step("pack", d, t), note=emit.text)
+        emit.step(phase, "done" if ran else "skip")
+        total.part(1.0)
+
         phase = "folder"
         total.start(phase)
         emit.step(phase, "start")
         out = android.fill(data, compile_step.SRC, apk=os.path.abspath(a.apk) if a.apk else None, note=emit.text)
         emit.file(phase, out)
-        emit.text(f"ok   next: copy {out.name} onto the phone's main storage, then the game folder ({game}) into it "
-                  "there")
+        emit.text(f"ok   next: copy {out.name} onto the phone's main storage")
         total.part(1.0)
         emit.step(phase, "done")
         emit.overall(1.0)
@@ -667,7 +674,7 @@ def cmd_android(a) -> int:
         emit.text(f"FIX  {e}")
         if e.log:
             emit.log_path(e.log)
-        if phase == "folder":                           # (fill's own sentences are the player's)
+        if phase in ("pack", "folder"):                 # (their own sentences are the player's)
             emit.error("step", phase, e.message)
         else:
             emit.error(*pipeline._classify(phase, e))

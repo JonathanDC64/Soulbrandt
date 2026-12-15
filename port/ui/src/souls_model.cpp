@@ -1,5 +1,6 @@
 // Written for Demon's Souls. The game's own models for the UI (souls_model.hpp, docs/112).
 #include "souls_model.hpp"
+#include "game_vfs.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -83,6 +84,12 @@ struct View {
 };
 
 bool read_file(const std::string& utf8, std::vector<uint8_t>& out) {
+    if (gamevfs::owns(utf8)) {  // (a file in the game's pack on a phone)
+        std::string all;
+        if (!gamevfs::read_all(utf8, all) || all.empty() || all.size() > (size_t(64) << 20)) return false;
+        out.assign(all.begin(), all.end());
+        return true;
+    }
     std::ifstream f(std::filesystem::path(std::u8string(utf8.begin(), utf8.end())), std::ios::binary);
     if (!f) return false;
     f.seekg(0, std::ios::end);

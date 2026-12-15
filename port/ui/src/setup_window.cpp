@@ -86,6 +86,7 @@ constexpr TaskText kTasks[] = {
 constexpr TaskText kAndroidTasks[] = {
     {"compile", "Compile for phones", "Builds des_game.so from the translated code"},
     {"shaders", "Prepare the shaders", "So that the game starts smoothly on the phone"},
+    {"pack", "Pack the game", "A few big files copy to the phone much faster"},
     {"folder", "Make the folder", "The folder you copy onto the phone"},
 };
 
@@ -568,7 +569,7 @@ void SetupWindow::draw_done() {
         clear_children(mBody);
         mDetails = nullptr;
         found(panel(mBody), "setup-ok", "The folder",
-              std::string(android_send::kFolder) + ", with the game's code for phones. " + mTook);
+              std::string(android_send::kFolder) + ", with the game and its code for phones. " + mTook);
         auto* steps = append(callout(mBody, "info", "Next, with your phone", ""), "setup-guide");
         int n = 0;
         for (const std::string& step : android_send::steps())

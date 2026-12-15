@@ -39,6 +39,7 @@
  * works with them off too (DES_MODS_SOUND=0, or no mods), to hear what a full table does without them. */
 #include "ps3emu/ppu_lift.h"
 #include "des_region.h"   /* DES_AT: the running disc's addresses */
+#include "ui/src/game_vfs.hpp"   /* the game from a pack on a phone */
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -146,7 +147,8 @@ bool id_past_8999(int32_t id)
         if (*p == '\\') *p = '/';
     ps3_vfs_ps3game_fallback(path, sizeof path);
     std::error_code ec;
-    const bool has = std::filesystem::is_regular_file(std::filesystem::u8path(path), ec);
+    const bool has = gamevfs::owns(path) ? gamevfs::is_file(path)
+                                         : std::filesystem::is_regular_file(std::filesystem::u8path(path), ec);
     known.emplace(id, has);
     std::fprintf(stderr, "[sound] bank ds_se_c%04d: an ID past 8999, %s\n", int(id),
                  has ? "and its bank is there, so the game loads it" : "with no bank there (none is loaded)");
