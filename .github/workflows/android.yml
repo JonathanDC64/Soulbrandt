@@ -200,6 +200,7 @@ jobs:
           python tools/android/build_apk.py --abi "$ABI" --lib "$RUNNER_TEMP/libmain.so" \
             --sdl-src "work/android/rt-$ABI/_deps/sdl3-src" --ffmpeg "work/android/ffmpeg-$ABI" \
             --keystore "$ks" --ks-pass-env KS_PASS --key-alias "$alias" --key-pass-env KEY_PASS \
+            --release --version-header "work/android/host-ui-$ABI/des_version/des_version.h" \
             --out "dist/android/$name.apk"
           rm -f "$ks"
           (cd dist/android && sha256sum "$name.apk" > "$name.apk.sha256" && cat "$name.apk.sha256")
@@ -215,6 +216,15 @@ jobs:
             grep -qx "lib/$ABI/$f.so" "$RUNNER_TEMP/apk_files.txt" || { echo "::error::the APK has no lib/$ABI/$f.so"; exit 1; }
           done
           grep -qx classes.dex "$RUNNER_TEMP/apk_files.txt" || { echo "::error::the APK has no classes.dex"; exit 1; }
+          # A build for players: not debuggable, and the program's version (des_version.h's DES_VERSION)
+          badging=$("$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/aapt2" dump badging "$APK")
+          sed -n 1p <<< "$badging"
+          want=$(sed -n 's/^#define DES_VERSION "\(.*\)"$/\1/p' "work/android/host-ui-$ABI/des_version/des_version.h")
+          grep -qF "package: name='org.soulbrandt.app' versionCode='" <<< "$badging" \
+            && grep -qF "' versionName='$want'" <<< "$badging" \
+            && ! grep -qF "versionCode='0'" <<< "$badging" \
+            || { echo "::error::the APK's version is not $want"; exit 1; }
+          if grep -qx "application-debuggable" <<< "$badging"; then echo "::error::the APK is debuggable"; exit 1; fi
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
