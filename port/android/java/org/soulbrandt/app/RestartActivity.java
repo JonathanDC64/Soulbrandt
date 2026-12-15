@@ -16,11 +16,13 @@ public class RestartActivity extends Activity {
     private static final String TAG = "RestartActivity";
     static final String EXTRA_PID = "pid";
     private static final long WAIT_MS = 15000;   // the game saves and closes in well under a second
+    private String mSession;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         final int pid = getIntent().getIntExtra(EXTRA_PID, -1);
+        mSession = getIntent().getStringExtra("RL_SESSION");   // (RecompLauncher's channel, docs/206)
         new Thread(() -> {
             final File proc = new File("/proc/" + pid);
             final long end = SystemClock.uptimeMillis() + WAIT_MS;
@@ -39,6 +41,9 @@ public class RestartActivity extends Activity {
     private void startGame() {
         Intent start = new Intent(this, GameActivity.class);
         start.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        if (mSession != null && !mSession.isEmpty()) {
+            start.putExtra("RL_SESSION", mSession);
+        }
         try {
             startActivity(start);
             Log.i(TAG, "the game starts again");

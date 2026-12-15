@@ -131,7 +131,8 @@ endif()
 # compile lines, only its link line.
 if(WIN32)
   target_link_libraries(des_ui PRIVATE des_rmlui_backend RmlUi::RmlUi d3d11 d3d12 d3dcompiler dxgi dxguid shell32
-    ole32 user32 dbghelp uuid wevtapi winhttp setupapi)   # (dbghelp: the crash reports' minidump and stack; wevtapi:
+    ole32 user32 dbghelp uuid wevtapi winhttp setupapi ws2_32)   # (ws2_32: RecompLauncher's tcp form, launcher_link.cpp;
+                                                          # dbghelp: the crash reports' minidump and stack; wevtapi:
                                                           # driver resets; winhttp: the first Python with no curl,
                                                           # setup_http.cpp; setupapi: the GPU's PCI Express link)
 else()
@@ -367,6 +368,24 @@ if(MSVC)
 elseif(NOT WIN32)
   find_package(Threads REQUIRED)
   target_link_libraries(discord_check PRIVATE Threads::Threads)
+endif()
+
+# launcher_link.cpp on its own (tests/launcher_check.cpp): the lines sent to RecompLauncher (the trophy list, unlocks) and
+# a whole exchange with a stand-in for the launcher on a pipe or socket of the test's own, and on 127.0.0.1 (Android's
+# form): hello first, the lines in order, quiet, and the connection dropped and found again (docs/206). The same on
+# every platform; CI runs it on both (host.yml). Built on demand:
+#   cmake --build <build> --target launcher_check, then launcher_check
+add_executable(launcher_check EXCLUDE_FROM_ALL tests/launcher_check.cpp src/launcher_link.cpp)
+target_include_directories(launcher_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_definitions(launcher_check PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
+if(MSVC)
+  target_compile_options(launcher_check PRIVATE /EHsc /W3)
+endif()
+if(WIN32)
+  target_link_libraries(launcher_check PRIVATE ws2_32)
+else()
+  find_package(Threads REQUIRED)
+  target_link_libraries(launcher_check PRIVATE Threads::Threads)
 endif()
 
 # report_addresses.cpp on its own (tests/report_addresses_check.cpp): which numbers in a report's text are hidden as

@@ -13,6 +13,7 @@ what is left open. Labels: **read** (the guide, the schema or our code), **measu
 - **It asks for no game copy, runs no setup step and downloads nothing.** Setup still does all of that with the
   player's own copy: the launcher's Play opens setup on a first start, as a double-click does.
 - **A check** (`tools/release/recomplauncher.py check`, in CI) fails when the file and the menu's settings drift.
+- **Achievements:** the game's trophies reach the launcher over its achievements channel, see [206-launcher-achievements.md](206-launcher-achievements.md).
 - **It ships in 0.2.1** (the maintainer's call, 2026-11-20), with that version's one data folder (docs/164): the
   file names `settings.ini` and the saves where 0.2.1 keeps them, for a new install and for one an earlier version
   set up. Section 6 has the maintainer's decisions, section 7 the questions for the launcher's team.
