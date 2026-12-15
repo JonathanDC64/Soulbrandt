@@ -38,7 +38,7 @@ struct Entry {
     bool folder = false;
 };
 
-// One storage on the phone. Paths are UTF-8, `/` between parts, relative to the storage's root ("Soulbrandt-Android/
+// One storage on the phone. Paths are UTF-8, `/` between parts, relative to the storage's root ("<folder>/
 // game-1.pack"). Every call can fail (the cable pulled, the phone locked): false, and the core stops.
 class Target {
 public:

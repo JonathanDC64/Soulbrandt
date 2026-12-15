@@ -49,7 +49,7 @@ bool open_device(const std::wstring& id, ComPtr<IPortableDevice>& dev) {
     ComPtr<IPortableDeviceValues> info;
     if (FAILED(CoCreateInstance(CLSID_PortableDeviceValues, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&info))))
         return false;
-    info->SetStringValue(WPD_CLIENT_NAME, L"Soulbrandt");
+    info->SetStringValue(WPD_CLIENT_NAME, L"DemonsSoulsRecomp");  // (the technical name: the driver's, not shown)
     info->SetUnsignedIntegerValue(WPD_CLIENT_MAJOR_VERSION, 1);
     info->SetUnsignedIntegerValue(WPD_CLIENT_MINOR_VERSION, 0);
     info->SetUnsignedIntegerValue(WPD_CLIENT_REVISION, 0);

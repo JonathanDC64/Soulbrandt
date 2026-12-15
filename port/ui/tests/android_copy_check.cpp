@@ -38,7 +38,7 @@ void check(bool ok, const char* what) {
     (ok ? gPassed : gFailed)++;
 }
 
-const char kFolder[] = "Soulbrandt-Android";
+const char kFolder[] = "Soulbrandt-Android";  // (the fixed folder name)
 
 std::string bytes_of(char fill, size_t n) {
     return std::string(n, fill);
@@ -441,8 +441,8 @@ void check_desktop(const fs::path& base) {
 }
 
 void check_gio() {
-    check(gio_uri("mtp:host=Moore_Phone_123", "Internal shared storage", "Soulbrandt-Android/My game.pack") ==
-              "mtp://Moore_Phone_123/Internal%20shared%20storage/Soulbrandt-Android/My%20game.pack",
+    check(gio_uri("mtp:host=Moore_Phone_123", "Internal shared storage", "My folder/My game.pack") ==
+              "mtp://Moore_Phone_123/Internal%20shared%20storage/My%20folder/My%20game.pack",
           "gio: the mtp:// address from a mount folder, a storage and a path with spaces");
     check(gio_uri("mtp:host=P", "disk", "") == "mtp://P/disk" && gio_uri("other", "disk", "a").empty(),
           "gio: the address of the storage itself; no host, no address");
