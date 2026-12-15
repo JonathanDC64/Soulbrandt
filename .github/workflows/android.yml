@@ -23,6 +23,7 @@ on:
       - 'port/android/**'
       - 'scripts/game_build_desc.py'
       - 'tools/setup/des_setup/game_build_android.json'
+      - 'tools/setup/des_setup/module_stamp.py'
       - '.github/scripts/placeholder_lift.py'
       - '.github/workflows/android.yml'
   workflow_dispatch:
@@ -284,3 +285,10 @@ jobs:
 
       - name: game_build_android.json matches CMake's commands
         run: python scripts/game_build_desc.py "work/android/mod-$ABI" --check --commands-only
+
+      # The app runs only a module whose stamp matches its own (docs/203 s10): the stamp must sum every file of the
+      # tree the module's sources read, or a change to one would leave a phone on an old module.
+      - name: The module stamp covers what the module reads
+        run: >-
+          python tools/setup/des_setup/module_stamp.py
+          --check-compile "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"

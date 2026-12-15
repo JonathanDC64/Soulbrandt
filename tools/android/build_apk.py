@@ -4,6 +4,7 @@ py -3 -I tools/android/build_apk.py --abi x86_64 --lib <libmain.so> --sdl-src <S
 """
 import argparse
 import glob
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -19,6 +20,16 @@ JDK = os.environ.get("JAVA_HOME") or os.path.join(os.environ.get("LOCALAPPDATA",
 BT = os.path.join(SDK, "build-tools", "35.0.0")
 ANDROID_JAR = os.path.join(SDK, "platforms", "android-35", "android.jar")
 APP = os.path.join(ROOT, "port", "android")
+
+
+def module_stamp():
+    """The game module's stamp this app runs with (tools/setup/des_setup/module_stamp.py, docs/203 s10): the APK
+    carries it in assets/module_stamp, and the app runs only a module whose des_game.stamp is the same."""
+    path = os.path.join(ROOT, "tools", "setup", "des_setup", "module_stamp.py")
+    spec = importlib.util.spec_from_file_location("module_stamp", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.for_tree(ROOT)
 
 
 def run(cmd):
@@ -50,6 +61,8 @@ def main():
         missing = [p for p in ff_libs if not os.path.isfile(p)]
         if missing:
             sys.exit("not in the FFmpeg folder: " + ", ".join(missing))
+
+    stamp = module_stamp()   # (first: a tree without the module's description stops here, before the build)
 
     tmp = os.path.join(ROOT, "work", "android", "apk-build")
     shutil.rmtree(tmp, ignore_errors=True)
@@ -94,6 +107,7 @@ def main():
             lic = os.path.join(a.ffmpeg, "share", "licenses", "ffmpeg")
             for p in sorted(glob.glob(os.path.join(lic, "*"))):
                 z.write(p, "assets/licenses/ffmpeg/" + os.path.basename(p))
+        z.writestr("assets/module_stamp", stamp + "\n")
 
     aligned = os.path.join(tmp, "aligned.apk")
     run([os.path.join(BT, "zipalign" + EXE), "-f", "-P", "16", "4", unaligned, aligned])
