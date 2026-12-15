@@ -337,7 +337,9 @@ Launch launch_state() {
     if (ready.empty()) {
         // (setup/android-only.txt: the last run skipped the PC's part on purpose, so it is not "interrupted")
         if (std::filesystem::exists(setup / "android-only.txt", ec)) {
+            auto marker = read_key_values(setup / "android-only.txt");
             out.state = State::AndroidOnly;
+            out.androidCurrent = marker["done"] == "1" && marker["app"] == kVersion;
             return out;
         }
         out.state = std::filesystem::exists(setup / "journal.json", ec) ? State::Interrupted : State::Missing;

@@ -374,7 +374,8 @@ void SetupStartWindow::refresh() {
         place_cards(mBody, mCards, [this](Place place) {
             mPending = [this, place] {
                 std::fprintf(stderr, "[setup] where you will play: %s\n", place_name(place));
-                if (place == Place::AndroidOnly && android_send::ready()) push(std::make_unique<SetupAndroidWindow>());
+                if (place == Place::AndroidOnly && android_send::ready() && mLaunch.androidCurrent)
+                    push(std::make_unique<SetupAndroidWindow>());
                 else run(mProps.request, place);
             };
         });
@@ -436,7 +437,10 @@ void SetupStartWindow::refresh() {
     more.push_back({"Quit", [this] { ask_quit(); }, Look::Quiet});
     set_buttons(mMain, row, std::move(main));
     set_buttons(mMore, footer_end(), std::move(more));
-    std::fprintf(stderr, "[setup] the start screen: %s\n", state_name(mLaunch.state));
+    std::fprintf(stderr, "[setup] the start screen: %s%s\n", state_name(mLaunch.state),
+                 mLaunch.state == State::AndroidOnly && !mLaunch.androidCurrent
+                     ? " (the phone's part is from another version or did not finish: Android only sets it up again)"
+                     : "");
 }
 
 // The build folder's row, with Change (none under DES_SETUP_DATA: the folder is given), then what the last pick ran

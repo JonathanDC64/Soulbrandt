@@ -152,8 +152,13 @@ def write_ready(data: Path, fields: dict):
 
 
 def read_ready(data: Path):
+    return read_key_values(data / "setup" / READY)
+
+
+def read_key_values(path: Path):
+    """A key=value file of setup's (ready.txt, android-only.txt); None when it cannot be read."""
     try:
-        text = (data / "setup" / READY).read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8")
     except OSError:
         return None
     out = {}
@@ -927,9 +932,9 @@ def _run(data, req, app, jobs, check_only, emit, src, table, manifest, phases, c
         (data / "setup" / READY).unlink()            # not ready while a run is under way
     if not (check_only or unlock_only):
         marker = data / "setup" / ANDROID_ONLY       # which part of the setup the player asked for
-        if no_pc:
+        if no_pc:   # (done=1 once the run ends well; app: the version it is made for, as in ready.txt)
             marker.parent.mkdir(parents=True, exist_ok=True)
-            marker.write_text("format=1\n", encoding="utf-8")
+            marker.write_text(f"format=1\napp={app}\n", encoding="utf-8")
         elif marker.exists():
             marker.unlink()
     jr = journal.Journal(data / "setup" / "journal.json")
@@ -1042,6 +1047,7 @@ def _run(data, req, app, jobs, check_only, emit, src, table, manifest, phases, c
         if module and Path(module).is_file():
             exe_icon.apply(host, rep.root, data, emit)
         if no_pc and not (check_only or unlock_only):
+            marker.write_text(f"format=1\napp={app}\ndone=1\n", encoding="utf-8")
             emit.text("ok   ready for the Android step (Android only); the part for this PC is not built")
         elif not (module and Path(module).is_file()) and not check_only:
             emit.text("ok   every phase is done; the compile was not in this run, so the game is not built yet")
@@ -1275,6 +1281,8 @@ def _state(data, ready, steps, running, app) -> str:
         return "interrupted"
     if any(s.get("state") == "failed" for s in steps.values()):
         return "failed"
-    if (data / "setup" / ANDROID_ONLY).is_file():
-        return "android-only"                        # (the start screen's three cards again, docs/203)
+    marker = read_key_values(data / "setup" / ANDROID_ONLY)
+    if marker is not None and marker.get("done") == "1":
+        # (the start screen's three cards again, docs/203; made by another version, it is to be made again)
+        return "outdated" if app and marker.get("app") != app else "android-only"
     return "partial" if steps else "missing"

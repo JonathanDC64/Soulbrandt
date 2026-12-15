@@ -113,6 +113,9 @@ struct Launch {
     State state = State::Missing;
     std::filesystem::path game, eboot, module;  // from ready.txt
     std::filesystem::path update;               // the disc's update, when it has one (PS3_VFS_UPDATE); from ready.txt
+    // AndroidOnly: the phone's part was finished by this version (setup/android-only.txt); else Android only sets
+    // up again first (docs/203)
+    bool androidCurrent = false;
 };
 Launch launch_state();
 

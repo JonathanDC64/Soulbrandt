@@ -356,11 +356,20 @@ class RunTest(unittest.TestCase):
         self.assertEqual(plan, PHASES)
         for phase in pipeline.PC_PHASES:
             self.assertNotIn(phase, plan)
-        self.assertEqual(marker.read_text(encoding="utf-8"), "format=1\n")
+        self.assertEqual(marker.read_text(encoding="utf-8"), "format=1\napp=1.0\ndone=1\n")
         self.assertFalse((self.s.data / "setup" / pipeline.READY).exists())
         self.assertFalse((self.s.data / "game" / "des_game.dll").exists())
         self.assertTrue(any("the part for this PC is not built" in x for x in lines), lines)
         self.assertEqual(pipeline.status(self.s.data)["state"], "android-only")
+
+    def test_an_android_only_setup_of_another_version_or_unfinished_is_not_android_only(self):
+        # (the host's start screen then sets the phone's part up again before the Android page: docs/203)
+        marker = self.s.data / "setup" / pipeline.ANDROID_ONLY
+        self.assertEqual(self.s.run(no_pc=True)[0], 0)
+        self.assertEqual(pipeline.status(self.s.data, app="1.0")["state"], "android-only")
+        self.assertEqual(pipeline.status(self.s.data, app="1.1")["state"], "outdated")
+        marker.write_text("format=1\napp=1.0\n", encoding="utf-8")      # (a run that did not finish)
+        self.assertNotIn(pipeline.status(self.s.data, app="1.0")["state"], ("android-only", "outdated"))
 
     def test_a_normal_run_removes_the_android_only_marker(self):
         marker = self.s.data / "setup" / pipeline.ANDROID_ONLY
