@@ -60,8 +60,8 @@
             android:noHistory="true"
             android:exported="false" />
 
-        <!-- Why the game cannot start, in place of the game: in a process of its own, as the game's ends at once
-             (NoticeActivity.java) -->
+        <!-- Why the game cannot start and what to do (the first start too: the file access, the files to copy), in
+             place of the game: in a process of its own, as the game's ends at once (NoticeActivity.java) -->
         <activity android:name="org.soulbrandt.app.NoticeActivity"
             android:process=":notice"
             android:screenOrientation="sensorLandscape"
