@@ -427,8 +427,11 @@ void SetupWindow::toggle_details() {
 }
 
 void SetupWindow::ask_stop() {
-    ask("Stop the build?", escape("The finished parts are kept. Next time, setup carries on from here."),
-        {{"Stop", [this] { stop_run(); }, Look::Danger}, {"Keep building", {}, Look::Plain}}, 1);
+    ask(for_android() ? "Stop preparing for Android?" : "Stop the build?",
+        escape("The finished parts are kept. Next time, setup carries on from here."),
+        {{"Stop", [this] { stop_run(); }, Look::Danger},
+         {for_android() ? "Keep preparing" : "Keep building", {}, Look::Plain}},
+        1);
 }
 
 void SetupWindow::draw_failed() {
@@ -438,7 +441,7 @@ void SetupWindow::draw_failed() {
                 : kind.fix == Fix::CheckAgain         ? "Some game files need fixing"
                 : mStatus.errorCode == "import" ? "The import from RPCS3 stopped"
                                                 : "The build stopped",
-                kind.todo);
+                for_android() && mStatus.errorCode == "game" ? "Check again once the game is set up." : kind.todo);
     mButtons.clear();  // (their listeners go before their elements)
     clear_children(mBody);
     mDetails = nullptr;
