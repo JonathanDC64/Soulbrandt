@@ -6,6 +6,7 @@
 
 #include "android_copy_window.hpp"
 #include "android_send.hpp"
+#include "android_send_window.hpp"
 #include "input.hpp"
 #include "portable.hpp"
 #include "program_mods.hpp"
@@ -633,14 +634,22 @@ void SetupWindow::draw_done() {
         set_heading("Setup finished", "This version has no build step yet, so the game is not built.");
     }
     mActions = footer_row();
+    std::vector<Action> actions;
     if (built && !ready) {
-        set_actions({{"Choose your options", [this] { push(std::make_unique<SetupPresetWindow>()); }, Look::Primary}});
+        actions.push_back(
+            {"Choose your options", [this] { push(std::make_unique<SetupPresetWindow>()); }, Look::Primary});
     } else if (ready && mProps.onPlay) {
-        set_actions({{"Play", [this] { close(true); }, Look::Primary},
-                     {"Settings", [this] { push(std::make_unique<MenuShell>(MenuShell::Standalone{})); }, Look::Plain}});
+        actions.push_back({"Play", [this] { close(true); }, Look::Primary});
+        actions.push_back(
+            {"Settings", [this] { push(std::make_unique<MenuShell>(MenuShell::Standalone{})); }, Look::Plain});
     } else {
-        set_actions({{"Close", [this] { close(false); }, Look::Primary}});
+        actions.push_back({"Close", [this] { close(false); }, Look::Primary});
     }
+    // The phone's files from this build, as the start screen's Ready has them (docs/203 section 11): after an update
+    // too, the moment a player of the PC version is in setup anyway.
+    if (built && android_send::offered())
+        actions.push_back({"Play on Android", [this] { push(std::make_unique<SetupAndroidWindow>()); }, Look::Plain});
+    set_actions(std::move(actions));
     if (ready) {
         text(mBody, "setup-note", (touch::wanted() ? "In the game, the Menu button at the top right or " : "In the game, F1 or ") +
                                       std::string(input::chord_label(settings::get_int("pad_menu_chord"))) +

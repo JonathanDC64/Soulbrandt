@@ -3,8 +3,6 @@
 // the game booting behind it.
 #include "prelaunch.hpp"
 
-#include "android_send.hpp"
-#include "android_send_window.hpp"
 #include "app.hpp"
 #include "event.hpp"
 #include "host.hpp"
@@ -198,16 +196,17 @@ void Prelaunch::build_menu_buttons() {
     });
     apply_intro_animation(mMenuButtons.back()->root(), "delay-5");
 
-    // The game on an Android phone (docs/203 section 11): setup's "Play on Android" screen (its Prepare for Android,
-    // then the copy by hand), from the game built here.
-    if (android_send::offered()) {
-        mMenuButtons.push_back(std::make_unique<Button>(menuList, "Android"));
-        mMenuButtons.back()->on_pressed([] {
-            play_sound(kSoundWindowOpen);
-            open_android_send();
-        });
-        apply_intro_animation(mMenuButtons.back()->root(), "delay-5");
-    }
+    // Setup's screens again, for a game that is set up (Play on Android, Start over: docs/203 section 11). The program
+    // starts again with them alone (updates.hpp's restart_into), as Update does: the game booting behind this screen
+    // holds the code setup builds. Not on a phone: its files come from the PC's setup.
+#ifndef __ANDROID__
+    mMenuButtons.push_back(std::make_unique<Button>(menuList, "Setup"));
+    mMenuButtons.back()->on_pressed([] {
+        play_sound(kSoundWindowOpen);
+        updates::restart_into("setup", "");
+    });
+    apply_intro_animation(mMenuButtons.back()->root(), "delay-5");
+#endif
 
     // Hidden until the update check finds a newer release (show_update), marked (.update) so it stands out; the note
     // at the top right (update-note) opens the same.

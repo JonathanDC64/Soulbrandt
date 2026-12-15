@@ -386,7 +386,10 @@ void SetupStartWindow::refresh() {
     }
     case State::Ready: {  // (the options next, if they were not picked after the build)
         const bool chosen = options_chosen();
-        if (chosen) set_heading("Ready to play", "The game is built for this PC and your options are set.");
+        // (also the start screen the launcher's Setup opens: nothing is built again unless the player asks)
+        if (chosen)
+            set_heading("Ready to play", "The game is built for this PC and your options are set. Start over picks "
+                                         "the game and where you play again, then builds it again.");
         else set_heading("The game is built", "Next, pick how you want to play.");
         auto* box = panel(mBody);
         if (!mLaunch.game.empty()) found(box, "setup-ok", "Your game", "From " + utf8(mLaunch.game) + ".");
@@ -407,6 +410,7 @@ void SetupStartWindow::refresh() {
         // The phone's files, from this build (docs/203 section 11): nothing is built again for this PC.
         if (android_send::offered())
             main.push_back({"Play on Android", [this] { push(std::make_unique<SetupAndroidWindow>()); }, Look::Plain});
+        main.push_back({"Start over", [this] { open_start(); }, Look::Quiet});
         set_rail({{"Your game", "", S::Done}, {"Build", "Done", S::Done}, options_step(S::Now),
                   {"Play", "", chosen ? S::Now : S::Todo}});
         break;
