@@ -389,15 +389,16 @@ def _short_of_space(data: Path, phase: str):
 class Overall:
     """The whole run's bar: the phases done, plus the current one's share."""
 
-    def __init__(self, plan, emit):
-        self.plan, self.emit = list(plan), emit
-        self.total = sum(WEIGHTS.get(p, 1) for p in self.plan) or 1
+    def __init__(self, plan, emit, weights=None):
+        """weights: each phase's share of the bar (default: WEIGHTS, setup's own run)."""
+        self.plan, self.emit, self.weights = list(plan), emit, weights or WEIGHTS
+        self.total = sum(self.weights.get(p, 1) for p in self.plan) or 1
         self.base, self.weight = 0, 0
 
     def start(self, phase):
         i = self.plan.index(phase)
-        self.base = sum(WEIGHTS.get(p, 1) for p in self.plan[:i])
-        self.weight = WEIGHTS.get(phase, 1)
+        self.base = sum(self.weights.get(p, 1) for p in self.plan[:i])
+        self.weight = self.weights.get(phase, 1)
         self.part(0.0)
 
     def part(self, fraction):

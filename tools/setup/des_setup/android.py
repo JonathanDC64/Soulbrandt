@@ -1,6 +1,8 @@
-"""The Android phone's files, made on this PC (docs/200). Today: the shader pack.
+"""The Android phone's files, made on this PC (docs/200, docs/203): the shader pack, and the folder the player copies
+onto the phone by hand.
 
   python -m des_setup android-shaders [--data DIR] --host EXE [--game DIR]
+  python -m des_setup android [--data DIR] --host EXE [--game DIR] [--apk FILE] [-j N]
 
 The pack is des_host's shader pass on the Vulkan route (RSX_BACKEND=vulkan, RSX_VF_LEAN=1, as the app runs), once for
 a GPU without robustBufferAccess2 (RSX_SPV_FETCH_CLAMP=1, a Mali) and once for one with it (0). The SPIR-V files of
@@ -9,9 +11,19 @@ file much faster than thousands of small ones. The app unpacks it into its own f
 and copies the files its device uses into its cache, so its first start compiles none. The pass keeps a cache of its
 own per variant in <data>/build, so its own stamp makes a second run quick. A failed pass leaves no pack: the phone
 then prepares its shaders at its first start.
+
+The folder (fill, docs/203 s11) is <data>/android/copy-to-phone/<FOLDER>, named as the app's folder on the phone and
+alone in its parent, so the player drags the one folder they see onto the phone's main storage. It holds the module
+(des_game.so, from compile --android) and its stamp, the pack, the pipeline lists, setup's prepared files (inputs/)
+and the app (<FOLDER>.apk, which the player taps on the phone to install it). The old stamp goes first and the new
+one last: a folder cut off in between has none, and the app refuses the module rather than run another version's
+(docs/203 s10). Nothing else is removed (but a pack or an app that this run has not): the copy onto the phone keeps
+what is there anyway, and the player may have put the game folder in it. The game folder is not copied in: it is
+the player's own, on any drive, and they copy it into the folder on the phone.
 """
 import os
 import re
+import shutil
 import subprocess
 import zipfile
 from pathlib import Path
@@ -22,6 +34,17 @@ STEP = "android:shaders"
 VARIANTS = (1, 0)           # (the fetch clamp: 1 first)
 STAMP = re.compile(r"edits=([0-9]+)\.([0-9]+)\.([0-9]+)")
 LATER = "the phone prepares its shaders at its first start"
+
+# The folder the player copies (fill): named as the app's folder on the phone (GameActivity's, android_send.cpp's).
+FOLDER = "Soulbrandt-Android"   # (the fixed folder name)
+COPY = "copy-to-phone"          # (its parent, in <data>/android)
+MODULE, MODULE_STAMP, PACK, LISTS = "des_game.so", "des_game.stamp", "spv.zip", "pso_index"
+APP = Path("android") / "des_app.apk"      # the release's app, in its setup/ folder (package.py: CI's signed build)
+APP_STAMP = "assets/module_stamp"          # in the app: the module stamp it was built for (tools/android/build_apk.py)
+FOLDER_STEP = "android:folder"
+# The android command's phases and their shares of its bar (pipeline.Overall).
+PHASES = ("compile", "shaders", "folder")
+WEIGHTS = {"compile": 85, "shaders": 12, "folder": 3}
 
 
 def cache_dir(data: Path, clamp) -> Path:
@@ -123,3 +146,90 @@ def shaders(host, game, data, jr: journal.Journal, progress=None, note=None, var
         out.unlink(missing_ok=True)
         raise
     return ran
+
+
+def copy_folder(data) -> Path:
+    """The folder the player copies onto the phone (the docstring)."""
+    return Path(data) / "android" / COPY / FOLDER
+
+
+def app_stamp(apk):
+    """The module stamp the app was built for (its assets/module_stamp); None for an app without one (an older app)
+    or a file that is not an app."""
+    try:
+        with zipfile.ZipFile(apk) as z:
+            return z.read(APP_STAMP).decode("ascii", "replace").strip()
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return None
+
+
+def _same(a: Path, b: Path) -> bool:
+    """b is a copy of a: the same size and date (as the app's own copy checks; FAT keeps dates to 2 s)."""
+    try:
+        sa, sb = a.stat(), b.stat()
+    except OSError:
+        return False
+    return sa.st_size == sb.st_size and abs(sa.st_mtime - sb.st_mtime) < 2
+
+
+def _put(src: Path, dst: Path) -> int:
+    """dst as a copy of src, its date too, through a .part file (a stopped copy leaves no half file under the name);
+    nothing when it is one already. Returns the bytes copied."""
+    if _same(src, dst):
+        return 0
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    part = dst.with_name(dst.name + ".part")
+    shutil.copy2(src, part)
+    os.replace(part, dst)
+    return dst.stat().st_size
+
+
+def fill(data, src, apk=None, note=None) -> Path:
+    """The folder the player copies onto the phone (the docstring), from setup's android/ folder (the module, its
+    stamp, the pack), src's pipeline lists (port/data/pso_index), setup's prepared files and the app: apk when given,
+    else the release's (APP under src), else none (a source tree has none: the app is installed another way). Raises
+    journal.StepFailed, its message a sentence for the player, when the module or the prepared files are missing or
+    the app is for another module; nothing is changed then. Returns the folder."""
+    data, src = Path(data), Path(src)
+    note = note or (lambda s: None)
+    built, inputs = data / "android", data / "inputs"
+    stamp = built / MODULE_STAMP
+    if not (built / MODULE).is_file() or not stamp.is_file():
+        note(f"FIX  {built / MODULE} or its stamp is missing: build it first (compile --android)")
+        raise journal.StepFailed(FOLDER_STEP, "The game's code for phones is not built yet.")
+    if not (inputs / lift.EBOOT).is_file():
+        note(f"FIX  {inputs / lift.EBOOT} is missing: run setup first")
+        raise journal.StepFailed(FOLDER_STEP, "Set up the game on this PC first.")
+    want = stamp.read_text(encoding="ascii", errors="replace").strip()
+    app = Path(apk) if apk else (src / APP if (src / APP).is_file() else None)
+    if app is not None and not app.is_file():
+        note(f"FIX  no app at {app}")
+        raise journal.StepFailed(FOLDER_STEP, "The app's file is missing.")
+    if app is not None and app_stamp(app) != want:
+        note(f"FIX  the app {app} was built for the module stamp {app_stamp(app) or '(none)'}; this module's is {want}")
+        raise journal.StepFailed(FOLDER_STEP, "The app is for another version of the game's code.")
+    out = copy_folder(data)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / MODULE_STAMP).unlink(missing_ok=True)          # (first out, last in: the docstring)
+    n = _put(built / MODULE, out / MODULE)
+    if (built / PACK).is_file():
+        n += _put(built / PACK, out / PACK)
+    else:
+        (out / PACK).unlink(missing_ok=True)               # (another build's: the phone prepares its own instead)
+        note(f"note no shader pack in the folder: {LATER}")
+    for f in sorted((src / "port" / "data" / LISTS).glob("*.tsv")):
+        n += _put(f, out / LISTS / f.name)
+    for root, dirs, files in os.walk(inputs):
+        dirs.sort()
+        for name in sorted(files):
+            f = Path(root) / name
+            n += _put(f, out / "inputs" / f.relative_to(inputs))
+    shown = out / (FOLDER + ".apk")
+    if app is not None:
+        n += _put(app, shown)
+    else:
+        shown.unlink(missing_ok=True)
+        note("note no app in the folder (a source tree has none: pass --apk); install it another way")
+    n += _put(stamp, out / MODULE_STAMP)
+    note(f"ok   the folder for the phone: {out} ({n // (1 << 20)} MB copied)")
+    return out
