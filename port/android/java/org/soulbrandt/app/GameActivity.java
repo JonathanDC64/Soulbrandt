@@ -252,8 +252,8 @@ public class GameActivity extends SDLActivity {
 
     // ---- What the PC sent ---------------------------------------------------------------------------------------
     // The sent folder (below) is the PC's folder for the phone, which the player copies into the phone's main storage
-    // (setup's android step, docs/203 s11), or what the PC's "Install on my Android device" put there (android_send.cpp,
-    // docs/203 section 7): the module, its pipeline lists, setup's prepared copies (inputs) and the game folder, which
+    // (setup's android step, the PC's Prepare for Android, docs/203 s11), or what the developer scripts push there with
+    // adb (tools/android/): the module, its pipeline lists, setup's prepared copies (inputs) and the game folder, which
     // the player copies in under any name (gameFolders). The module and the lists are copied into the app's own folder
     // (a library loads only from there) when they differ in size or time; the game and the copies are read in place.
     // The shader pack is one file, spv.zip: it is unpacked into the app's own folder (spv-seed) when it changes, and
