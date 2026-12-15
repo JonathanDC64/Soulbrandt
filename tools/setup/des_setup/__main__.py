@@ -8,6 +8,7 @@
                           [--import ITEMS | --no-import] [--gamedata DIR] [--host EXE] [--disc-anyway]
   python -m des_setup compile [--data DIR] [-j N] [--cc CLANG-CL --ld LLD-LINK] [--android]
   python -m des_setup android-shaders [--data DIR] --host EXE [--game DIR]
+  python -m des_setup android [--data DIR] --host EXE [--game DIR] [--apk FILE] [-j N] [--cc CLANG --ld LLD]
   python -m des_setup status [--data DIR] [--json [--app VERSION]]
   python -m des_setup tools
   python -m des_setup fetch NAME [--data DIR]
@@ -590,6 +591,102 @@ def cmd_android_shaders(a) -> int:
     return 0
 
 
+def cmd_android(a) -> int:
+    """Everything the phone needs, in one folder the player copies onto it by hand (android.py, docs/203 s11): the
+    Android module and its stamp (as compile --android), the shader pack (as android-shaders; a failed pass leaves
+    none and the rest goes on, since the phone then prepares its shaders itself), then the folder (android.fill).
+    Setup must have run here (its prepared files and the lift); the game folder is --game, else the one setup last
+    used. The setup screens' protocol: the phases compile, shaders and folder; @file folder <path> names the folder."""
+    import errno
+    import traceback
+    data = Path(a.data)
+    emit = protocol.Emitter()
+    held = pipeline.lock(data / "setup" / "run.lock")
+    if held is None:
+        emit.setup()
+        emit.error("busy", "-", "Setup is already running.")
+        emit.done("failed")
+        return 1
+    phase = android.PHASES[0]
+    try:
+        emit.open_log(data / "setup" / "logs" / "android.log")
+        emit.setup()
+        pipeline.quiet_and_awake(emit)
+        emit.plan(list(android.PHASES))
+        game = a.game or (pipeline.load_request(data) or {}).get("game")
+        if not game or not (data / "inputs" / lift.EBOOT).is_file():
+            emit.text("FIX  setup has not run here yet: the phone's files are made from what it prepares")
+            emit.error("game", phase, "Set up the game on this PC first.")
+            emit.done("failed")
+            return 1
+        short = pipeline._short_of_space(data, "compile")
+        if short:
+            emit.error("disk", phase, short)
+            emit.done("failed")
+            return 1
+        jr = journal.Journal(data / "setup" / "journal.json")
+        total = pipeline.Overall(android.PHASES, emit, android.WEIGHTS)
+
+        total.start(phase)
+        emit.step(phase, "start")
+        before = pipeline._ends(jr)
+        cc, ld = compile_step.android_toolchain(data, a.cc, a.ld)
+        module = compile_step.Compile(data, jr, cc, ld, desc=compile_step.ANDROID_DESC, jobs=a.jobs,
+                                      progress=total.step, memory=emit.memory).run_all()
+        emit.text(f"ok   {module}")
+        total.part(1.0)
+        emit.step(phase, "skip" if pipeline._ends(jr) == before else "done")
+
+        phase = "shaders"
+        total.start(phase)
+        emit.step(phase, "start")
+        try:
+            ran = android.shaders(a.host, game, data, jr, progress=lambda d, t: total.step("shaders", d, t),
+                                  note=emit.text)
+            emit.step(phase, "done" if ran else "skip")
+        except journal.StepFailed as e:                 # (not the end: the phone prepares its shaders itself)
+            emit.text(f"note {e}" + (f" (log: {e.log})" if e.log else ""))
+            emit.step(phase, "skip")
+        total.part(1.0)
+
+        phase = "folder"
+        total.start(phase)
+        emit.step(phase, "start")
+        out = android.fill(data, compile_step.SRC, apk=os.path.abspath(a.apk) if a.apk else None, note=emit.text)
+        emit.file(phase, out)
+        emit.text(f"ok   next: copy {out.name} onto the phone's main storage, then the game folder ({game}) into it "
+                  "there")
+        total.part(1.0)
+        emit.step(phase, "done")
+        emit.overall(1.0)
+        emit.done("ok")
+        return 0
+    except fetch.FetchError as e:
+        emit.error("download", phase, pipeline._download_failed(e, emit))
+    except journal.StepFailed as e:
+        emit.text(f"FIX  {e}")
+        if e.log:
+            emit.log_path(e.log)
+        if phase == "folder":                           # (fill's own sentences are the player's)
+            emit.error("step", phase, e.message)
+        else:
+            emit.error(*pipeline._classify(phase, e))
+    except OSError as e:
+        emit.text(traceback.format_exc())
+        if e.errno == errno.ENOSPC:
+            emit.error("disk", phase, "The disk is full.")
+        else:
+            emit.error("internal", phase, "Setup stopped on an unexpected error.")
+    except Exception:                                    # (the engine's own)
+        emit.text(traceback.format_exc())
+        emit.error("internal", phase, "Setup stopped on an unexpected error.")
+    finally:
+        emit.close()
+        held.close()
+    emit.done("failed")
+    return 1
+
+
 def cmd_status(a) -> int:
     if a.json:
         print(json.dumps(pipeline.status(Path(a.data), a.app), indent=1, sort_keys=True))
@@ -761,6 +858,17 @@ def main(argv=None) -> int:
     sp.add_argument("--host", required=True, metavar="EXE", help="the host program (des_host)")
     sp.add_argument("--game", metavar="DIR", help="the game folder (default: the one the last run used)")
     sp.set_defaults(fn=cmd_android_shaders)
+    sp = sub.add_parser("android", help="everything the Android phone needs, in one folder to copy onto it by hand: "
+                        "the module and its stamp, the shader pack, the app (setup must have run here; resumes, "
+                        "quick when up to date)")
+    data_arg(sp)
+    sp.add_argument("--host", required=True, metavar="EXE", help="the host program (des_host), for the shader pass")
+    sp.add_argument("--game", metavar="DIR", help="the game folder (default: the one setup last used)")
+    sp.add_argument("--apk", metavar="FILE", help="the app to put in the folder (default: the release's; a source "
+                    "tree has none)")
+    sp.add_argument("-j", "--jobs", type=int, default=0, help="workers for the compile (default: auto)")
+    toolchain_args(sp)
+    sp.set_defaults(fn=cmd_android)
     sp = sub.add_parser("status", help="show the journal")
     data_arg(sp)
     sp.add_argument("--json", action="store_true", help="the state and the journal as JSON (docs/88)")

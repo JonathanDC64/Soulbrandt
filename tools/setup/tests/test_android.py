@@ -1,9 +1,12 @@
-"""Tests for the Android shader pack (des_setup/android.py) with a fake host: both variants run with their env, the
-pack is one zip with both variants' files, a host that ignores the clamp is refused, a second run is skipped, and a
-failed pass leaves no pack and no done step.
+"""Tests for the Android shader pack (des_setup/android.py) with a fake host: both variants run with their env (and
+none of this PC's own knobs), the pack is one zip with both variants' files, a host that ignores the clamp is refused, a second run is skipped, and a
+failed pass leaves no pack and no done step. Then the folder the player copies onto the phone (android.fill) and the
+android command that makes it (its phases and lines, with the compile and the pass stood in for).
 
   cd tools/setup && python -m unittest tests.test_android
 """
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -13,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from des_setup import android, journal, lift  # noqa: E402
+from des_setup import __main__ as cli, android, journal, lift  # noqa: E402
 
 FAKE = Path(__file__).resolve().parent / "fake_shader_host.py"
 
@@ -57,6 +60,19 @@ class AndroidShaders(unittest.TestCase):
         self.assertTrue((self.data / "build" / "spv-android-0" / "gpu" / "precompile_spv.stamp").is_file())
         self.assertTrue((self.data / "setup" / "logs" / "android_shaders_1.log").is_file())
         self.assertTrue((self.data / "setup" / "logs" / "android_shaders_0.log").is_file())
+
+    def test_this_pcs_own_knobs_stay_out_of_the_pass(self):
+        # (run from the PC's start screen: the engine has the game's environment, with its settings rows in it)
+        pc = {"RSX_AO": "1", "RSX_BACKEND": "d3d12", "RSX_VF_LEAN": "0", "DES_UI_OPEN": "android-prepare",
+              "PS3_VFS_ROOT": "x"}
+        with mock.patch.dict(os.environ, pc):
+            self.assertTrue(self.run_pass())
+        runs = self.runs()
+        self.assertEqual(len(runs), 2)
+        self.assertTrue(runs[0].startswith("1 vulkan 1 "), runs[0])
+        self.assertTrue(runs[1].startswith("0 vulkan 1 "), runs[1])
+        for run in runs:                        # (FAKE_HOST_LOG and FAKE_HOST_MODE got through: the log is there)
+            self.assertTrue(run.endswith(" PS3_SHADER_CACHE,RSX_BACKEND,RSX_SPV_FETCH_CLAMP,RSX_VF_LEAN"), run)
 
     def test_the_pack_holds_both_variants_and_the_caches_stay_whole(self):
         seen = []
@@ -120,6 +136,262 @@ class AndroidShaders(unittest.TestCase):
         self.jr = journal.Journal(self.data / "setup" / "journal2.json")
         self.run_pass()
         self.assertEqual(pack.read_bytes(), first)
+
+
+STAMP = "ab" * 32
+
+
+def _app(path: Path, stamp):
+    """A stand-in app: a zip with the module stamp it was built for (None: an older app, without one)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("classes.dex", b"dex")
+        if stamp is not None:
+            z.writestr(android.APP_STAMP, stamp + "\n")
+    return path
+
+
+class CopyFolder(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.data, self.src = root / "data", root / "src"
+        built = self.data / "android"
+        built.mkdir(parents=True)
+        (built / android.MODULE).write_bytes(b"module")
+        (built / android.MODULE_STAMP).write_text(STAMP + "\n", encoding="ascii")
+        (built / android.PACK).write_bytes(b"pack")
+        (built / "des_game.map").write_text("map", encoding="ascii")
+        eboot = self.data / "inputs" / lift.EBOOT
+        eboot.parent.mkdir(parents=True)
+        eboot.write_bytes(b"elf")
+        (self.data / "inputs" / "a.edat").write_bytes(b"edat")
+        lists = self.src / "port" / "data" / android.LISTS
+        lists.mkdir(parents=True)
+        (lists / "BLUS30443-01.00.tsv").write_text("x\n", encoding="ascii")
+        (lists / "readme.txt").write_text("not a list\n", encoding="ascii")
+        self.app = _app(self.src / android.APP, STAMP)
+        self.out = android.copy_folder(self.data)
+        self.notes = []
+
+    def fill(self, **kw):
+        return android.fill(self.data, self.src, note=self.notes.append, **kw)
+
+    def files(self):
+        return sorted(p.relative_to(self.out).as_posix() for p in self.out.rglob("*") if p.is_file())
+
+    def copies(self):
+        """The .part names shutil.copy2 is asked for, with whether the folder had a stamp at that moment."""
+        seen, real = [], android.shutil.copy2
+
+        def copy(s, d):
+            seen.append((Path(d).name, (self.out / android.MODULE_STAMP).exists()))
+            return real(s, d)
+        return seen, mock.patch.object(android.shutil, "copy2", copy)
+
+    def test_the_folder_holds_what_the_phone_reads_and_is_alone_in_its_parent(self):
+        self.assertEqual(self.fill(), self.out)
+        self.assertEqual([p.name for p in self.out.parent.iterdir()], [android.FOLDER])
+        self.assertEqual(self.files(), sorted([android.FOLDER + ".apk", android.MODULE, android.MODULE_STAMP,
+                                               android.PACK, "inputs/" + lift.EBOOT, "inputs/a.edat",
+                                               "pso_index/BLUS30443-01.00.tsv"]))
+        self.assertEqual((self.out / android.MODULE_STAMP).read_text(encoding="ascii").strip(), STAMP)
+        self.assertEqual((self.out / (android.FOLDER + ".apk")).read_bytes(), self.app.read_bytes())
+
+    def test_the_name_is_the_apps_folder_on_the_phone(self):
+        root = Path(__file__).resolve().parents[3]
+        for f in (root / "port" / "android" / "java" / "org" / "soulbrandt" / "app" / "GameActivity.java",
+                  root / "port" / "ui" / "src" / "android_send.cpp"):
+            self.assertIn(android.FOLDER + '"', f.read_text(encoding="utf-8"), f.name)
+
+    def test_a_second_fill_copies_only_the_stamp(self):
+        self.fill()
+        seen, patch = self.copies()
+        with patch:
+            self.fill()
+        self.assertEqual(seen, [(android.MODULE_STAMP + ".part", False)])
+
+    def test_the_old_stamp_goes_first_and_the_new_one_last(self):
+        self.fill()
+        (self.data / "android" / android.MODULE).write_bytes(b"module 2")
+        seen, patch = self.copies()
+        with patch:
+            self.fill()
+        self.assertEqual(seen, [(android.MODULE + ".part", False), (android.MODULE_STAMP + ".part", False)])
+        self.assertEqual((self.out / android.MODULE).read_bytes(), b"module 2")
+        self.assertTrue((self.out / android.MODULE_STAMP).is_file())
+        self.assertEqual(list(self.out.rglob("*.part")), [])
+
+    def test_an_app_for_another_module_or_an_older_app_is_refused_and_nothing_changes(self):
+        for stamp in ("cd" * 32, None):
+            with self.subTest(stamp=stamp):
+                _app(self.app, stamp)
+                with self.assertRaises(journal.StepFailed) as ctx:
+                    self.fill()
+                self.assertIn("another version", ctx.exception.message)
+                self.assertFalse(self.out.exists())
+
+    def test_the_given_app_comes_before_the_releases(self):
+        mine = _app(Path(self.tmp.name) / "mine.apk", STAMP)
+        with zipfile.ZipFile(mine, "a") as z:
+            z.writestr("mine", b"1")
+        self.fill(apk=mine)
+        self.assertEqual((self.out / (android.FOLDER + ".apk")).read_bytes(), mine.read_bytes())
+
+    def test_a_given_app_that_is_not_there_is_refused(self):
+        with self.assertRaises(journal.StepFailed):
+            self.fill(apk=Path(self.tmp.name) / "none.apk")
+        self.assertFalse(self.out.exists())
+
+    def test_without_an_app_the_folder_has_none_and_says_so(self):
+        self.fill()
+        self.app.unlink()
+        self.fill()
+        self.assertNotIn(android.FOLDER + ".apk", self.files())
+        self.assertTrue(any("--apk" in n for n in self.notes), self.notes)
+
+    def test_without_a_pack_an_older_one_goes(self):
+        self.fill()
+        (self.data / "android" / android.PACK).unlink()
+        self.fill()
+        self.assertNotIn(android.PACK, self.files())
+        self.assertTrue(any(android.LATER in n for n in self.notes), self.notes)
+
+    def test_what_the_player_put_in_it_stays(self):
+        game = self.out / "My game" / "PS3_GAME" / "PARAM.SFO"
+        game.parent.mkdir(parents=True)
+        game.write_bytes(b"sfo")
+        (self.out / "inputs").mkdir()
+        (self.out / "inputs" / "old.edat").write_bytes(b"old")
+        self.fill()
+        self.assertTrue(game.is_file())
+        self.assertTrue((self.out / "inputs" / "old.edat").is_file())
+
+    def test_no_module_stamp_or_prepared_files_is_refused(self):
+        for gone in (self.data / "android" / android.MODULE, self.data / "android" / android.MODULE_STAMP,
+                     self.data / "inputs" / lift.EBOOT):
+            with self.subTest(gone=gone.name):
+                kept = gone.read_bytes()
+                gone.unlink()
+                with self.assertRaises(journal.StepFailed):
+                    self.fill()
+                self.assertFalse(self.out.exists())
+                gone.write_bytes(kept)
+
+
+class FakeCompile:
+    """compile.Compile's stand-in: run_all writes the module and its stamp, or fails as `fail` says."""
+    fail = None
+
+    def __init__(self, data, jr, cc, ld, desc=None, jobs=0, progress=None, memory=None):
+        self.data, self.progress, self.desc = Path(data), progress, desc
+
+    def run_all(self):
+        if FakeCompile.fail:
+            raise journal.StepFailed(FakeCompile.fail, "boom")
+        out = self.data / "android"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / android.MODULE).write_bytes(b"module")
+        (out / android.MODULE_STAMP).write_text(STAMP + "\n", encoding="ascii")
+        self.progress("compile", 1, 1)
+        return out / android.MODULE
+
+
+class AndroidCommand(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.data, self.src, self.game = root / "data", root / "src", root / "game"
+        (self.game / "PS3_GAME").mkdir(parents=True)
+        eboot = self.data / "inputs" / lift.EBOOT
+        eboot.parent.mkdir(parents=True)
+        eboot.write_bytes(b"elf")
+        (self.src / "port" / "data" / android.LISTS).mkdir(parents=True)
+        _app(self.src / android.APP, STAMP)
+        FakeCompile.fail = None
+        self.shader_failure = False
+        self.passes = []
+        for p in (mock.patch.object(cli.compile_step, "Compile", FakeCompile),
+                  mock.patch.object(cli.compile_step, "android_toolchain", lambda data, cc, ld: (["cc"], ["ld"])),
+                  mock.patch.object(cli.compile_step, "SRC", self.src),
+                  mock.patch.object(cli.pipeline, "quiet_and_awake", lambda emit: None),
+                  mock.patch.object(cli.pipeline, "_short_of_space", lambda data, phase: None),
+                  mock.patch.object(cli.android, "shaders", self.fake_shaders)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def fake_shaders(self, host, game, data, jr, progress=None, note=None):
+        self.passes.append(Path(game))
+        if self.shader_failure:
+            raise journal.StepFailed(android.STEP, f"the shader pass failed; {android.LATER}")
+        (Path(data) / "android" / android.PACK).write_bytes(b"pack")
+        progress(1, 1)
+        return True
+
+    def run_cmd(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = cli.main(["android", "--data", str(self.data), "--host", "des_host", "--game", str(self.game)])
+        return rc, out.getvalue().splitlines()
+
+    def test_the_three_phases_and_the_folder(self):
+        rc, lines = self.run_cmd()
+        self.assertEqual(rc, 0, lines)
+        self.assertIn("@plan compile shaders folder", lines)
+        for phase in android.PHASES:
+            self.assertIn(f"@step {phase} start", lines)
+        self.assertIn("@step shaders done", lines)
+        self.assertIn("@step folder done", lines)
+        folder = android.copy_folder(self.data)
+        self.assertIn(f"@file folder {folder}", lines)
+        self.assertIn("@overall 1000/1000", lines)
+        self.assertEqual(lines[-1], "@done ok")
+        self.assertEqual(self.passes, [self.game])
+        self.assertTrue((folder / android.PACK).is_file())
+        self.assertTrue((self.data / "setup" / "logs" / "android.log").is_file())
+
+    def test_a_failed_shader_pass_still_makes_the_folder_without_a_pack(self):
+        self.shader_failure = True
+        rc, lines = self.run_cmd()
+        self.assertEqual(rc, 0, lines)
+        self.assertIn("@step shaders skip", lines)
+        self.assertEqual(lines[-1], "@done ok")
+        folder = android.copy_folder(self.data)
+        self.assertTrue((folder / android.MODULE_STAMP).is_file())
+        self.assertFalse((folder / android.PACK).exists())
+
+    def test_without_setup_it_says_so_and_builds_nothing(self):
+        (self.data / "inputs" / lift.EBOOT).unlink()
+        rc, lines = self.run_cmd()
+        self.assertEqual(rc, 1)
+        self.assertIn("@error game compile Set up the game on this PC first.", lines)
+        self.assertEqual(lines[-1], "@done failed")
+        self.assertFalse((self.data / "android").exists())
+
+    def test_a_failed_compile_fails_the_run_before_the_pass(self):
+        FakeCompile.fail = "cc:ppu_000"
+        rc, lines = self.run_cmd()
+        self.assertEqual(rc, 1)
+        self.assertIn("@error step cc:ppu_000 Building the game failed on ppu_000.", lines)
+        self.assertEqual(lines[-1], "@done failed")
+        self.assertEqual(self.passes, [])
+
+    def test_an_app_for_another_module_fails_the_folder_with_its_sentence(self):
+        _app(self.src / android.APP, "cd" * 32)
+        rc, lines = self.run_cmd()
+        self.assertEqual(rc, 1)
+        self.assertIn("@error step folder The app is for another version of the game's code.", lines)
+        self.assertEqual(lines[-1], "@done failed")
+
+    def test_a_running_setup_is_left_alone(self):
+        held = cli.pipeline.lock(self.data / "setup" / "run.lock")
+        self.addCleanup(held.close)
+        rc, lines = self.run_cmd()
+        self.assertEqual(rc, 1)
+        self.assertIn("@error busy - Setup is already running.", lines)
+        self.assertFalse((self.data / "android").exists())
 
 
 if __name__ == "__main__":
