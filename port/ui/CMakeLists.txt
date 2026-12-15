@@ -131,7 +131,9 @@ endif()
 # compile lines, only its link line.
 if(WIN32)
   target_link_libraries(des_ui PRIVATE des_rmlui_backend RmlUi::RmlUi d3d11 d3d12 d3dcompiler dxgi dxguid shell32
-    ole32 user32 dbghelp uuid wevtapi winhttp setupapi ws2_32)   # (ws2_32: RecompLauncher's tcp form, launcher_link.cpp;
+    ole32 user32 dbghelp uuid wevtapi winhttp setupapi ws2_32 PortableDeviceGuids)   # (ws2_32: RecompLauncher's tcp form,
+                                                          # launcher_link.cpp; PortableDeviceGuids: the phone copy,
+                                                          # android_copy_wpd.cpp;
                                                           # dbghelp: the crash reports' minidump and stack; wevtapi:
                                                           # driver resets; winhttp: the first Python with no curl,
                                                           # setup_http.cpp; setupapi: the GPU's PCI Express link)
@@ -266,6 +268,26 @@ if(MSVC)
 endif()
 if(WIN32)
   target_link_libraries(setup_rpcs3_check PRIVATE shell32 ole32 uuid advapi32)
+endif()
+
+# The "Copy to my phone" button's core on its own (tests/android_copy_check.cpp): the plan and the copy against a phone
+# made of memory, and the Linux desktop's phone mounts against a made-up folder, under the system's temporary folder. No
+# phone is needed. The same on every platform. Built on demand:
+#   cmake --build <build> --target android_copy_check, then android_copy_check
+add_executable(android_copy_check EXCLUDE_FROM_ALL tests/android_copy_check.cpp src/android_copy.cpp
+  src/android_copy_desktop.cpp)
+target_include_directories(android_copy_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_definitions(android_copy_check PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
+if(MSVC)
+  target_compile_options(android_copy_check PRIVATE /EHsc /W3 /wd4100)
+endif()
+if(WIN32)
+  target_sources(android_copy_check PRIVATE src/android_copy_wpd.cpp)
+  target_link_libraries(android_copy_check PRIVATE ole32 uuid PortableDeviceGuids)
+else()
+  find_package(Threads REQUIRED)
+  target_sources(android_copy_check PRIVATE src/child_process.cpp)
+  target_link_libraries(android_copy_check PRIVATE Threads::Threads)
 endif()
 
 # The menus' keys on their own (tests/input_map_check.cpp): a pad's buttons as keys with the menu chord's rule, each

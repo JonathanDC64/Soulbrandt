@@ -4,6 +4,7 @@
 #include "setup_window.hpp"
 #include "path_utf8.hpp"
 
+#include "android_copy_window.hpp"
 #include "android_send.hpp"
 #include "input.hpp"
 #include "portable.hpp"
@@ -570,12 +571,18 @@ void SetupWindow::draw_done() {
         found(panel(mBody), "setup-ok", "The folder",
               std::string(android_send::kFolder) + ", with the game's code for phones. " + mTook);
         auto* steps = append(callout(mBody, "info", "Next, with your phone", ""), "setup-guide");
+        if (android_send::offered())
+            text(steps, "setup-guide-item", "Or press Copy to my phone to do steps 1 to 3 for you.");
         int n = 0;
         for (const std::string& step : android_send::steps())
             text(steps, "setup-guide-item", std::to_string(++n) + ". " + step);
         mActions = footer_row();
-        set_actions({{"Open the folder", [] { report::open_local(android_send::copy_folder()); }, Look::Primary},
-                     {"Close", [this] { close(false); }, Look::Quiet}});
+        std::vector<Action> actions;
+        if (android_send::offered()) actions.push_back({"Copy to my phone", [] { open_android_copy(); }, Look::Primary});
+        actions.push_back({"Open the folder", [] { report::open_local(android_send::copy_folder()); },
+                           android_send::offered() ? Look::Plain : Look::Primary});
+        actions.push_back({"Close", [this] { close(false); }, Look::Quiet});
+        set_actions(std::move(actions));
         set_hints({{"cross", nullptr, "Select"}, {"circle", nullptr, "Close"}});
         mShownRail.clear();
         draw_rail("Done");
