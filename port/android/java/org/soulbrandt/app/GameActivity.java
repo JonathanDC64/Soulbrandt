@@ -5,7 +5,6 @@ import android.app.ApplicationExitInfo;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -14,7 +13,6 @@ import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
-import android.provider.Settings;
 import android.system.Os;
 import android.util.Log;
 import android.util.TypedValue;
@@ -37,6 +35,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -58,16 +58,23 @@ public class GameActivity extends SDLActivity {
         // and starts the native thread.
         setupEnvironment();
         noteLastExit();   // (before the native side starts: it looks for the note at its start)
-        String[] problem = moduleProblem(getFilesDir());
+        String[] problem = startProblem(getFilesDir());
         if (problem != null) {
-            // Nothing of the game's starts: the notice says why. finish() before super.onCreate, which SDL needs
-            // called, so SDL starts no native thread; then this process ends (onDestroy), as SDL runs only once in
-            // a process. The notice has a process of its own (the manifest).
+            // Nothing of the game's starts: the notice says why and what to do. finish() before super.onCreate, which
+            // SDL needs called, so SDL starts no native thread; then this process ends (onDestroy), as SDL runs only
+            // once in a process. The notice has a process of its own (the manifest); it starts the game again in a
+            // new one once this one has ended (RestartActivity).
             mRefused = true;
-            startActivity(new Intent(this, NoticeActivity.class)
+            Intent notice = new Intent(this, NoticeActivity.class)
                     .putExtra(NoticeActivity.EXTRA_TITLE, problem[0])
-                    .putExtra(NoticeActivity.EXTRA_TEXT, problem[1]));
-            askForAllFilesAccess();   // (without it the copied files cannot be read: the same notice again)
+                    .putExtra(NoticeActivity.EXTRA_TEXT, problem[1])
+                    .putExtra(NoticeActivity.EXTRA_ACTION, problem[2])
+                    .putExtra(RestartActivity.EXTRA_PID, android.os.Process.myPid());
+            final String session = getIntent() != null ? getIntent().getStringExtra("RL_SESSION") : null;
+            if (session != null && !session.isEmpty()) {
+                notice.putExtra("RL_SESSION", session);   // (RecompLauncher's channel goes on, docs/206)
+            }
+            startActivity(notice);
             finish();
             super.onCreate(savedInstanceState);
             return;
@@ -76,10 +83,9 @@ public class GameActivity extends SDLActivity {
         sVibrator = vibrators != null ? vibrators.getDefaultVibrator() : null;
         super.onCreate(savedInstanceState);
         showPreparing();
-        askForAllFilesAccess();
     }
 
-    private boolean mRefused;   // (a module that does not fit: moduleProblem)
+    private boolean mRefused;   // (the start cannot go on: startProblem)
 
     @Override
     protected void onDestroy() {
@@ -224,7 +230,7 @@ public class GameActivity extends SDLActivity {
     private void setupEnvironment() {
         try {
             File files = getFilesDir();
-            File home = new File(Environment.getExternalStorageDirectory(), "Soulbrandt");   // (the fixed folder name)
+            File home = homeFolder();
             Os.setenv("DES_ANDROID_FILES", files.getAbsolutePath(), true);
             Os.setenv("DES_ANDROID_HOME", home.getAbsolutePath(), true);
             Os.setenv("PS3_GAME_MODULE", new File(files, "des_game.so").getAbsolutePath(), true);
@@ -245,15 +251,52 @@ public class GameActivity extends SDLActivity {
     }
 
     // ---- What the PC sent ---------------------------------------------------------------------------------------
-    // The PC's "Install on my Android device" (android_send.cpp, docs/203 section 7) puts the module, its pipeline
-    // lists, setup's prepared copies and the game in the sent folder (below). The module and the lists are copied into
-    // the app's own folder (a library loads only from there) when they differ in size or time; the game and the copies
-    // are read in place. The shader pack is one file, spv.zip: it is unpacked into the app's own folder (spv-seed) when
-    // it changes, and PS3_SPV_SEED names that folder (the runtime copies the files its device uses into its cache). A
-    // developer's knobs.txt, read later on the native side, still names other folders.
+    // The sent folder (below) is the PC's folder for the phone, which the player copies into the phone's main storage
+    // (setup's android step, docs/203 s11), or what the PC's "Install on my Android device" put there (android_send.cpp,
+    // docs/203 section 7): the module, its pipeline lists, setup's prepared copies (inputs) and the game folder, which
+    // the player copies in under any name (gameFolders). The module and the lists are copied into the app's own folder
+    // (a library loads only from there) when they differ in size or time; the game and the copies are read in place.
+    // The shader pack is one file, spv.zip: it is unpacked into the app's own folder (spv-seed) when it changes, and
+    // PS3_SPV_SEED names that folder (the runtime copies the files its device uses into its cache). A developer's
+    // knobs.txt, read later on the native side, still names other folders.
+
+    static final String SENT = "Soulbrandt-Android";   // (the fixed folder name)
+
+    private static File sentFolder() {
+        return new File(Environment.getExternalStorageDirectory(), SENT);
+    }
+
+    /** The data folder (settings, logs, problem reports, a developer's knobs.txt). */
+    private static File homeFolder() {
+        return new File(Environment.getExternalStorageDirectory(), "Soulbrandt");   // (the fixed folder name)
+    }
+
+    /** The game folders in the sent folder: each folder in it that holds PS3_GAME/PARAM.SFO, whatever its name (the
+     *  player copies theirs in as it is named; the PC's send names it "game"), and the sent folder itself when the
+     *  player copied the game folder's contents straight into it. */
+    static List<File> gameFolders(File sent) {
+        List<File> found = new ArrayList<>();
+        if (isGameFolder(sent)) {
+            found.add(sent);
+        }
+        File[] kids = sent.listFiles(File::isDirectory);
+        if (kids != null) {
+            Arrays.sort(kids);
+            for (File k : kids) {
+                if (!k.getName().equals("inputs") && !k.getName().equals("pso_index") && isGameFolder(k)) {
+                    found.add(k);
+                }
+            }
+        }
+        return found;
+    }
+
+    private static boolean isGameFolder(File f) {
+        return new File(f, "PS3_GAME/PARAM.SFO").isFile();
+    }
 
     private static void takeInSent(File files) throws Exception {
-        File sent = new File(Environment.getExternalStorageDirectory(), "Soulbrandt-Android");   // (the fixed folder name)
+        File sent = sentFolder();
         if (!sent.isDirectory()) {
             return;
         }
@@ -276,10 +319,10 @@ public class GameActivity extends SDLActivity {
         } catch (Throwable t) {
             Log.e(TAG, "taking in the sent files failed: " + t);
         }
-        File game = new File(sent, "game");
+        List<File> games = gameFolders(sent);
         File inputs = new File(sent, "inputs");
-        if (new File(game, "PS3_GAME").isDirectory() && inputs.isDirectory()) {
-            Os.setenv("PS3_VFS_ROOT", game.getAbsolutePath(), false);
+        if (games.size() == 1 && inputs.isDirectory()) {   // (none, or more than one: startProblem says so)
+            Os.setenv("PS3_VFS_ROOT", games.get(0).getAbsolutePath(), false);
             Os.setenv("PS3_EDAT_PLAIN", inputs.getAbsolutePath(), false);
             Os.setenv("DES_ANDROID_ELF", new File(inputs, "PS3_GAME/USRDIR/EBOOT.elf").getAbsolutePath(), false);
         }
@@ -380,14 +423,118 @@ public class GameActivity extends SDLActivity {
         Log.i(TAG, "took in " + from + " (" + from.length() + " bytes)");
     }
 
+    // ---- What the start needs -----------------------------------------------------------------------------------
+    // The first start, and any start the files are not right for (docs/203 s11): the app may read the phone's files
+    // (Android's All files access, which the player turns on), the sent folder is there with the module and setup's
+    // prepared copies, the module fits this app (its stamp) and one game folder is in it. Else NoticeActivity says
+    // what to do, in place of the game. A developer's knobs.txt that names the game folder (tools/android/
+    // spike_push.sh) leaves only the access and the module's stamp to check.
+
+    /** What keeps the game from starting: a title, a text and the notice's button (NoticeActivity's ACTION_*); null
+     *  when nothing does. */
+    private String[] startProblem(File files) {
+        String name = appName();
+        if (!Environment.isExternalStorageManager()) {
+            Log.w(TAG, "no all-files access: the notice asks for it");
+            return new String[] {
+                "Allow access to your files",
+                name + " reads the game files you copy to this device. Tap Allow access, turn the switch on, then "
+                        + "go back.",
+                NoticeActivity.ACTION_ACCESS,
+            };
+        }
+        File sent = sentFolder();
+        boolean developer = developerGame();
+        if (!developer && !sent.isDirectory()) {
+            Log.w(TAG, "no " + sent + ": the notice says to copy it");
+            return new String[] {
+                "Copy the game files to this device",
+                "On your PC, open " + name + " and choose Prepare for Android. Copy the folder it opens, " + SENT
+                        + ", to this device's internal storage (not an SD card), then copy your game folder into it.",
+                NoticeActivity.ACTION_RETRY,
+            };
+        }
+        if (!developer && !new File(files, "des_game.so").isFile()) {
+            if (new File(sent, "des_game.so").isFile()) {   // (there, but taking it in failed: takeInSent's log)
+                return new String[] {
+                    "The game files could not be set up",
+                    "Copying the game's code from the " + SENT + " folder into " + name + " failed. Make some room "
+                            + "on this device, then try again.",
+                    NoticeActivity.ACTION_RETRY,
+                };
+            }
+            return missing("des_game.so");
+        }
+        String[] module = moduleProblem(files, name);
+        if (module != null || developer) {
+            return module;
+        }
+        if (!new File(sent, "inputs/PS3_GAME/USRDIR/EBOOT.elf").isFile()) {
+            return missing("inputs folder");
+        }
+        List<File> games = gameFolders(sent);
+        if (games.isEmpty()) {
+            Log.w(TAG, "no game folder in " + sent);
+            return new String[] {
+                "Copy your game folder",
+                "Copy your game folder, the one with PS3_GAME in it that " + name + " uses on your PC, into the "
+                        + SENT + " folder on this device.",
+                NoticeActivity.ACTION_RETRY,
+            };
+        }
+        if (games.size() > 1) {
+            StringBuilder names = new StringBuilder();
+            for (File g : games) {
+                names.append(names.length() > 0 ? ", " : "").append(g.equals(sent) ? SENT + " itself" : g.getName());
+            }
+            Log.w(TAG, "more than one game folder in " + sent + ": " + names);
+            return new String[] {
+                "More than one game folder",
+                "The " + SENT + " folder on this device holds more than one game folder (" + names + "). Keep only "
+                        + "the one " + name + " uses on your PC.",
+                NoticeActivity.ACTION_RETRY,
+            };
+        }
+        return null;
+    }
+
+    private static String[] missing(String what) {
+        Log.w(TAG, "the sent folder has no " + what);
+        return new String[] {
+            "Some game files are missing",
+            "The " + SENT + " folder on this device has no " + what + ". Copy the folder from your PC again: a copy "
+                    + "that stopped part way leaves files out.",
+            NoticeActivity.ACTION_RETRY,
+        };
+    }
+
+    /** A developer's knobs.txt (tools/android/spike_push.sh) names the game folder itself. */
+    private static boolean developerGame() {
+        try {
+            for (String line : Files.readAllLines(new File(homeFolder(), "knobs.txt").toPath())) {
+                if (line.trim().startsWith("PS3_VFS_ROOT=")) {
+                    return true;
+                }
+            }
+        } catch (IOException e) {
+            // (no knobs.txt, or one that cannot be read: not a developer's game)
+        }
+        return false;
+    }
+
+    /** The app's shown name (PRODUCT_NAME's: build_apk.py). */
+    private String appName() {
+        return getApplicationInfo().loadLabel(getPackageManager()).toString();
+    }
+
     // ---- The game module's stamp --------------------------------------------------------------------------------
     // The PC builds the game module from the same scripts and sources as this app, and writes their stamp beside it
     // (des_game.stamp; module_stamp.py, docs/203 s10). The APK holds its own (assets/module_stamp). A module from
     // another version would start and then fail in odd ways, so the app runs none whose stamp is missing or differs.
-    // No module at all: the usual start.
+    // No module at all: the usual start (a developer's; startProblem asks the player for one).
 
-    /** Why the module in the app's folder does not fit this app, as a title and a text; null when it fits. */
-    private String[] moduleProblem(File files) {
+    /** Why the module in the app's folder does not fit this app, as startProblem's; null when it fits. */
+    private String[] moduleProblem(File files, String name) {
         if (!new File(files, "des_game.so").isFile()) {
             return null;
         }
@@ -415,11 +562,13 @@ public class GameActivity extends SDLActivity {
             return null;
         }
         Log.w(TAG, "module stamp " + have + " is not this app's " + want + ": the game does not start");
-        String name = getApplicationInfo().loadLabel(getPackageManager()).toString();   // (PRODUCT_NAME's: build_apk.py)
+        // (The PC's folder always holds a module and an app that fit each other: setup's android step checks.)
         return new String[] {
             "The game files need copying again",
-            "The game files on this device were made for another version of " + name + ". Connect this device to "
-                    + "your PC, open " + name + " there and copy the game files to it again.",
+            "The game files on this device were made for another version of " + name + ". On your PC, choose "
+                    + "Prepare for Android in " + name + " again, copy the " + SENT + " folder to this device, and "
+                    + "install the app from that folder.",
+            NoticeActivity.ACTION_RETRY,
         };
     }
 
@@ -481,7 +630,7 @@ public class GameActivity extends SDLActivity {
                 word = null;   // (closed for memory while in the background, the player in another app: no crash)
             }
             if (word != null) {
-                File reports = new File(new File(Environment.getExternalStorageDirectory(), "Soulbrandt"), "reports");   // (the fixed folder name)
+                File reports = new File(homeFolder(), "reports");
                 reports.mkdirs();
                 String description = info.getDescription();
                 String text = "reason: " + word + "\n"
@@ -509,18 +658,6 @@ public class GameActivity extends SDLActivity {
             Files.write(handled.toPath(), Long.toString(stamp).getBytes(StandardCharsets.UTF_8));
         } catch (Throwable t) {
             Log.e(TAG, "last exit note failed: " + t);
-        }
-    }
-
-    private void askForAllFilesAccess() {
-        if (Environment.isExternalStorageManager()) {
-            return;
-        }
-        try {
-            startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    Uri.parse("package:" + getPackageName())));
-        } catch (Exception e) {
-            Log.e(TAG, "all-files access screen failed: " + e);
         }
     }
 }
