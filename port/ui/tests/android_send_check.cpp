@@ -1,14 +1,14 @@
 // The Android page's send (android_send.cpp) on its own, against the one phone on USB: setup's data folder, the game
 // folder setup was given and the player's folder stubbed below. It does what the page's "Install on my Android device"
-// does: adb (the SDK's, or the pinned download into the player's folder), the server, the app, the module, the
-// pipeline lists, setup's prepared files, the game (only when the phone lacks it), the app's start.
+// does: adb (the SDK's, or the pinned download into the player's folder), the server, the app, the module and its
+// stamp, the pipeline lists, setup's prepared files, the game (only when the phone lacks it), the app's start.
 //
 //   android_send_check <setup's data folder> <the game folder> <the player's folder> [stop=<seconds>]
 //
-// Setup's data folder holds android/ (des_app.apk, des_game.so, pso_index/, spv.zip) and inputs/. stop=<seconds> presses
-// Close that long after the start and checks the page goes back to waiting, with nothing left running. Prints the
-// page's lines as they change, then "android_send_check: done", "stopped" or "failed"; exit 1 on a failure. Windows
-// only. Built on demand: cmake --build <build> --target android_send_check.
+// Setup's data folder holds android/ (des_app.apk, des_game.so, des_game.stamp, pso_index/, spv.zip) and inputs/.
+// stop=<seconds> presses Close that long after the start and checks the page goes back to waiting, with nothing left
+// running. Prints the page's lines as they change, then "android_send_check: done", "stopped" or "failed"; exit 1 on a
+// failure. Windows only. Built on demand: cmake --build <build> --target android_send_check.
 #include "android_send.hpp"
 #include "report.hpp"
 #include "setup_engine.hpp"
