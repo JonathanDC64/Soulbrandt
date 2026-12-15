@@ -2,92 +2,101 @@
 #include "android_send_window.hpp"
 
 #include "android_send.hpp"
-#include "modal.hpp"
+#include "path_utf8.hpp"
 #include "report.hpp"
+#include "setup_engine.hpp"
+#include "setup_window.hpp"
 #include "sound.hpp"
 #include "ui.hpp"
 
-#include <chrono>
 #include <memory>
 #include <string>
 #include <utility>
 
 namespace ui {
-namespace {
 
-// Before a send: what it does, and what it does not find yet.
-std::string intro() {
-    std::string text =
-        "Sends the Android app and this game to your phone or handheld over a USB cable, then starts it there. Turn "
-        "on USB debugging on it first (Settings, About phone: tap Build number 7 times; then Developer options, USB "
-        "debugging). Keep this page open until it says Done.";
-    std::string need;
-    for (const std::string& n : android_send::missing()) need += (need.empty() ? "" : ", ") + n;
-    if (!need.empty()) text += "\n\nNot found yet: " + need + ".";
-    return text;
+SetupAndroidWindow::SetupAndroidWindow() : SetupPage("setup-android") {
+    mBody = append(content(), "setup-body");
+    set_hints({{"cross", nullptr, "Select"}, {"circle", nullptr, "Back"}});
+    draw();
 }
 
-void close_page(Modal& m) {
-    android_send::stop();
-    m.pop();
+void SetupAndroidWindow::draw() {
+    using S = RailStep::State;
+    const bool ready = android_send::ready();
+    const setup::Launch launch = setup::launch_state();
+    mActions.clear();  // (their listeners go before their elements)
+    clear_children(mBody);
+    set_heading("Play on Android", "On an Android phone or handheld with Android 13 or newer. The phone's files are "
+                                   "made from the game set up on this PC.");
+    auto* box = panel(mBody);
+    if (launch.state == setup::State::Ready)
+        found(box, "setup-ok", "Your game",
+              "Set up on this PC" + (launch.game.empty() ? std::string(".") : ", from " + path_utf8(launch.game) + "."));
+    else
+        found(box, "setup-info", "Your game", "Set up the game on this PC first.");
+    if (ready)
+        found(box, "setup-ok", "The folder for your phone",
+              std::string(android_send::kFolder) + ", in " +
+                  path_utf8(std::filesystem::path(android_send::copy_folder()).make_preferred()) + ".");
+    else
+        found(box, "setup-info", "The folder for your phone",
+              "Prepare for Android builds the game's code for phones and a folder to copy onto the phone. The first "
+              "time takes a while; after that, only what changed.");
+    auto* steps = append(callout(mBody, "info", ready ? "Next, with your phone" : "Then, with your phone", ""),
+                         "setup-guide");
+    int n = 0;
+    for (const std::string& step : android_send::steps())
+        text(steps, "setup-guide-item", std::to_string(++n) + ". " + step);
+    std::vector<Action> actions;
+    if (ready)
+        actions.push_back({"Open the folder",
+                           [] {
+                               play_sound(kSoundItemChange);
+                               report::open_local(android_send::copy_folder());
+                           },
+                           Look::Primary});
+    actions.push_back({"Prepare for Android", [this] { prepare(); }, ready ? Look::Plain : Look::Primary});
+    actions.push_back({"Back", [this] { back(); }, Look::Quiet});
+    set_buttons(mActions, footer_row(), std::move(actions));
+    const bool built = launch.state == setup::State::Ready;  // (else the Android step stops at once: set up first)
+    set_rail({{"Your game", "", built ? S::Done : S::Now},
+              {"Build", built ? "Done" : "", built ? S::Done : S::Todo},
+              {"Prepare", ready ? "Done" : "", ready ? S::Done : built ? S::Now : S::Todo},
+              {"Copy to your phone", "", ready && built ? S::Now : S::Todo}});
 }
 
-// The steps as they go, read five times a second.
-class AndroidSendWindow final : public Modal {
-public:
-    explicit AndroidSendWindow(Props props) : Modal(std::move(props)) {}
+void SetupAndroidWindow::uncover() {
+    SetupPage::uncover();
+    draw();
+    if (visible() && !button_focused()) focus();
+}
 
-    void update() override {
-        const auto now = std::chrono::steady_clock::now();
-        if (now >= mNext && !pending_close()) {
-            mNext = now + std::chrono::milliseconds(200);
-            const android_send::Status s = android_send::status();
-            if (!s.lines.empty()) {
-                std::string text;
-                for (const std::string& l : s.lines) text += (text.empty() ? "" : "\n") + l;
-                if (text != mShown) {
-                    mShown = text;
-                    set_body(escape_lines(text));
-                }
-            }
-        }
-        Modal::update();
-    }
+bool SetupAndroidWindow::focus() {
+    if (asking()) return SetupPage::focus();
+    if (!mActions.empty() && mActions[0]->focus()) return true;
+    return SetupPage::focus();
+}
 
-private:
-    std::chrono::steady_clock::time_point mNext{};
-    std::string mShown;
-};
+void SetupAndroidWindow::prepare(bool cover) {
+    play_sound(kSoundWindowOpen);
+    auto window = std::make_unique<SetupWindow>(SetupWindow::Props{.command = android_send::prepare_command()});
+    if (cover) push(std::move(window));
+    else push_document(std::move(window));
+}
 
-}  // namespace
+std::vector<std::vector<Button*>> SetupAndroidWindow::nav_lines() const {
+    return {line(mActions)};
+}
 
-void open_android_send() {
-    push_document(std::make_unique<AndroidSendWindow>(Modal::Props{
-        .title = "Android",
-        .bodyRml = escape_lines(intro()),
-        .actions = {ModalAction{.label = "Install on my Android device",
-                                .onPressed =
-                                    [](Modal&) {
-                                        play_sound(kSoundItemEnable);
-                                        android_send::start();
-                                    },
-                                .isDisabled =
-                                    [] { return android_send::status().state == android_send::State::Running; }},
-                    ModalAction{.label = "I'll copy it myself",
-                                .onPressed =
-                                    [](Modal&) {
-                                        play_sound(kSoundItemChange);
-                                        report::open_local(android_send::folder());
-                                    }},
-                    ModalAction{.label = "Close",
-                                .onPressed =
-                                    [](Modal& m) {
-                                        play_sound(kSoundWindowClose);
-                                        close_page(m);
-                                    }}},
-        .onDismiss = close_page,
-        .isVertical = true,
-    }));
+void SetupAndroidWindow::back() {
+    play_sound(kSoundWindowClose);
+    pop();
+}
+
+void open_android_send(bool prepare_now) {
+    Document& page = push_document(std::make_unique<SetupAndroidWindow>());
+    if (prepare_now) static_cast<SetupAndroidWindow&>(page).prepare(false);
 }
 
 }  // namespace ui

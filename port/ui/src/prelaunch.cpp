@@ -198,9 +198,9 @@ void Prelaunch::build_menu_buttons() {
     });
     apply_intro_animation(mMenuButtons.back()->root(), "delay-5");
 
-    // Only once setup's data folder has an android/ folder (setup's Android build): send the app and the game to a
-    // phone (docs/203 section 7).
-    if (android_send::available()) {
+    // The game on an Android phone (docs/203 section 11): setup's "Play on Android" screen (its Prepare for Android,
+    // then the copy by hand), from the game built here.
+    if (android_send::offered()) {
         mMenuButtons.push_back(std::make_unique<Button>(menuList, "Android"));
         mMenuButtons.back()->on_pressed([] {
             play_sound(kSoundWindowOpen);

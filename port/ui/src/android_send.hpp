@@ -1,7 +1,8 @@
-// Written for Demon's Souls. "Install on my Android device" (docs/203 section 7): the PC sends the Android app, the
-// game's module for phones, its pipeline lists, the prepared copies and the game folder to a phone on USB with adb,
-// then starts the app. adb is the Android SDK's when this PC has one, else Google's platform-tools, downloaded on
-// first use and checked against a pinned size and SHA-256 (never bundled). Not on Android itself.
+// Written for Demon's Souls. The start screen's Android page (docs/203 section 11): "Prepare for Android" runs setup's
+// Android step (`des_setup android`, tools/setup/des_setup/android.py: the game's code for phones, the shader pack and
+// the folder for the phone), then the player copies that folder onto the phone by hand and installs the app from it.
+// No USB debugging and no adb on the player's side (docs/203 section 9): the developer scripts (tools/android/) keep
+// those. Windows and Linux; not on Android itself, nor on the Mac yet (docs/203 section 8).
 #pragma once
 
 #include <filesystem>
@@ -10,24 +11,18 @@
 
 namespace ui::android_send {
 
-// Setup's android/ folder: des_app.apk, des_game.so and its stamp (des_game.stamp), pso_index/ and spv.zip (the
-// shader pack, one file, optional; setup's Android build fills it).
-std::filesystem::path folder();
-// The folder is there: the start screen shows its Android row.
-bool available();
-// What a send needs and does not find, each in a few words for the player; empty when all is there.
-std::vector<std::string> missing();
+// The folder the player copies onto the phone, named as the app looks for it there (GameActivity.java).
+inline constexpr char kFolder[] = "Soulbrandt-Android";  // (the fixed folder name)
 
-enum class State { Idle, Running, Done, Failed };
-struct Status {
-    State state = State::Idle;
-    std::vector<std::string> lines;  // one per step, oldest first; the last is the step running (or why it failed)
-};
-
-// Starts the steps on a thread of their own; nothing when they run already.
-void start();
-// Ends the steps, and the adb server they started (the page's Close). Waits for the thread.
-void stop();
-Status status();
+// The start screen has the Android row.
+bool offered();
+// Setup's data folder's android/copy-to-phone, which holds the one folder kFolder: the folder the page opens.
+std::filesystem::path copy_folder();
+// kFolder is made: its stamp is in it (setup copies the stamp last).
+bool ready();
+// The engine's command for Prepare for Android (SetupWindow::Props::command).
+std::vector<std::string> prepare_command();
+// What the player does after it, a sentence each, in order.
+std::vector<std::string> steps();
 
 }  // namespace ui::android_send

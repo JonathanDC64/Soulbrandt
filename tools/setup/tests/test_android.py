@@ -202,7 +202,7 @@ class CopyFolder(unittest.TestCase):
     def test_the_name_is_the_apps_folder_on_the_phone(self):
         root = Path(__file__).resolve().parents[3]
         for f in (root / "port" / "android" / "java" / "org" / "soulbrandt" / "app" / "GameActivity.java",
-                  root / "port" / "ui" / "src" / "android_send.cpp"):
+                  root / "port" / "ui" / "src" / "android_send.hpp"):
             self.assertIn(android.FOLDER + '"', f.read_text(encoding="utf-8"), f.name)
 
     def test_a_second_fill_copies_only_the_stamp(self):

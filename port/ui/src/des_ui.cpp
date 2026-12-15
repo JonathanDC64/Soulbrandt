@@ -674,13 +674,19 @@ void push_setup(const char* open) {
         return;
     }
     const std::function<void()> onPlay = sSetupOnly ? std::function<void()>(play_from_setup) : nullptr;
-    if (open && !std::strcmp(open, "setup-run")) {
-        ui::push_document(std::make_unique<ui::SetupWindow>(
-            ui::SetupWindow::Props{.request = ui::setup::request_from_env(), .onPlay = onPlay}));
+    if (open && (!std::strcmp(open, "setup-run") || !std::strcmp(open, "setup-run-android"))) {
+        // (setup-run-android: as after "Where will you play?"'s Android phone: the build, then Prepare for Android)
+        ui::push_document(std::make_unique<ui::SetupWindow>(ui::SetupWindow::Props{
+            .request = ui::setup::request_from_env(),
+            .onPlay = onPlay,
+            .thenCommand = !std::strcmp(open, "setup-run-android") ? ui::android_send::prepare_command()
+                                                                    : std::vector<std::string>{}}));
         return;
     }
-    ui::push_document(std::make_unique<ui::SetupStartWindow>(
+    ui::Document& start = ui::push_document(std::make_unique<ui::SetupStartWindow>(
         ui::SetupStartWindow::Props{.request = ui::setup::request_from_env(), .onPlay = onPlay}));
+    // (a test: the start screen's Start pressed, "Where will you play?" over it)
+    if (open && !std::strcmp(open, "setup-place")) static_cast<ui::SetupStartWindow&>(start).open_start();
     // The update, or going back, that the game's start screen asked for (updates.hpp's restart_into), over setup's
     // start screen, which shows once it closes.
     const bool update = open && !std::strcmp(open, "update-run"), back = open && !std::strcmp(open, "update-back");
@@ -691,11 +697,10 @@ void push_setup(const char* open) {
         ui::push_document(std::make_unique<ui::UpdateWindow>(ui::UpdateWindow::Props{
             .open = back ? ui::UpdateWindow::Open::Back : ui::UpdateWindow::Open::Update, .release = release}));
     }
-    // (a test: the Android page over it, as the start screen's Android row opens it; -run presses its Install at once)
-    if (open && !std::strncmp(open, "android-send", 12)) {
-        ui::open_android_send();
-        if (!std::strcmp(open, "android-send-run")) ui::android_send::start();
-    }
+    // (a test: "Play on Android" over it, as the start screen's Android row opens it; android-prepare presses its
+    // Prepare for Android at once)
+    if (open && (!std::strcmp(open, "android") || !std::strcmp(open, "android-prepare")))
+        ui::open_android_send(!std::strcmp(open, "android-prepare"));
 }
 
 // Off Windows, the crash dialog's process (crash_report.hpp's dialog_process: DES_UI_OPEN=crash-dialog, started by
@@ -712,8 +717,9 @@ bool crash_dialog_process() {
 // DES_UI_OPEN's values that open setup's screens alone (des_ui_launch): no game below them.
 bool setup_only_open(const char* open) {
     return open && (!std::strcmp(open, "setup") || !std::strcmp(open, "setup-run") ||
+                    !std::strcmp(open, "setup-run-android") || !std::strcmp(open, "setup-place") ||
                     !std::strcmp(open, "update-run") || !std::strcmp(open, "update-back") ||
-                    !std::strcmp(open, "android-send") || !std::strcmp(open, "android-send-run"));
+                    !std::strcmp(open, "android") || !std::strcmp(open, "android-prepare"));
 }
 
 void push_documents() {
@@ -746,8 +752,10 @@ void push_documents() {
     // check, then the restart; coop-settings is co-op's settings alone, as the Co-op window's Settings opens them).
     // setup is setup's start screen over the game (docs/88: its own window comes with the split host), with
     // DES_SETUP_GAME's folders to begin with; setup-run runs the setup engine at once, on those folders.
-    // android-send and android-send-run (setup alone, push_setup) are the start screen's Android page over setup's
-    // start screen; -run starts sending at once.
+    // setup-place is "Where will you play?" over setup's start screen (its Start pressed); setup-run-android is
+    // setup-run with Prepare for Android after the build (that screen's Android phone). android and android-prepare
+    // (setup alone, push_setup) are "Play on Android" over setup's start screen; android-prepare runs its Prepare for
+    // Android at once.
     if (const char* open = std::getenv("DES_UI_OPEN"); open && *open) {
         if (!std::strcmp(open, "menu")) open_menu_bar();
         else if (!std::strcmp(open, "settings")) {
