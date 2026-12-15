@@ -205,7 +205,8 @@ void SetupWindow::stop_run() {
 
 void SetupWindow::finish() {
     const std::string& r = mStatus.result;
-    if (r == "ok" && !mProps.thenCommand.empty()) {  // (the build is done: the next command in this screen)
+    // The build is done: the next command in this screen (not after Stop, even when the build ended first).
+    if (r == "ok" && !mProps.thenCommand.empty() && mPhase == Phase::Running) {
         std::fprintf(stderr, "[setup] the run ended: ok, then %s\n", mProps.thenCommand.front().c_str());
         mProps.command = std::exchange(mProps.thenCommand, {});
         start();

@@ -58,8 +58,9 @@ void SetupAndroidWindow::draw() {
     actions.push_back({"Prepare for Android", [this] { prepare(); }, ready ? Look::Plain : Look::Primary});
     actions.push_back({"Back", [this] { back(); }, Look::Quiet});
     set_buttons(mActions, footer_row(), std::move(actions));
-    set_rail({{"Your game", "", S::Done},
-              {"Build", "Done", S::Done},
+    const bool built = launch.state == setup::State::Ready;  // (else the Android step stops at once: set up first)
+    set_rail({{"Your game", "", built ? S::Done : S::Now},
+              {"Build", built ? "Done" : "", built ? S::Done : S::Todo},
               {"Prepare", ready ? "Done" : "", ready ? S::Done : S::Now},
               {"Copy to your phone", "", ready ? S::Now : S::Todo}});
 }
