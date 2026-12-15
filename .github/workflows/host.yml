@@ -452,6 +452,15 @@ jobs:
           cmake --build build/host --target discord_check
           build/host/ui/discord_check.exe
 
+      # RecompLauncher's achievements channel on its own (port/ui/tests/launcher_check.cpp): the lines sent, and an
+      # exchange with a stand-in for the launcher on a pipe and on 127.0.0.1 (docs/206). Linux runs it below on a
+      # Unix socket.
+      - name: RecompLauncher's achievements channel
+        shell: bash
+        run: |
+          cmake --build build/host --target launcher_check
+          build/host/ui/launcher_check.exe
+
       # Internet addresses out of a report (port/ui/tests/report_addresses_check.cpp): which numbers are hidden.
       - name: Addresses out of a report
         shell: bash
@@ -1073,6 +1082,12 @@ jobs:
         run: |
           cmake --build build/host --target discord_check
           build/host/ui/discord_check
+
+      # RecompLauncher's achievements channel, as on Windows above: on a Unix socket and on 127.0.0.1.
+      - name: RecompLauncher's achievements channel
+        run: |
+          cmake --build build/host --target launcher_check
+          build/host/ui/launcher_check
 
       # Internet addresses out of a report, as on Windows above.
       - name: Addresses out of a report
