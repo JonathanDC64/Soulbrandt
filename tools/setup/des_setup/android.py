@@ -34,8 +34,13 @@ STEP = "android:shaders"
 VARIANTS = (1, 0)           # (the fetch clamp: 1 first)
 STAMP = re.compile(r"edits=([0-9]+)\.([0-9]+)\.([0-9]+)")
 LATER = "the phone prepares its shaders at its first start"
+# This PC's own knobs, which stay out of the pass. Run from the PC's start screen, the engine has the game's
+# environment, with the settings rows in it (graphics features and the like), and they would change the shaders the
+# pass makes for the phone. The pass gets only the phone's (_pass_env).
+PC_KNOBS = ("RSX_", "DES_", "PS3_")
 
-# The folder the player copies (fill): named as the app's folder on the phone (GameActivity's, android_send.cpp's).
+# The folder the player copies (fill): named as the app's folder on the phone (GameActivity's; the PC's Android
+# page, android_send, names it too).
 FOLDER = "Soulbrandt-Android"   # (the fixed folder name)
 COPY = "copy-to-phone"          # (its parent, in <data>/android)
 MODULE, MODULE_STAMP, PACK, LISTS = "des_game.so", "des_game.stamp", "spv.zip", "pso_index"
@@ -57,13 +62,19 @@ def _fingerprint(host: Path, eboot: Path, variants):
                                list(variants))
 
 
+def _pass_env(clamp, cache: Path) -> dict:
+    """The pass's environment: this one without this PC's own knobs (PC_KNOBS), then the phone's."""
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(PC_KNOBS)}
+    env.update(RSX_BACKEND="vulkan", RSX_VF_LEAN="1", RSX_SPV_FETCH_CLAMP=str(clamp), PS3_SHADER_CACHE=str(cache))
+    return env
+
+
 def _pass(prog, host: Path, game, eboot: Path, data: Path, clamp, logs: Path, progress):
     """One variant's run of the host's shader pass. Returns its cache folder."""
     cache = cache_dir(data, clamp)
     cache.mkdir(parents=True, exist_ok=True)
     log = logs / f"android_shaders_{clamp}.log"
-    env = dict(os.environ, RSX_BACKEND="vulkan", RSX_VF_LEAN="1", RSX_SPV_FETCH_CLAMP=str(clamp),
-               PS3_SHADER_CACHE=str(cache))
+    env = _pass_env(clamp, cache)
     cmd = prog + ["--shaders", str(game), str(eboot)]
     rc = None
     try:

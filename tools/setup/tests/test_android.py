@@ -1,5 +1,5 @@
-"""Tests for the Android shader pack (des_setup/android.py) with a fake host: both variants run with their env, the
-pack is one zip with both variants' files, a host that ignores the clamp is refused, a second run is skipped, and a
+"""Tests for the Android shader pack (des_setup/android.py) with a fake host: both variants run with their env (and
+none of this PC's own knobs), the pack is one zip with both variants' files, a host that ignores the clamp is refused, a second run is skipped, and a
 failed pass leaves no pack and no done step. Then the folder the player copies onto the phone (android.fill) and the
 android command that makes it (its phases and lines, with the compile and the pass stood in for).
 
@@ -60,6 +60,19 @@ class AndroidShaders(unittest.TestCase):
         self.assertTrue((self.data / "build" / "spv-android-0" / "gpu" / "precompile_spv.stamp").is_file())
         self.assertTrue((self.data / "setup" / "logs" / "android_shaders_1.log").is_file())
         self.assertTrue((self.data / "setup" / "logs" / "android_shaders_0.log").is_file())
+
+    def test_this_pcs_own_knobs_stay_out_of_the_pass(self):
+        # (run from the PC's start screen: the engine has the game's environment, with its settings rows in it)
+        pc = {"RSX_AO": "1", "RSX_BACKEND": "d3d12", "RSX_VF_LEAN": "0", "DES_UI_OPEN": "android-prepare",
+              "PS3_VFS_ROOT": "x"}
+        with mock.patch.dict(os.environ, pc):
+            self.assertTrue(self.run_pass())
+        runs = self.runs()
+        self.assertEqual(len(runs), 2)
+        self.assertTrue(runs[0].startswith("1 vulkan 1 "), runs[0])
+        self.assertTrue(runs[1].startswith("0 vulkan 1 "), runs[1])
+        for run in runs:                        # (FAKE_HOST_LOG and FAKE_HOST_MODE got through: the log is there)
+            self.assertTrue(run.endswith(" PS3_SHADER_CACHE,RSX_BACKEND,RSX_SPV_FETCH_CLAMP,RSX_VF_LEAN"), run)
 
     def test_the_pack_holds_both_variants_and_the_caches_stay_whole(self):
         seen = []
