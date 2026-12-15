@@ -259,98 +259,116 @@ Result run(Target& phone, const std::vector<SrcFile>& source, const std::string&
     return result;
 }
 
-Copier::Copier(std::unique_ptr<Backend> backend, fs::path source)
-    : mBackend(std::move(backend)), mSource(std::move(source)) {}
+struct Copier::State {
+    std::shared_ptr<Backend> backend;  // (shared by the attempts of one Copier)
+    std::filesystem::path source;
+    std::atomic<bool> cancel{false};
+    mutable std::mutex lock;
+    Status status;
+    std::vector<Candidate> phones;
+};
 
-Copier::~Copier() {
-    mCancel = true;
-    join();
+Copier::Copier(std::unique_ptr<Backend> backend, fs::path source) : mState(std::make_shared<State>()) {
+    mState->backend = std::move(backend);
+    mState->source = std::move(source);
 }
 
-void Copier::join() {
-    if (mThread.joinable()) mThread.join();
+Copier::~Copier() {
+    mState->cancel = true;
+    if (mThread.joinable()) mThread.detach();  // (it may be waiting on the phone: it ends when its call returns)
 }
 
 void Copier::start() {
-    join();
-    {
-        std::lock_guard<std::mutex> lock(mLock);
-        mStatus = {};
-        mStatus.phase = Phase::Finding;
+    if (mThread.joinable()) {  // an earlier start: stopped and let go, the new one gets a state of its own
+        mState->cancel = true;
+        mThread.detach();
+        auto fresh = std::make_shared<State>();
+        fresh->backend = mState->backend;
+        fresh->source = mState->source;
+        mState = std::move(fresh);
     }
-    mCancel = false;
-    mThread = std::thread([this] { find_thread(); });
+    {
+        std::lock_guard<std::mutex> lock(mState->lock);
+        mState->status = {};
+        mState->status.phase = Phase::Finding;
+    }
+    mState->cancel = false;
+    mThread = std::thread([state = mState] { find_thread(state); });
 }
 
 void Copier::choose(size_t index) {
     std::string id;
     {
-        std::lock_guard<std::mutex> lock(mLock);
-        if (mStatus.phase != Phase::Choosing || index >= mPhones.size()) return;
-        id = mPhones[index].id;
-        mStatus.phase = Phase::Copying;
+        std::lock_guard<std::mutex> lock(mState->lock);
+        if (mState->status.phase != Phase::Choosing || index >= mState->phones.size()) return;
+        id = mState->phones[index].id;
+        mState->status.phase = Phase::Copying;
+        mState->status.phone = mState->phones[index].name;
     }
-    join();
-    mThread = std::thread([this, id] { copy_thread(id); });
+    if (mThread.joinable()) mThread.detach();  // (the find thread has set Choosing and is returning)
+    mThread = std::thread([state = mState, id] { copy_thread(state, id); });
 }
 
 void Copier::cancel() {
-    mCancel = true;
+    mState->cancel = true;
 }
 
 Copier::Status Copier::status() const {
-    std::lock_guard<std::mutex> lock(mLock);
-    return mStatus;
+    std::lock_guard<std::mutex> lock(mState->lock);
+    return mState->status;
 }
 
-void Copier::find_thread() {
+void Copier::find_thread(std::shared_ptr<State> state) {
     [[maybe_unused]] ThreadScope com;
     Found found;
-    if (mBackend) found = mBackend->find();
+    if (state->backend) found = state->backend->find();
     else found.problem = Problem::NoFolderView;
     std::string id;
     {
-        std::lock_guard<std::mutex> lock(mLock);
-        if (mCancel) {
-            mStatus.phase = Phase::Stopped;
-            mStatus.result.problem = Problem::Cancelled;
+        std::lock_guard<std::mutex> lock(state->lock);
+        if (state->cancel) {
+            state->status.phase = Phase::Stopped;
+            state->status.result.problem = Problem::Cancelled;
             return;
         }
         if (found.problem != Problem::None || found.phones.empty()) {
-            mStatus.phase = Phase::Stopped;
-            mStatus.result.problem = found.problem != Problem::None ? found.problem : Problem::NoPhone;
+            state->status.phase = Phase::Stopped;
+            state->status.result.problem = found.problem != Problem::None ? found.problem : Problem::NoPhone;
             return;
         }
-        mPhones = found.phones;
-        if (mPhones.size() > 1) {
-            mStatus.phase = Phase::Choosing;
-            for (const Candidate& c : mPhones) mStatus.phones.push_back(c.name);
+        state->phones = found.phones;
+        if (state->phones.size() > 1) {
+            state->status.phase = Phase::Choosing;
+            for (const Candidate& c : state->phones) state->status.phones.push_back(c.name);
             return;
         }
-        mStatus.phase = Phase::Copying;
-        id = mPhones[0].id;
+        state->status.phase = Phase::Copying;
+        state->status.phone = state->phones[0].name;
+        id = state->phones[0].id;
     }
-    copy_thread(id);
+    copy_thread(state, id);
 }
 
-void Copier::copy_thread(std::string id) {
+void Copier::copy_thread(std::shared_ptr<State> state, std::string id) {
     [[maybe_unused]] ThreadScope com;
     auto stop = [&](Result r) {
-        std::lock_guard<std::mutex> lock(mLock);
-        mStatus.phase = r.problem == Problem::None ? Phase::Done : Phase::Stopped;
-        mStatus.result = std::move(r);
+        std::lock_guard<std::mutex> lock(state->lock);
+        state->status.phase = r.problem == Problem::None ? Phase::Done : Phase::Stopped;
+        state->status.result = std::move(r);
     };
     std::vector<SrcFile> source;
-    if (!scan_source(mSource, source) || source.empty()) return stop({Problem::NoSource});
-    std::unique_ptr<Target> phone = mBackend->open(id);
+    if (!scan_source(state->source, source) || source.empty()) return stop({Problem::NoSource});
+    std::unique_ptr<Target> phone = state->backend->open(id);  // (may wait on the phone)
+    if (state->cancel) return stop({Problem::Cancelled});
     if (!phone) return stop({Problem::NoStorage});
-    const std::string folder = path_utf8(mSource.filename());
+    const std::string folder = path_utf8(state->source.filename());
     Result r = run(*phone, source, folder,
-                   [this](const Progress& p) {
-                       std::lock_guard<std::mutex> lock(mLock);
-                       mStatus.progress = p;
+                   [&state](const Progress& p) {
+                       std::lock_guard<std::mutex> lock(state->lock);
+                       state->status.progress = p;
+                       state->status.answered = true;  // (the first report comes after the phone's first answers)
                    },
-                   mCancel);
+                   state->cancel);
     phone.reset();
     stop(std::move(r));
 }
