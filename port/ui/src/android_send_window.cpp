@@ -1,6 +1,7 @@
 // Written for Demon's Souls (android_send_window.hpp).
 #include "android_send_window.hpp"
 
+#include "android_copy_window.hpp"
 #include "android_send.hpp"
 #include "path_utf8.hpp"
 #include "report.hpp"
@@ -45,17 +46,21 @@ void SetupAndroidWindow::draw() {
               "phone. The first time takes a while; after that, only what changed.");
     auto* steps = append(callout(mBody, "info", ready ? "Next, with your phone" : "Then, with your phone", ""),
                          "setup-guide");
+    if (ready && android_send::offered())
+        text(steps, "setup-guide-item", "Or press Copy to my phone to do steps 1 to 3 for you.");
     int n = 0;
     for (const std::string& step : android_send::steps())
         text(steps, "setup-guide-item", std::to_string(++n) + ". " + step);
     std::vector<Action> actions;
+    if (ready && android_send::offered())
+        actions.push_back({"Copy to my phone", [] { open_android_copy(); }, Look::Primary});
     if (ready)
         actions.push_back({"Open the folder",
                            [] {
                                play_sound(kSoundItemChange);
                                report::open_local(android_send::copy_folder());
                            },
-                           Look::Primary});
+                           android_send::offered() ? Look::Plain : Look::Primary});
     actions.push_back({"Prepare for Android", [this] { prepare(); }, ready ? Look::Plain : Look::Primary});
     actions.push_back({"Back", [this] { back(); }, Look::Quiet});
     set_buttons(mActions, footer_row(), std::move(actions));
