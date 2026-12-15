@@ -86,6 +86,9 @@ private:
     bool mOpen = false;
 };
 
+// What "Where will you play?" picked (docs/203): the PC alone, the phone alone (the PC's part is not built), or both.
+enum class Place { ThisPc, AndroidOnly, Both };
+
 // 1. The start screen: where setup stands, and the one thing to do about it (docs/88 section 3): Start, Resume setup
 // (or Start over), Update now, Repair, Choose the game folder, or Play (and Play on Android beside it, where there is an
 // Android version); then Settings and Quit.
@@ -117,29 +120,29 @@ private:
     void open_update();
     void open_source();
     void open_folder();
-    void run(setup::Request request, bool android = false);
+    void run(setup::Request request, Place place = Place::ThisPc);
     void play();
     void ask_quit();
 
     Props mProps;
     setup::Launch mLaunch;
     Rml::Element* mBody = nullptr;
-    Buttons mMain, mMore, mFolderButton;
+    Buttons mMain, mMore, mFolderButton, mCards;  // (mCards: "Where will you play?" again, after Android only)
     std::string mUpdateShown;  // the newer release the screen shows (updates.hpp); empty: none
     BuildFolderPick mFolderPick;
     std::string mFolderProblem;  // the last pick's, until the next
 };
 
 // 1b. "Where will you play?" (docs/203 section 11), after the start screen's Start where there is an Android version
-// (android_send::offered): this PC, or an Android phone or handheld. Both open "Where is your game?" and build the game
-// for this PC; the phone's then has the build go on to Prepare for Android, whose last page shows the copy steps and
-// Open the folder in place of Play. A game set up already reaches the same from "Play on Android"
-// (android_send_window.hpp).
+// (android_send::offered): this PC, an Android phone or handheld, or both. Each opens "Where is your game?"; This PC and
+// Both build the game for this PC, and the phone's part has the build go on to Prepare for Android, whose last page
+// shows the copy steps and Open the folder in place of Play. Android only skips the PC's build. A game set up already
+// reaches the same from "Play on Android" (android_send_window.hpp).
 class SetupPlaceWindow : public SetupPage {
 public:
     struct Props {
         setup::Request request;
-        std::function<void(setup::Request, bool android)> onStart;  // the folders are checked: run setup with them
+        std::function<void(setup::Request, Place)> onStart;  // the folders are checked: run setup with them
     };
 
     explicit SetupPlaceWindow(Props props);
@@ -149,7 +152,7 @@ protected:
     void back() override;
 
 private:
-    void open_source(bool android);
+    void open_source(Place place);
 
     Props mProps;
     Buttons mCards, mActions;

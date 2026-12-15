@@ -674,13 +674,17 @@ void push_setup(const char* open) {
         return;
     }
     const std::function<void()> onPlay = sSetupOnly ? std::function<void()>(play_from_setup) : nullptr;
-    if (open && (!std::strcmp(open, "setup-run") || !std::strcmp(open, "setup-run-android"))) {
-        // (setup-run-android: as after "Where will you play?"'s Android phone: the build, then Prepare for Android)
+    if (open && (!std::strcmp(open, "setup-run") || !std::strcmp(open, "setup-run-android") ||
+                 !std::strcmp(open, "setup-run-android-only"))) {
+        // (setup-run-android: as after "Where will you play?"'s Both: the build, then Prepare for Android;
+        // setup-run-android-only: its Android only: no PC module, then Prepare for Android)
+        const bool android = std::strcmp(open, "setup-run") != 0;
+        ui::setup::Request request = ui::setup::request_from_env();
+        request.pc = std::strcmp(open, "setup-run-android-only") != 0;
         ui::push_document(std::make_unique<ui::SetupWindow>(ui::SetupWindow::Props{
-            .request = ui::setup::request_from_env(),
+            .request = std::move(request),
             .onPlay = onPlay,
-            .thenCommand = !std::strcmp(open, "setup-run-android") ? ui::android_send::prepare_command()
-                                                                    : std::vector<std::string>{}}));
+            .thenCommand = android ? ui::android_send::prepare_command() : std::vector<std::string>{}}));
         return;
     }
     ui::Document& start = ui::push_document(std::make_unique<ui::SetupStartWindow>(
@@ -717,7 +721,8 @@ bool crash_dialog_process() {
 // DES_UI_OPEN's values that open setup's screens alone (des_ui_launch): no game below them.
 bool setup_only_open(const char* open) {
     return open && (!std::strcmp(open, "setup") || !std::strcmp(open, "setup-run") ||
-                    !std::strcmp(open, "setup-run-android") || !std::strcmp(open, "setup-place") ||
+                    !std::strcmp(open, "setup-run-android") || !std::strcmp(open, "setup-run-android-only") ||
+                    !std::strcmp(open, "setup-place") ||
                     !std::strcmp(open, "update-run") || !std::strcmp(open, "update-back") ||
                     !std::strcmp(open, "android") || !std::strcmp(open, "android-prepare"));
 }
@@ -753,7 +758,8 @@ void push_documents() {
     // setup is setup's start screen over the game (docs/88: its own window comes with the split host), with
     // DES_SETUP_GAME's folders to begin with; setup-run runs the setup engine at once, on those folders.
     // setup-place is "Where will you play?" over setup's start screen (its Start pressed); setup-run-android is
-    // setup-run with Prepare for Android after the build (that screen's Android phone). android and android-prepare
+    // setup-run with Prepare for Android after the build (that screen's Both); setup-run-android-only is the same
+    // without the PC's build (its Android only). android and android-prepare
     // (setup alone, push_setup) are "Play on Android" over setup's start screen; android-prepare runs its Prepare for
     // Android at once.
     if (const char* open = std::getenv("DES_UI_OPEN"); open && *open) {

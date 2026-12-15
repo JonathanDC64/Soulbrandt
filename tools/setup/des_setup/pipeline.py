@@ -45,6 +45,8 @@ from . import disc, eboot_mods, exe_icon
 from . import fetch, firmware, game_update, gamefiles, journal, lift, protocol, rpcs3, rpcs3_import, rpcs3_library
 
 READY = "ready.txt"
+ANDROID_ONLY = "android-only.txt"   # in setup/: the last run built only what the phone needs (--no-pc, docs/203)
+PC_PHASES = ("compile", "import", "shaders")   # what "Android only" skips
 REQUEST = "request.json"
 CHOICE = "setup-folder.txt"        # in the usual folder: the build folder the player chose (the host's kChoiceFile)
 UNLOCK = "unlock"                  # setup/unlock: the unlock's copies, RPCS3's folder, then its outputs until the stage
@@ -150,8 +152,13 @@ def write_ready(data: Path, fields: dict):
 
 
 def read_ready(data: Path):
+    return read_key_values(data / "setup" / READY)
+
+
+def read_key_values(path: Path):
+    """A key=value file of setup's (ready.txt, android-only.txt); None when it cannot be read."""
     try:
-        text = (data / "setup" / READY).read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8")
     except OSError:
         return None
     out = {}
@@ -815,7 +822,7 @@ def _classify(phase, e: journal.StepFailed):
 def run(data, request=None, app="", jobs=0, check_only=False, emit=None, src=None, table=None,
         manifest=None, phases=None, compile_fn=None, quiet=True, cc=None, ld=None, unlock_only=False,
         rpcs3_path=None, unlock_kw=None, host=None, imports=None, no_import=False, gamedata=None,
-        from_library=False, disc_anyway=False) -> int:
+        from_library=False, disc_anyway=False, no_pc=False) -> int:
     """Every phase in order (or only the check), with the protocol on `emit`.
     request: make_request's dict, or None for the one the last run saved. app: the
     host's version, recorded in ready.txt (a new version is set up again). cc, ld:
@@ -832,6 +839,7 @@ def run(data, request=None, app="", jobs=0, check_only=False, emit=None, src=Non
     from_library: the game is the one in RPCS3's library, not request's.
     disc_anyway: build although files of the disc copy are missing or changed (disc.py), as the player chose; kept
     in request.json for that game folder.
+    no_pc: "Android only" (docs/203): no PC module, no RPCS3 import, no PC shader pass; setup/android-only.txt says so.
     Returns the exit status: 0 done, 1 something to fix or a failure."""
     data = Path(data)
     emit = emit or protocol.Emitter()
@@ -849,7 +857,7 @@ def run(data, request=None, app="", jobs=0, check_only=False, emit=None, src=Non
         emit.setup()
         req = _request(data, request, rpcs3_path, imports, no_import, gamedata, from_library, disc_anyway)
         return _run(data, req, app, jobs, check_only, emit, src, table, manifest, phases, compile_fn, quiet, cc, ld,
-                    unlock_only, unlock_kw, host, gamedata, from_library)
+                    unlock_only, unlock_kw, host, gamedata, from_library, no_pc)
     finally:
         emit.close()
         held.close()
@@ -903,7 +911,7 @@ def _request(data, request, rpcs3_path, imports, no_import, gamedata, from_libra
 
 
 def _run(data, req, app, jobs, check_only, emit, src, table, manifest, phases, compile_fn, quiet, cc, ld,
-         unlock_only, unlock_kw, host, gamedata, from_library) -> int:
+         unlock_only, unlock_kw, host, gamedata, from_library, no_pc=False) -> int:
     if quiet:
         quiet_and_awake(emit)
     if not req.get("game") and not (from_library and req.get("rpcs3")):
@@ -914,12 +922,21 @@ def _run(data, req, app, jobs, check_only, emit, src, table, manifest, phases, c
     importing = route and bool(rpcs3_import.items(req))
     plan = (["check"] if check_only else ["check", "unlock"] if unlock_only
             else list(phases or default_phases(route, importing)))
+    if no_pc and not (check_only or unlock_only):
+        plan = [p for p in plan if p not in PC_PHASES]
     assert plan[0] == "check", plan
     unlocks = route and (check_only or from_library or "unlock" in plan)   # the unlock makes what the check misses
     ready_after_import = importing and "import" in plan
     emit.plan(plan)
     if not check_only and (data / "setup" / READY).exists():
         (data / "setup" / READY).unlink()            # not ready while a run is under way
+    if not (check_only or unlock_only):
+        marker = data / "setup" / ANDROID_ONLY       # which part of the setup the player asked for
+        if no_pc:   # (done=1 once the run ends well; app: the version it is made for, as in ready.txt)
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(f"format=1\napp={app}\n", encoding="utf-8")
+        elif marker.exists():
+            marker.unlink()
     jr = journal.Journal(data / "setup" / "journal.json")
     total = Overall(plan, emit)
     rep, module, ready, phase = None, None, None, plan[0]
@@ -1029,7 +1046,10 @@ def _run(data, req, app, jobs, check_only, emit, src, table, manifest, phases, c
                 _note_base(data, src or lift.SRC, rep.title_id, emit)
         if module and Path(module).is_file():
             exe_icon.apply(host, rep.root, data, emit)
-        if not (module and Path(module).is_file()) and not check_only:
+        if no_pc and not (check_only or unlock_only):
+            marker.write_text(f"format=1\napp={app}\ndone=1\n", encoding="utf-8")
+            emit.text("ok   ready for the Android step (Android only); the part for this PC is not built")
+        elif not (module and Path(module).is_file()) and not check_only:
             emit.text("ok   every phase is done; the compile was not in this run, so the game is not built yet")
         emit.overall(1.0)
         emit.done("ok")
@@ -1261,4 +1281,8 @@ def _state(data, ready, steps, running, app) -> str:
         return "interrupted"
     if any(s.get("state") == "failed" for s in steps.values()):
         return "failed"
+    marker = read_key_values(data / "setup" / ANDROID_ONLY)
+    if marker is not None and marker.get("done") == "1":
+        # (the start screen's three cards again, docs/203; made by another version, it is to be made again)
+        return "outdated" if app and marker.get("app") != app else "android-only"
     return "partial" if steps else "missing"
