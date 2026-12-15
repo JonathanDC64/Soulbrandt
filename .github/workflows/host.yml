@@ -397,6 +397,15 @@ jobs:
           cmake --build build/host --target ui_style_check
           build/host/ui/ui_style_check.exe
 
+      # The "Copy to my phone" button's core on its own (port/ui/tests/android_copy_check.cpp): the plan and the copy
+      # against a phone made of memory, and the Linux desktop's phone mounts against a made-up folder. No phone needed.
+      # Linux runs it below.
+      - name: Copy to my phone
+        shell: bash
+        run: |
+          cmake --build build/host --target android_copy_check
+          build/host/ui/android_copy_check.exe
+
       # mods.cpp on its own (port/ui/tests/mods_check.cpp): mod folders found and sorted into look and gameplay mods,
       # in made-up folders (docs/143). Linux runs it below.
       - name: Mods
@@ -1040,6 +1049,12 @@ jobs:
         run: |
           cmake --build build/host --target ui_style_check
           build/host/ui/ui_style_check
+
+      # "Copy to my phone", as on Windows above.
+      - name: Copy to my phone
+        run: |
+          cmake --build build/host --target android_copy_check
+          build/host/ui/android_copy_check
 
       # Mods, as on Windows above: names as they are (a case-sensitive file system).
       - name: Mods
