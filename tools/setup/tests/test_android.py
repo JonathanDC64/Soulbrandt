@@ -282,7 +282,7 @@ class CopyFolder(unittest.TestCase):
 
     # The release's own app (a release-info.txt that names it), downloaded when the folder has no bundled one for this
     # module.
-    ASSET = "Soulbrandt-0.2.3-pre.1-android.apk"
+    ASSET = "Game-0.2.3-pre.1-android.apk"
     URL = "https://github.com/JonathanDC64/Soulbrandt/releases/download/v0.2.3-pre.1/" + ASSET
 
     def release_info(self, **change):

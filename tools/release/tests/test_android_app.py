@@ -67,6 +67,7 @@ class AndroidApp(unittest.TestCase):
 
 
 TAG = "v0.2.3-pre.1"
+V = f"{p.NAME}-0.2.3-pre.1"   # the downloads' names start with it (package.py's NAME)
 INFO_KEYS = ("android_app=", "android_app_url=", "android_app_size=", "android_app_sha256=")
 
 
@@ -84,7 +85,7 @@ class Asset(unittest.TestCase):
         for target, value in (
                 ("git", lambda args, **kw: "a" * 40 if "rev-parse" in args else "1700000000"),
                 ("try_git", lambda args, **kw: "0.2.3-pre.1"),
-                ("tree_files", lambda *a: [("Soulbrandt-0.2.3-pre.1/README.md", 0o644, b"hi")]),
+                ("tree_files", lambda *a: [(f"{V}/README.md", 0o644, b"hi")]),
                 ("read_pin", lambda rev: (None, "")),
                 ("program_name", lambda rev: "Prog"),
                 ("player_tree", lambda *a: []),
@@ -114,7 +115,7 @@ class Asset(unittest.TestCase):
 
     def test_the_app_is_its_own_file(self):
         self.build()
-        asset = self.out / "Soulbrandt-0.2.3-pre.1-android.apk"
+        asset = self.out / f"{V}-android.apk"
         self.assertEqual(asset.read_bytes(), self.data)
         digest = hashlib.sha256(self.data).hexdigest()
         self.assertIn(f"{digest}  {asset.name}\n", (self.out / "SHA256SUMS").read_text().splitlines(True))
@@ -122,28 +123,28 @@ class Asset(unittest.TestCase):
     def test_windows_and_linux_say_where_it_is(self):
         self.build()
         digest = hashlib.sha256(self.data).hexdigest()
-        want = ["android_app=Soulbrandt-0.2.3-pre.1-android.apk",
-                "android_app_url=https://github.com/JonathanDC64/Soulbrandt/releases/download/"
-                f"{TAG}/Soulbrandt-0.2.3-pre.1-android.apk",
+        want = [f"android_app={V}-android.apk",
+                f"android_app_url=https://github.com/{p.RELEASE_REPO}/releases/download/"
+                f"{TAG}/{V}-android.apk",
                 f"android_app_size={len(self.data)}", f"android_app_sha256={digest}"]
-        for archive in ("Soulbrandt-0.2.3-pre.1-windows.zip", "Soulbrandt-0.2.3-pre.1-linux.tar.xz"):
+        for archive in (f"{V}-windows.zip", f"{V}-linux.tar.xz"):
             infos, _ = self.info(archive)
-            text = infos["Soulbrandt-0.2.3-pre.1/setup/release-info.txt"]
+            text = infos[f"{V}/setup/release-info.txt"]
             self.assertEqual([l for l in text.splitlines() if l.startswith(INFO_KEYS)], want, archive)
 
     def test_nowhere_else(self):
         self.build()
-        infos, _ = self.info("Soulbrandt-0.2.3-pre.1-source.zip")
-        self.assertEqual(list(infos), ["Soulbrandt-0.2.3-pre.1/release-info.txt"])
-        self.assertFalse(any(k in infos["Soulbrandt-0.2.3-pre.1/release-info.txt"] for k in INFO_KEYS))
-        infos, _ = self.info("Soulbrandt-0.2.3-pre.1-macos.tar.xz")
+        infos, _ = self.info(f"{V}-source.zip")
+        self.assertEqual(list(infos), [f"{V}/release-info.txt"])
+        self.assertFalse(any(k in infos[f"{V}/release-info.txt"] for k in INFO_KEYS))
+        infos, _ = self.info(f"{V}-macos.tar.xz")
         self.assertFalse(any(k in t for t in infos.values() for k in INFO_KEYS))
 
     def test_the_app_is_in_no_archive(self):
         self.build()
         for archive in ("source.zip", "windows.zip", "symbols.zip", "linux.tar.xz", "macos.tar.xz"):
-            if (self.out / f"Soulbrandt-0.2.3-pre.1-{archive}").exists():
-                _, names = self.info(f"Soulbrandt-0.2.3-pre.1-{archive}")
+            if (self.out / f"{V}-{archive}").exists():
+                _, names = self.info(f"{V}-{archive}")
                 self.assertFalse([n for n in names if n.endswith(".apk")], archive)
 
     def test_with_android_app_too(self):
@@ -156,7 +157,7 @@ class Asset(unittest.TestCase):
 
     def test_one_host_is_enough(self):
         self.build(host=False, mac=False)
-        self.assertTrue((self.out / "Soulbrandt-0.2.3-pre.1-android.apk").is_file())
+        self.assertTrue((self.out / f"{V}-android.apk").is_file())
 
     def test_a_commit_is_not_a_tag(self):
         with self.assertRaisesRegex(p.Error, "release tag"):
@@ -172,7 +173,7 @@ class Asset(unittest.TestCase):
     def test_without_the_option_nothing_changes(self):
         self.build(android_app_asset=None)
         self.assertFalse(list(self.out.glob("*.apk")))
-        infos, _ = self.info("Soulbrandt-0.2.3-pre.1-windows.zip")
+        infos, _ = self.info(f"{V}-windows.zip")
         self.assertFalse(any(k in t for t in infos.values() for k in INFO_KEYS))
 
 
