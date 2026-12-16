@@ -29,8 +29,8 @@ jobs:
 
   # The native Mac app (Apple silicon), the Mac download, built from the tag by mac-native.yml itself (its checks
   # included: it starts and opens setup's window on GitHub's Mac). Signed ad hoc: there is no Apple account. When
-  # GitHub has no Mac for a job, that job fails with "not acquired by Runner" and this run with it: re-run its failed
-  # jobs (gh run rerun <run> --failed).
+  # GitHub has no Mac for a job, that job fails with "not acquired by Runner" and this run with it: mac-retry.yml
+  # re-runs its failed jobs (up to three times, the draft after them), or by hand: gh run rerun <run> --failed.
   mac:
     name: The Mac app
     uses: ./.github/workflows/mac-native.yml

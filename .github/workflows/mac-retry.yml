@@ -10,11 +10,18 @@
 # It never re-runs a job that ran and failed, or one cancelled for another reason (only the "not acquired" note
 # counts), nor a run that a newer one on the same branch replaced: a re-run of that would cancel the newer one.
 # It runs from master's copy of this file, for runs on any branch.
+#
+# A release run (release.yml, "Release") gets the same: its Mac jobs come from mac-native.yml through workflow_call
+# ("The Mac app / ..."), and its head_branch is the tag, so the newest-run check compares the runs of that tag (a tag
+# pushed again replaces the older run). A re-run of the failed jobs also runs the draft job that was skipped after
+# them. That job only drafts (gh release create --draft): nothing is published, so the Discord post (on "published")
+# does not run. It waits for the maintainer's approval (the "release" environment): once the run waits there, the Mac
+# jobs have passed and this stops.
 name: Mac retry
 
 on:
   workflow_run:
-    workflows: [ "Mac native", "Mac app" ]
+    workflows: [ "Mac native", "Mac app", "Release" ]
     types: [ completed ]
 
 permissions:
@@ -58,7 +65,15 @@ jobs:
             gh run rerun "$RUN" --repo "$REPO" --failed
             until [ "$(gh api "repos/$REPO/actions/runs/$RUN" --jq .run_attempt)" -gt "$attempt" ]; do sleep 10; done
             sleep 30
-            while [ "$(gh api "repos/$REPO/actions/runs/$RUN" --jq .status)" != completed ]; do sleep 60; done
+            while :; do
+              status=$(gh api "repos/$REPO/actions/runs/$RUN" --jq .status)
+              if [ "$status" = completed ]; then break; fi
+              if [ "$status" = waiting ]; then
+                echo "Run $RUN waits for the maintainer's approval: its Mac jobs passed."
+                exit 0
+              fi
+              sleep 60
+            done
             if [ "$(gh api "repos/$REPO/actions/runs/$RUN" --jq .conclusion)" = success ]; then
               echo "Run $RUN passed."
               exit 0
