@@ -3137,6 +3137,7 @@ extern "C" void des_gesture_roll(ppu_context* ctx, uint32_t addr)
 
 extern "C" uint8_t* vm_base;                        /* the flat guest address space */
 extern "C" int cellPad_host_keys_live(void);        /* cellPad.c: the keyboard reaches the game now */
+extern "C" int cellPad_host_pads_on(void);          /* cellPad.c: the pads reach the game now */
 constexpr unsigned kGestureCancelMask   = 0xBFA9u;  /* Left/Right D-pad, L2/R2/L1/R1/Triangle/Circle/Square,
                                                        Start/Select */
 constexpr uint32_t kMenusSlot           = 0x019ADD50u;
@@ -3240,10 +3241,11 @@ extern "C" void des_gesture_frame_step(ppu_context* ctx)
     vm_write32(step + 0x6Cu, bits);
 }
 
-/* DES_GESTURE_KEYS: a press latches Action (Cross) on, and the gestures menu opens at once
- * (des_gesture_frame_step). It stays open while a player selects a gesture with D-pad Up/Down. Pressing a Gesture
- * key again or Action then releases Cross to perform it. So does a click in the menu (des_menu_mouse.cpp walks the
- * cursor to the gesture, then presses Cross: `mouse`): the click's own press is then let go, as Action would be.
+/* DES_GESTURE_KEYS, or the pad button DES_GESTURE_PAD (Change Buttons' Gestures row, which no game button reads):
+ * a press latches Action (Cross) on, and the gestures menu opens at once (des_gesture_frame_step). It stays open
+ * while a player selects a gesture with D-pad Up/Down. Pressing a Gestures key or button again or Action then
+ * releases Cross to perform it. So does a click in the menu (des_menu_mouse.cpp walks the cursor to the gesture,
+ * then presses Cross: `mouse`): the click's own press is then let go, as Action would be.
  *
  * Before the menu opens, movement, kGestureCancelMask input, loss of focus, leaving gameplay or the game stopping its
  * own hold drop the hold. Once open, only the game closing the menu or the player leaving does.
@@ -3262,10 +3264,13 @@ static unsigned des_gesture_buttons(unsigned mouse)
     static HoldState state = HoldState::Idle;
     static int test = 0;
     static bool test_let_go = false;
+    static unsigned pad = 0;
+    static bool by_pad = false;   /* the last press was the pad's */
 
     PS3_KNOB(keys, des_keys_parse(std::getenv("DES_GESTURE_KEYS"), nullptr));
+    PS3_KNOB(pad, cellPad_host_button_bit(std::getenv("DES_GESTURE_PAD")));
     const bool scripted_run = !!ps3_no_user_input();
-    if (!scripted_run && keys.n == 0) {
+    if (!scripted_run && keys.n == 0 && !pad) {
         state = HoldState::Idle;
         s_gesture_holding.store(false, std::memory_order_relaxed);
         keys_down = action_down = false;
@@ -3277,8 +3282,10 @@ static unsigned des_gesture_buttons(unsigned mouse)
         PS3_KNOB(test, ps3_env_int("DES_GESTURE_TEST", 0));
 
     const bool host_live = cellPad_host_keys_live() != 0;
+    const bool pads_on = !!cellPad_host_pads_on();
+    const bool key_held = host_live && des_keys_held(keys);
     const bool keys_down_now = scripted_run ? test != 0 && !test_let_go
-                                            : host_live && des_keys_held(keys);
+                                            : key_held || (pads_on && (cellPad_host_pad_raw(0) & pad) != 0);
     const bool action_down_now = scripted_run ? false
                                               : (host_live && des_keys_held(action_keys)) ||
                                                 (action_pad && (cellPad_host_pad_raw(0) & action_pad) != 0);
@@ -3290,6 +3297,9 @@ static unsigned des_gesture_buttons(unsigned mouse)
     const bool action_pressed = action_down_now && !action_down;
     keys_down = keys_down_now;
     action_down = action_down_now;
+    if (gesture_pressed)
+        by_pad = !key_held;
+    const bool live = scripted_run || (by_pad ? pads_on : host_live);
     if (state == HoldState::Idle && !gesture_pressed)
         return 0; /* idle: leave the game's state unread until a Gestures key goes down */
 
@@ -3312,7 +3322,7 @@ static unsigned des_gesture_buttons(unsigned mouse)
 
     switch (state) {
     case HoldState::Idle:
-        if (can_start && (scripted_run || host_live) && !cancel) {
+        if (can_start && live && !cancel) {
             state = HoldState::Holding;
             test_let_go = scripted_run && test == 2;
         } else if (scripted_run)
@@ -3320,8 +3330,8 @@ static unsigned des_gesture_buttons(unsigned mouse)
         break;
 
     case HoldState::Holding:
-        if (!scripted_run && !host_live)
-            state = dropped, why = "the window lost the keyboard";
+        if (!live)
+            state = dropped, why = by_pad ? "the pads stopped counting" : "the window lost the keyboard";
         else if (!has_player)
             state = dropped, why = "no player";
         else if (gestures_open)

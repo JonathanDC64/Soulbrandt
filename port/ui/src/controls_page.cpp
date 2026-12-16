@@ -90,12 +90,12 @@ void ControlsPage::listen(Rml::Element* element, std::function<void(Rml::Event&)
 }
 
 int ControlsPage::row_count() const {
-    return mKeys ? kTargetCount : kPadCount + 1;  // (the gamepad's: the game's buttons, then the Kick)
+    return mKeys ? kTargetCount : kPadCount + 2;  // (the gamepad's: the game's buttons, then the Kick and Gestures)
 }
 
 int ControlsPage::target(int row) const {
     if (mKeys) return row;
-    return row < kPadCount ? kPadRows[row] : kKickTarget;
+    return row < kPadCount ? kPadRows[row] : row == kPadCount ? kKickTarget : kGestureTarget;
 }
 
 int ControlsPage::slots(int row) const {
@@ -118,7 +118,10 @@ void ControlsPage::build() {
     set_class(mRows, "keys", mKeys);
     set_class(mRows, "pad", !mKeys);
     for (int r = 0; r < row_count(); r++) {
-        const char* section = mKeys ? kTargets[r].section : r < kPadCount ? kPadSections[r] : "Forward attack";
+        const char* section = mKeys            ? kTargets[r].section
+                              : r < kPadCount  ? kPadSections[r]
+                              : r == kPadCount ? "Forward attack and Gestures"
+                                               : nullptr;
         if (section) {
             Rml::Element* h = append_text_element(mRows, "menu-heading", section);
             sBrackets.push_back(Bracket{.heading = h, .line = append(h, "menu-bracket")});
@@ -128,7 +131,10 @@ void ControlsPage::build() {
         Rml::Element* label = append(v.row, "menu-label");
         append(label, "menu-mark");
         append_text_element(label, "menu-name",
-                            mKeys ? kTargets[r].label : r < kPadCount ? kPadLabels[kPadRows[r]] : kKickLabel);
+                            mKeys            ? kTargets[r].label
+                            : r < kPadCount  ? kPadLabels[kPadRows[r]]
+                            : r == kPadCount ? kKickLabel
+                                             : kGestureLabel);
         for (int s = 0; s < slots(r); s++) {
             v.values[s] = append(v.row, "menu-value");
             set_class(v.values[s], "slot", slots(r) > 1);
@@ -227,9 +233,11 @@ void ControlsPage::update_rows() {
         set_class(v.row, "locked", pinned);
         for (int s = 0; s < slots(r); s++) {
             const bool wait = waiting && (slots(r) == 1 || mCapture.slot() == s);
-            const bool changed = mKeys                ? key_modified(t, s)
-                                 : t == kKickTarget ? pad_kick() >= 0
-                                                    : pad_modified(t, s) || (s == 0 && kick_takes(t));
+            const bool changed = mKeys                 ? key_modified(t, s)
+                                 : t == kKickTarget    ? pad_kick() >= 0
+                                 : t == kGestureTarget ? pad_gesture() >= 0
+                                                       : pad_modified(t, s) ||
+                                                             (s == 0 && (kick_takes(t) || gesture_takes(t)));
             modified = modified || changed;
             set_class(v.values[s], "on", focused && slots(r) > 1 && s == mSlot && !pinned);
             set_class(v.values[s], "wait", wait);
@@ -238,14 +246,18 @@ void ControlsPage::update_rows() {
             if (wait) text = mCapture.pending_label();
             else if (mKeys) text = slot_label(t, s);
             else if (t == kKickTarget) text = kick_label(device);
+            else if (t == kGestureTarget) text = gesture_label(device);
             else if (s == 1) text = pad_second_label(t, device);
             else text = pad_value_label(t, device);
             set_text_content(v.texts[s], text);
-            set_class(v.texts[s], "none", text == "None" || text == "None (Kick)");
+            set_class(v.texts[s], "none", text.starts_with("None"));
             if (v.art[s]) {
                 // A picture of one of the PS3's buttons; the others (the extra ones: back buttons and paddles, none)
                 // by name. A 2nd is one of those, or more than one from a PAD_MAP written by hand: by name.
-                int host = t == kKickTarget ? pad_kick() : kick_takes(t) ? -1 : pad_map()[t];
+                int host = t == kKickTarget                      ? pad_kick()
+                           : t == kGestureTarget                 ? pad_gesture()
+                           : kick_takes(t) || gesture_takes(t) ? -1
+                                                                 : pad_map()[t];
                 if (s == 1) {
                     const unsigned also = pad_also()[t];
                     host = also && !(also & (also - 1)) ? std::countr_zero(also) : -1;
@@ -290,7 +302,7 @@ void ControlsPage::update_help() {
                    "no button, you're asked first. Press its 2nd again to take it off.<br/><br/>With Same buttons as "
                    "the game on, these menus use the game's buttons, wherever you put them. If Cross, Circle or a tab "
                    "button is left with none, they use your pad's own buttons until it has one again.<br/><br/>Kick: " +
-                       std::string(kKickAbout) + "</menu-helptext>";
+                       std::string(kKickAbout) + "<br/><br/>Gestures: " + kGestureAbout + "</menu-helptext>";
     rml += "<menu-facts><menu-fact><menu-fact-name>Variable</menu-fact-name><menu-fact-value class=\"key\">" +
            std::string(key_of(mKeys)) + "</menu-fact-value></menu-fact></menu-facts></menu-helpbox>";
     if (rml != mHelpShown) {
@@ -459,9 +471,12 @@ std::string ControlsPage::strip() const {
         return std::string("Set when the game started (") + key_of(mKeys) + "), so it can't be changed here.";
     if (mCapture.active()) {
         const int t = mCapture.target();
-        const std::string what = mKeys ? kTargets[t].label : t == kKickTarget ? kKickLabel : kPadLabels[t];
+        const std::string what = mKeys                 ? kTargets[t].label
+                                 : t == kKickTarget    ? kKickLabel
+                                 : t == kGestureTarget ? kGestureLabel
+                                                       : kPadLabels[t];
         if (mKeys) return "Press a key, mouse button or wheel for " + what + ". Delete clears it; Esc cancels.";
-        if (t != kKickTarget && mCapture.slot() == 1)
+        if (t < kPadCount && mCapture.slot() == 1)
             return "Press a 2nd button for " + what + ", such as a back button or paddle. Its 2nd again takes it "
                    "off; Delete clears it; Esc cancels.";
         return "Press the button for " + what + ". Delete clears it; Esc cancels.";
@@ -472,8 +487,12 @@ std::string ControlsPage::strip() const {
     if (mFocus == row_count()) return "Puts all buttons and keys back to the defaults.";
     if (mKeys && kTargets[mFocus].about) return kTargets[mFocus].about;
     if (!mKeys && target(mFocus) == kKickTarget) return kKickAbout;
+    if (!mKeys && target(mFocus) == kGestureTarget) return kGestureAbout;
     if (!mKeys && kick_takes(target(mFocus)))
         return "The Kick has its button, so nothing presses it. Choose the row, then press another button for it.";
+    if (!mKeys && gesture_takes(target(mFocus)))
+        return "The Gestures have its button, so nothing presses it. Choose the row, then press another button for "
+               "it.";
     if (mKeys) return "Choose a row, then press a key, mouse button or wheel.";
     if (mSlot == 1 && slots(mFocus) > 1)
         return "Its 2nd box: a second button that presses it too, such as a back button or paddle.";

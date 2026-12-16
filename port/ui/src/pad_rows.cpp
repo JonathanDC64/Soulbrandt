@@ -40,8 +40,9 @@ PadRows parse_pad_rows(const std::string& text) {
         const size_t eq = pair.find('=');
         if (eq == std::string::npos) continue;
         const std::string game = pair.substr(0, eq), value = pair.substr(eq + 1);
-        if (same_name(game.c_str(), "kick")) {
-            r.kick = host_index(value);  // (named again, it replaces)
+        const bool kick = same_name(game.c_str(), "kick");
+        if (kick || same_name(game.c_str(), "gesture")) {
+            (kick ? r.kick : r.gesture) = host_index(value);  // (named again, it replaces)
             continue;
         }
         const int dst = host_index(game);
@@ -83,6 +84,8 @@ std::string pad_rows_text(const PadRows& r) {
     }
     if (r.kick >= 0 && r.kick < kPadHostCount)
         out += std::string(out.empty() ? "" : ",") + "kick=" + pad_host_name(r.kick);
+    if (r.gesture >= 0 && r.gesture < kPadHostCount)
+        out += std::string(out.empty() ? "" : ",") + "gesture=" + pad_host_name(r.gesture);
     return out;
 }
 
@@ -95,8 +98,13 @@ PadGive give_pad_button(PadRows& r, int target, int slot, int host, bool move) {
         for (int i = 0; i < kPadCount; i++)
             if (i != keep) after.also[i] &= ~bit;
     };
-    if (target == kKickTarget) {
-        after.kick = host;  // (one of the 16 stays its game button's: none presses that while the Kick is on, kick_takes)
+    // The Kick or Gestures that had `host` lets go of it, wherever it goes
+    if (after.kick == host) after.kick = -1;
+    if (after.gesture == host) after.gesture = -1;
+
+    if (target == kKickTarget || target == kGestureTarget) {
+        // (one of the 16 stays its game button's: none presses that while the Kick is on, or the Gestures have it)
+        (target == kKickTarget ? after.kick : after.gesture) = host;
         let_go(-1);
         r = after;
         out.changed = true;
@@ -125,7 +133,6 @@ PadGive give_pad_button(PadRows& r, int target, int slot, int host, bool move) {
         let_go(target);
         after.also[target] = bit;  // (the row's 2nd: it replaces the one it had)
     }
-    if (after.kick == host) after.kick = -1;
     // Another row that loses its own button and gets none back (taken for a 2nd, or a swap with a row that had none),
     // or is left with no button at all: asked first.
     for (int i = 0; i < kPadCount && !move; i++) {
@@ -147,6 +154,11 @@ bool clear_pad_box(PadRows& r, int target, int slot) {
     if (target == kKickTarget) {
         const bool had = r.kick >= 0;
         r.kick = -1;
+        return had;
+    }
+    if (target == kGestureTarget) {
+        const bool had = r.gesture >= 0;
+        r.gesture = -1;
         return had;
     }
     if (target < 0 || target >= kPadCount) return false;
