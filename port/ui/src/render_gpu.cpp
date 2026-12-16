@@ -1071,7 +1071,8 @@ bool RendererImpl::init() {
             std::snprintf(hex, sizeof hex, "%02x", reinterpret_cast<const uint8_t*>(&ld)[i]);
             layout += hex;
         }
-        mInputHead = "the menu's shader, input 1\nprogram " + program + "\nversion " + kVersion + ", ps3recomp " +
+        mInputHead = "the menu's shader, input 1\nprogram " + program + "\nversion " +
+                     version_label() + ", ps3recomp " +
                      kPs3recompVersion + "\ntarget " + (mSpv ? "spv" : "dxbc") + ", entry main, flags no-cache\n" +
                      "compiler " + compiler + "\n";
         if (mSpv) mInputHead += "spv options " + std::to_string(gpu_sc_spv_options()) + "\n";

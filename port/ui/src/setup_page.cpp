@@ -84,7 +84,7 @@ SetupPage::SetupPage(const char* pageClass)
       mQuestionBody(mDocument->GetElementById("question-body")),
       mQuestionActions(mDocument->GetElementById("question-actions")) {
     mDocument->SetClass(pageClass, true);
-    mDocument->GetElementById("foot")->SetInnerRML("Version " + escape(kVersion) + "<br/>ps3recomp " +
+    mDocument->GetElementById("foot")->SetInnerRML("Version " + escape(version_label()) + "<br/>ps3recomp " +
                                                    escape(kPs3recompVersion));
     // As WindowSmall: the page is hidden once its fade has ended.
     listen(mShell, Rml::EventId::Transitionend, [this](Rml::Event& event) {

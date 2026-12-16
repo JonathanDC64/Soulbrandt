@@ -466,7 +466,7 @@ void Prelaunch::update() {
         button->update();
     }
     if (mVersion != nullptr) {
-        set_text_content(mVersion, kVersion);
+        set_text_content(mVersion, version_label());
     }
     if (mHint != nullptr) {
         set_text_content(mHint, Rml::String(touch::wanted() ? "In the game, the Menu button at the top right or "

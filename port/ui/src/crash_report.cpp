@@ -149,7 +149,7 @@ void write_report(const char* what, CONTEXT* context, EXCEPTION_POINTERS* info, 
     _wfopen_s(&out.file, txt.c_str(), L"w");
     write_cmdline(path_of(".cmdline"));
     out("\n=== CRASH: %s ===\n", what);
-    out("version %s, last HLE call 0x%08X (%s), thread %lu\n", kVersion, g_last_hle_nid,
+    out("version %s%s, last HLE call 0x%08X (%s), thread %lu\n", kVersion, kPreReleaseSuffix, g_last_hle_nid,
         g_last_hle_name ? g_last_hle_name : "", GetCurrentThreadId());
     out("ps3recomp %s, game dump %s\n", kPs3recompVersion, *kDumpSha256 ? kDumpSha256 : "unknown");
     if (notes && *notes) out("%s", notes);
@@ -378,7 +378,7 @@ void report_running(const char* kind, const char* mark, const std::string& what,
     _wfopen_s(&out, (base + L".txt").c_str(), L"w");
     if (!out) return;
     std::fprintf(out, "\n%s%s ===\n", mark, what.c_str());
-    std::fprintf(out, "version %s, ps3recomp %s, game dump %s\n", kVersion, kPs3recompVersion,
+    std::fprintf(out, "version %s%s, ps3recomp %s, game dump %s\n", kVersion, kPreReleaseSuffix, kPs3recompVersion,
                  *kDumpSha256 ? kDumpSha256 : "unknown");
     {
         const char* why = nullptr;
