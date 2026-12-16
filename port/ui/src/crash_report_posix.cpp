@@ -284,8 +284,8 @@ void write_report(const char* what, const char* notes = nullptr) {
                  g_last_hle_nid);
     if (FILE* f = std::fopen((base + ".txt").c_str(), "w")) {
         std::fprintf(f, "\n%s%s ===\n", kCrashMark, what);
-        std::fprintf(f, "version %s, last HLE call 0x%08X (%s), thread %ld\n", kVersion, g_last_hle_nid,
-                     g_last_hle_name ? g_last_hle_name : "", thread_id());
+        std::fprintf(f, "version %s%s, last HLE call 0x%08X (%s), thread %ld\n", kVersion, kPreReleaseSuffix,
+                     g_last_hle_nid, g_last_hle_name ? g_last_hle_name : "", thread_id());
         std::fprintf(f, "ps3recomp %s, game dump %s\n", kPs3recompVersion, *kDumpSha256 ? kDumpSha256 : "unknown");
         if (notes && *notes) std::fprintf(f, "%s\n", notes);
         {
@@ -452,7 +452,7 @@ void report_running(const char* kind, const char* mark, const std::string& what,
     FILE* out = std::fopen((base + ".txt").c_str(), "w");
     if (!out) return;
     std::fprintf(out, "\n%s%s ===\n", mark, what.c_str());
-    std::fprintf(out, "version %s, ps3recomp %s, game dump %s\n", kVersion, kPs3recompVersion,
+    std::fprintf(out, "version %s%s, ps3recomp %s, game dump %s\n", kVersion, kPreReleaseSuffix, kPs3recompVersion,
                  *kDumpSha256 ? kDumpSha256 : "unknown");
     {
         const char* why = nullptr;

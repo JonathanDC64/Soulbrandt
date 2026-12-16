@@ -1228,7 +1228,7 @@ void set_data_dir(const std::filesystem::path& dir) {
 std::filesystem::path log_path() { return g_log_path; }
 std::filesystem::path coop_log_path() { return g_coop_open.load() ? g_coop_path : std::filesystem::path(); }
 
-std::string version() { return kVersion; }
+std::string version() { return version_label(); }
 
 std::string timestamp() {
     const std::time_t t = std::time(nullptr);

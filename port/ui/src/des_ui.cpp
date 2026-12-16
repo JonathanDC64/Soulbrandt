@@ -1893,8 +1893,8 @@ extern "C" void des_ui_setup_only_init(void) {
 }
 
 extern "C" void des_ui_early_init(void) {
-    std::fprintf(stderr, "[des] DemonsSoulsRecomp %s, ps3recomp %s, game dump %.12s\n", ui::kVersion,
-                 ui::kPs3recompVersion, *ui::kDumpSha256 ? ui::kDumpSha256 : "unknown");
+    std::fprintf(stderr, "[des] DemonsSoulsRecomp %s%s, ps3recomp %s, game dump %.12s\n", ui::kVersion,
+                 ui::kPreReleaseSuffix, ui::kPs3recompVersion, *ui::kDumpSha256 ? ui::kDumpSha256 : "unknown");
     ui::crash_report::install();  // (with DES_UI=0 too; nothing in a test run)
     if (const char* v = std::getenv("DES_UI"); v && !std::strcmp(v, "0")) {
         return;

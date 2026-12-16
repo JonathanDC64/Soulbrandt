@@ -1354,9 +1354,9 @@ std::vector<TabDesc> make_tabs() {
             info("Developer build", "Cheats compiled in",
                 "This build has cheats (the Developer tab). Never share it as a release."),
 #endif
-            {.label = "Version", .kind = InfoRow{kVersion},
+            {.label = "Version", .kind = InfoRow{version_label()},
                 .help = std::string(kProductName) + ": Demon's Souls on PC, a recompilation of the PS3 game.<br/><br/>"
-                        "Version " + escape(kVersion) + ".",
+                        "Version " + escape(version_label()) + ".",
                 .buttons = [] {
                     return std::vector<Button>{{.text = "Open the project page",
                         .press = [] { hooks::open_url("https://github.com/JonathanDC64/Soulbrandt"); }}};

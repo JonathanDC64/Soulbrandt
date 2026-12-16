@@ -56,7 +56,8 @@ std::string send_report(const Status& failure) {
     const std::string where = !failure.errorStep.empty() ? failure.errorStep
                               : !failure.errorCode.empty() ? failure.errorCode
                                                            : std::string("setup");
-    const std::string details = "**Step:** " + where + "\n**Version:** " + kVersion + "\n\nReport file: `" + name +
+    const std::string details = "**Step:** " + where + "\n**Version:** " + version_label() +
+                                "\n\nReport file: `" + name +
                                 "` (in the folder that opened). It has setup's logs and this PC's facts, and no game "
                                 "files.";
     report::open_issue(report::issue_url("Setup did not finish: " + where, report::redact(failure.errorText),
