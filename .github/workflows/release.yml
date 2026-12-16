@@ -37,9 +37,19 @@ jobs:
     permissions:
       contents: read
 
+  # The phone's app, signed with the release key (the four ANDROID_* secrets come through "secrets: inherit"), built
+  # from the tag by android.yml itself (its checks included). It is a file of the release by itself: setup downloads
+  # it (docs/203).
+  android:
+    name: The Android app
+    uses: ./.github/workflows/android.yml
+    secrets: inherit
+    permissions:
+      contents: read
+
   draft:
     name: Draft the release
-    needs: [ host, mac ]
+    needs: [ host, mac, android ]
     runs-on: ubuntu-latest
     # The "release" environment: in the repository's settings it can require the maintainer's approval before this
     # job runs (docs/105 section 7).
@@ -90,10 +100,30 @@ jobs:
           name: mac-native-app-${{ github.sha }}
           path: mac
 
+      # The Android app (android.yml's apk job): its file name has the commit, so it is found by its pattern.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: soulbrandt-android-arm64-v8a-*
+          path: android
+          merge-multiple: true
+
+      # A release needs the release key: a phone cannot update an app signed with one key to one signed with another.
+      - name: The Android app is one file, signed with the release key
+        run: |
+          apks=$(ls android/*.apk 2>/dev/null || true)
+          if [ "$(printf '%s\n' "$apks" | grep -c .)" != 1 ]; then
+            echo "::error::android.yml's artifact holds not exactly one app: $apks"
+            exit 1
+          fi
+          case "$apks" in
+            *test-signed*) echo "::error::the app is signed with a test key: set the four ANDROID_* secrets"; exit 1 ;;
+          esac
+          echo "APK=$apks" >> "$GITHUB_ENV"
+
       - name: Package
         run: >
           python tools/release/package.py build --rev "$GITHUB_REF_NAME" --host host/des_host.exe
-          --linux-host host-linux --out dist
+          --linux-host host-linux --android-app-asset "$APK" --out dist
 
       # Beside the other downloads, and in SHA256SUMS, which the attestation below and the maintainer's signature
       # cover. It must be this tag's version (mac-native.yml packages the tag when a tag calls it).
@@ -152,5 +182,5 @@ jobs:
           # (the title has the name people see, PRODUCT_NAME, and the files package.py's NAME, docs/130)
           gh release create "$TAG" --draft --verify-tag $pre --title "$(tr -d '\r\n' < PRODUCT_NAME) ${TAG#v}" \
             --notes-file dist/notes.md dist/$name-*-source.zip dist/$name-*-windows.zip \
-            dist/$name-*-linux.tar.xz dist/$name-*-macos.zip dist/$name-*-symbols.zip \
+            dist/$name-*-linux.tar.xz dist/$name-*-macos.zip dist/$name-*-android.apk dist/$name-*-symbols.zip \
             dist/SHA256SUMS

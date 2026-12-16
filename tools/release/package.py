@@ -5,7 +5,7 @@
       TAG is v<VERSION> (VERSION as committed at the tag), on origin/master, and the ps3recomp.pin committed with it
       names one of the fork's release tags.
   package.py build --rev REV [--ps3recomp DIR] [--host EXE] [--linux-host DIR] [--macos-host DIR]
-                   [--android-app APK] [--out DIR] [--dry-run]
+                   [--android-app APK | --android-app-asset APK] [--out DIR] [--dry-run]
   package.py check-keys [--rev REV] [--ps3recomp DIR] [--range BASE..HEAD] [--file FILE ...]
   package.py name
       Prints the downloads' name, <name> below (NAME), for the workflows.
@@ -40,7 +40,13 @@ finds beside it, and their licences in licenses/). A tar, which keeps the execut
 loses, with the same fixed dates, owner and modes.
 
 --android-app APK puts android.yml's signed app at setup/android/des_app.apk in the Windows and Linux downloads:
-setup's Android step puts it in the folder the player copies onto the phone (docs/203 section 11).
+setup's Android step puts it in the folder the player copies onto the phone (docs/203 section 11). That is for the
+private tester zips.
+
+--android-app-asset APK is for a release (REV a release tag): the app is its own file,
+<out>/<name>-<version>-android.apk, listed in SHA256SUMS, and not in any zip. The Windows zip's and the Linux tar's
+setup/release-info.txt say where setup downloads it from (android_app=, android_app_url=, android_app_size=,
+android_app_sha256=), which keeps the player's download small.
 
 --macos-host DIR writes <out>/<name>-<version>-macos.tar.xz the same way from a folder with the native Mac
 des_host (mac-native.yml's): the program folder tools/release/macos_native_app.py makes the Mac app from (docs/178,
@@ -468,26 +474,33 @@ MANIFEST = f"{SETUP}/release-files.txt"
 # the player copies onto the phone. It carries the module stamp it was built for (tools/android/build_apk.py).
 ANDROID_APP = f"{SETUP}/android/des_app.apk"
 ANDROID_APP_NEEDS = ("AndroidManifest.xml", "classes.dex", "assets/module_stamp")
+# Where a release's files are (the same as REPO in tools/setup/des_setup/update.py), for the app's download URL.
+RELEASE_REPO = "JonathanDC64/Soulbrandt"
 
 
-def android_app_files(apk, top):
-    """--android-app: android.yml's signed app at ANDROID_APP. Not a test-signed one (android.yml names those
+def read_android_app(apk, flag="--android-app"):
+    """android.yml's signed app, checked: its bytes. Not a test-signed one (android.yml names those
     *-test-signed.apk): a phone cannot update an app signed with one key to one signed with another."""
     if not os.path.isfile(apk):
-        raise Error(f"--android-app {apk}: no such file")
+        raise Error(f"{flag} {apk}: no such file")
     if "test-signed" in os.path.basename(apk):
-        raise Error(f"--android-app {apk}: signed with a test key, not the release key")
+        raise Error(f"{flag} {apk}: signed with a test key, not the release key")
     with open(apk, "rb") as f:
         data = f.read()
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             names = set(z.namelist())
     except zipfile.BadZipFile as e:
-        raise Error(f"--android-app {apk}: not an app ({e})") from None
+        raise Error(f"{flag} {apk}: not an app ({e})") from None
     for need in ANDROID_APP_NEEDS:
         if need not in names:
-            raise Error(f"--android-app {apk}: it has no {need}")
-    return [(top + ANDROID_APP, 0o644, data)]
+            raise Error(f"{flag} {apk}: it has no {need}")
+    return data
+
+
+def android_app_files(apk, top):
+    """--android-app: the app at ANDROID_APP."""
+    return [(top + ANDROID_APP, 0o644, read_android_app(apk))]
 
 
 def host_maps(exe, linux_folder, macos_folder=None):
@@ -561,16 +574,32 @@ def cmd_build(args):
     program = program_name(sha)
     tree = player_tree(files, top, pin is not None) if args.host or args.linux_host or args.macos_host else []
 
-    def release_info(exe):
-        """setup/release-info.txt in a player's download: the source's, and the program's file name (update.py)."""
-        return (f"{top}{SETUP}/release-info.txt", 0o644, ("\n".join(info + [f"exe={exe}"]) + "\n").encode())
+    def release_info(exe, extra=()):
+        """setup/release-info.txt in a player's download: the source's, and the program's file name (update.py),
+        and where the app is downloaded from (the Windows and Linux ones)."""
+        return (f"{top}{SETUP}/release-info.txt", 0o644, ("\n".join(info + [f"exe={exe}", *extra]) + "\n").encode())
 
     if args.android_app and not (args.host or args.linux_host):
         raise Error("--android-app goes into the Windows and Linux downloads: give --host or --linux-host too")
     app = android_app_files(args.android_app, top) if args.android_app else []
+    asset, asset_info = None, ()
+    if args.android_app_asset:
+        if args.android_app:
+            raise Error("--android-app-asset and --android-app are two ways to ship the app: give one")
+        if not (args.host or args.linux_host):
+            raise Error("--android-app-asset goes with the Windows and Linux downloads: give --host or --linux-host "
+                        "too")
+        if not m:
+            raise Error(f"--android-app-asset needs --rev to be a release tag (its URL names the tag), not {args.rev}")
+        data = read_android_app(args.android_app_asset, "--android-app-asset")
+        asset = (f"{NAME}-{version}-android.apk", data)
+        asset_info = (f"android_app={asset[0]}",
+                      f"android_app_url=https://github.com/{RELEASE_REPO}/releases/download/{args.rev}/{asset[0]}",
+                      f"android_app_size={len(data)}", f"android_app_sha256={hashlib.sha256(data).hexdigest()}")
 
     if args.host:
-        player = tree + host_files(args.host, top, program + ".exe") + app + [release_info(program + ".exe")]
+        player = (tree + host_files(args.host, top, program + ".exe") + app
+                  + [release_info(program + ".exe", asset_info)])
         names = [f[0] for f in player]
         if len(names) != len(set(names)):
             raise Error("--host: a file beside the exe has the path of a packaged file")
@@ -595,7 +624,7 @@ def cmd_build(args):
         flag = f"--{system}-host"
         tar_name = f"{NAME}-{version}-{system}.tar.xz"
         tarred = tree + linux_host_files(folder, top, program, flag) + (app if system == "linux" else []) + \
-            [release_info(program)]
+            [release_info(program, asset_info if system == "linux" else ())]
         names = [f[0] for f in tarred]
         if len(names) != len(set(names)):
             raise Error(f"{flag}: a file of the host folder has the path of a packaged file")
@@ -607,6 +636,11 @@ def cmd_build(args):
         sums.append(f"{digest}  {tar_name}\n")
         size = os.path.getsize(os.path.join(out, tar_name))
         print(f"package: {tar_name}: {len(tarred)} files, {size / 1e6:.1f} MB, sha256 {digest}")
+    if asset:
+        with open(os.path.join(out, asset[0]), "wb") as f:
+            f.write(asset[1])
+        sums.append(f"{hashlib.sha256(asset[1]).hexdigest()}  {asset[0]}\n")
+        print(f"package: {asset[0]}: {len(asset[1]) / 1e6:.1f} MB")
     with open(os.path.join(out, "SHA256SUMS"), "w", encoding="ascii", newline="\n") as f:
         f.writelines(sums)
     print(f"package: version {version}" + (f", ps3recomp {pin.get('tag')} ({pin['commit'][:12]})" if pin else ""))
@@ -626,7 +660,10 @@ def main(argv=None):
     b.add_argument("--linux-host", help="host.yml's host-linux folder: also write the Linux tar.xz with it")
     b.add_argument("--macos-host", help="a folder with the native Mac des_host: also write the Mac tar.xz with it")
     b.add_argument("--android-app", help="android.yml's signed app: put it in the Windows and Linux downloads, at "
-                                         f"{ANDROID_APP}")
+                                         f"{ANDROID_APP} (private tester zips)")
+    b.add_argument("--android-app-asset", help="android.yml's signed app, for a release: its own file "
+                                               "<name>-<version>-android.apk (REV a release tag), which setup "
+                                               "downloads; not in the zips")
     b.add_argument("--out", default=os.path.join(ROOT, "dist"), help="output folder (default dist/)")
     b.add_argument("--dry-run", action="store_true", help="allow a revision without ps3recomp.pin")
     k = sub.add_parser("check-keys", help="check that the repository and the downloads hold no key")

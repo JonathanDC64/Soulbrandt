@@ -573,6 +573,14 @@ Nothing is published. You read the draft and publish it. Only this workflow has 
 - **No machine.** GitHub's macOS arm64 machines are sometimes short. A Mac job that gets none fails with "not acquired by Runner", and the release run fails with it: re-run its failed jobs (`gh run rerun <run> --failed`).
 - **Updates.** A Mac app is never updated in place (`update.py` `in_mac_app`). On a Mac, `update.py` looks for this zip (`player_asset`), so the app still learns that a newer version is out. The player then puts the new app in place of the old one.
 
+### 8.2c The Android app (12-15)
+
+- **Name.** `Soulbrandt-<version>-android.apk`: the app for Android phones, as its own file of the release, listed in the same `SHA256SUMS` and covered by the same attestation and signature. It is not inside any zip: with it the Windows zip went from 15 MB to 29 MB, which no longer fits where the releases are posted.
+- **Built from the tag by android.yml.** release.yml calls it (`workflow_call`) beside host.yml and mac-native.yml, with the four `ANDROID_*` secrets (`secrets: inherit`), so the app is signed with the release key. A version tag no longer starts android.yml by itself. The draft job takes its one `.apk` and stops the release if it is test-signed: a phone cannot update an app to one signed with another key.
+- **`package.py build --android-app-asset <apk>`** writes it, for a release tag only (its URL names the tag). It adds `android_app=`, `android_app_url=`, `android_app_size=` and `android_app_sha256=` to `setup/release-info.txt` of the Windows zip and the Linux tar, and nowhere else.
+- **Setup downloads it.** When the player prepares the phone's folder, setup's Android step (`des_setup/android.py` `fill`) takes the app inside the download when it is for the module's stamp, else downloads the one those lines name (resumable, SHA-256 checked) and puts it in the folder as `Soulbrandt-Android.apk`.
+- **Private tester zips** still hold the app inside, at `setup/android/des_app.apk` (`--android-app`).
+
 ### 8.3 The notes
 
 - **Where they come from.** Merged pull requests on master's first-parent line since the previous `v` tag, read from `Merge pull request #N from owner/branch`. The title comes from the merge commit's body.
