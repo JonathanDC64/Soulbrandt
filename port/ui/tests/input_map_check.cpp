@@ -274,6 +274,24 @@ void check_pad_rows() {
     give_pad_button(r, kCrossB, 0, kSquareB);
     check(r.kick == -1 && r.button[kCrossB] == kSquareB, "Square to Cross: the Kick has none");
 
+    // The Gestures: any of the 22, in one place only, as the Kick.
+    r = parse_pad_rows("");
+    give_pad_button(r, kGestureTarget, 0, kPaddle1);
+    check(r.gesture == kPaddle1 && pad_rows_text(r) == "gesture=paddle1", "paddle 1 to the Gestures: written");
+    check(parse_pad_rows("gesture=paddle1").gesture == kPaddle1, "gesture=paddle1: read back");
+    give_pad_button(r, kKickTarget, 0, kPaddle1);
+    check(r.kick == kPaddle1 && r.gesture == -1, "paddle 1 to the Kick: the Gestures have none");
+    give_pad_button(r, kGestureTarget, 0, kPaddle1);
+    check(r.gesture == kPaddle1 && r.kick == -1, "paddle 1 back to the Gestures: the Kick has none");
+    give_pad_button(r, kCrossB, 1, kPaddle1);
+    check(r.gesture == -1 && r.also[kCrossB] == 1u << kPaddle1, "paddle 1 to Cross's 2nd: the Gestures have none");
+    give_pad_button(r, kGestureTarget, 0, kSquareB);
+    check(r.gesture == kSquareB && r.button[kSquareB] == kSquareB, "Square to the Gestures: Square keeps it");
+    give_pad_button(r, kCrossB, 0, kSquareB);
+    check(r.gesture == -1 && r.button[kCrossB] == kSquareB, "Square to Cross: the Gestures have none");
+    give_pad_button(r, kGestureTarget, 0, kPaddle2);
+    check(clear_pad_box(r, kGestureTarget, 0) && r.gesture == -1, "Clear on the Gestures: none");
+
     // Written by hand: "none", only a paddle, two of the 16; a part that isn't a name leaves the pair out, as cellPad.
     r = parse_pad_rows("select=none,cross=paddle1,r1=r1|square,circle=circle|bogus");
     check(r.button[0] == -1 && r.also[0] == 0, "select=none: no button");

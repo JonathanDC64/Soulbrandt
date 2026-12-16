@@ -294,6 +294,11 @@ int run_case(const std::string& name) {
             check(env("DES_KICK") == "0" && env("PAD_MAP").empty() && env("DES_KICK_PAD").empty(),
                   "still the original: DES_KICK " + env("DES_KICK") + ", PAD_MAP " + env("PAD_MAP"));
         }
+    } else if (name.rfind("gesturepad-", 0) == 0) {  // the Gestures row's pad button: no game button has it
+        const std::string want_map = name == "gesturepad-square" ? "square=none" : "";   // gesturepad-unknown
+        const std::string want_pad = name == "gesturepad-square" ? "square" : "";
+        check(env("PAD_MAP") == want_map, "PAD_MAP " + want_map + ": " + env("PAD_MAP"));
+        check(env("DES_GESTURE_PAD") == want_pad, "DES_GESTURE_PAD " + want_pad + ": " + env("DES_GESTURE_PAD"));
     } else if (name == "legacy-mods-early") {
         check(earlyMods.find("Look") != std::string::npos, "the mods early: " + earlyMods);
         check(read_text(std::filesystem::path(data) / "mods" / "load_order.txt").find("on Look") != std::string::npos,
@@ -379,6 +384,8 @@ const Case kCases[] = {
     {"kickpad-live", "PAD_MAP = kick=paddle2\n", {}},
     {"kickpad-chosen", "DES_KICK = 0\n", {}},
     {"kickpad-pinned", "PAD_MAP = kick=select\n", {{"DES_KICK", "0"}}},
+    {"gesturepad-square", "PAD_MAP = gesture=square\n", {}},   // (Forward attack's original: it still has none)
+    {"gesturepad-unknown", "PAD_MAP = gesture=paddle9\n", {}},
     // 0.1.0's settings.ini ("d3d12" whether picked or not), by GPU
     {"gpu-in-1070-saved", "RSX_BACKEND = d3d12\n", {{"DES_RENDERER_GPU_ID", "10de:1b81"}}},        // GTX 1070 (#205, #372)
     {"gpu-in-1060-saved", "RSX_BACKEND = d3d12\n", {{"DES_RENDERER_GPU_ID", "10de:1c03"}}},        // GTX 1060 6GB (#398)
@@ -434,8 +441,8 @@ int main(int argc, char** argv) {
             {"RSX_BACKEND", "RSX_STATE_DIR", "DES_SETTINGS", "DES_DATA_DIR", "PS3_PIDFILE", "DES_LANGUAGE", "PAD_KEYS",
              "DES_ITEM_KEYS", "TEST_SEAMLESS", "DES_SEAMLESS_INTRO", "DES_SEAMLESS_STUN", "PS3_NP_ONLINE_ID",
              "DES_KIND", "DES_MODS", "DES_MODS_DIR", "PS3_VFS_MODS", "PSNR_SERVER", "PS3_NET_ONLINE",
-             "PS3_NET_P2P_PORT", "PAD_MAP", "DES_KICK", "DES_KICK_PAD", "DES_GESTURE_KEYS", "DES_ACTION_KEYS",
-             "DES_ACTION_PAD"})
+             "PS3_NET_P2P_PORT", "PAD_MAP", "DES_KICK", "DES_KICK_PAD", "DES_GESTURE_KEYS", "DES_GESTURE_PAD",
+             "DES_ACTION_KEYS", "DES_ACTION_PAD"})
             ps3_setenv(k, "");
         ps3_setenv("DES_RENDERER_GPU", "Test GPU");  // (not this PC's: a case gives the rule's GPU itself)
         ps3_setenv("DES_RENDERER_GPU_ID", "");
