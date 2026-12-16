@@ -62,6 +62,8 @@ constexpr uint16_t kStunPort = 19302;
 // an older host (what des_seamless_game.cpp's messages carry, say).
 constexpr uint16_t kSeamlessVersion = 1;
 constexpr int kEndpointPort = 36100;   // the endpoint's (psnr's UDP port), when DES_SEAMLESS_INTRO names none
+// The game's P2P port with no PS3_NET_P2P_PORT (np_psnr's, and settings.hpp's kNetP2pPortDefault): the PS3's own.
+constexpr int kP2pDefault = 3658;
 
 std::mutex sLock;
 Status sStatus;               // under sLock
@@ -98,6 +100,19 @@ void knob(const char* name, const std::string& value) {
         return;
     }
     ps3_setenv(name, value.c_str());
+}
+
+// A host's P2P port (PS3_NET_P2P_PORT, from Settings > Network > P2P port) is never its room server's: both are UDP,
+// so with the same number the game's socket can't open and each session fails ("Failed to create the session", issue
+// #992). The router opens only the room server's port: packets that can't go straight between the games go through
+// the room server (np_psnr's relay), so any other P2P port does. Over the environment's too, which fails the same way.
+void p2p_port_apart(int room_port) {
+    const char* p = std::getenv("PS3_NET_P2P_PORT");
+    const int p2p = p && *p ? std::atoi(p) : kP2pDefault;
+    if (p2p != room_port) return;
+    const int other = room_port == kP2pDefault ? kP2pDefault + 1 : kP2pDefault;
+    ps3_setenv("PS3_NET_P2P_PORT", std::to_string(other).c_str());
+    std::fprintf(stderr, "[coop] the P2P port %d is the room server's: port %d instead, on this PC only\n", p2p, other);
 }
 
 // ---- the game's online server, answered here -------------------------------------------------------------------
@@ -849,6 +864,7 @@ bool start(const std::string& name, std::string* why) {
         sHost = psnr_host_start(&cfg, err, sizeof err);
         if (!sHost) return fail(std::string("the room server did not start: ") + err);
         port = psnr_host_port(sHost);
+        p2p_port_apart(port);
         {
             std::lock_guard<std::mutex> g(sLock);
             sKey = key;
