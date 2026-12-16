@@ -1,9 +1,10 @@
 # Posts each game release (vX.Y.Z) and its notes on Discord when it is published, through the webhook in the
 # DISCORD_RELEASE_WEBHOOK secret: tools/release/discord_post.py, docs/54 section 8.7. Other releases (the compiler
-# downloads, the third-party sources) are not posted. Without the secret it posts nothing and says so.
+# downloads, the third-party sources) are not posted, and neither are pre-releases (vX.Y.Z-<pre-release>): the maintainer
+# posts those by hand. Without the secret it posts nothing and says so.
 #
 # By hand (Actions > Discord release post > Run workflow): post a published release again, or with "Only print"
-# (the default) see the messages in the log first.
+# (the default) see the messages in the log first. A run by hand posts a pre-release too, when asked to.
 name: Discord release post
 
 on:
@@ -29,6 +30,8 @@ concurrency:
 jobs:
   post:
     name: Post the release on Discord
+    # A published pre-release is not posted (only a run by hand posts one).
+    if: github.event_name != 'release' || !github.event.release.prerelease
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
