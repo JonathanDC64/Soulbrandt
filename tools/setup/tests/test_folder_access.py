@@ -1,6 +1,8 @@
 """A game folder setup isn't allowed to read (issue #473): the check says which folder and what to do, and setup
 doesn't stop on an unexpected error. Access is denied by stand-ins for os.stat, os.listdir and os.scandir, as Windows
-denies it for a folder whose permissions leave the player's account out.
+denies it for a folder whose permissions leave the player's account out, and for os.path.exists, lexists, isfile and
+isdir, which answer False there. From Python 3.14 Path.exists, is_file and is_dir ask those and not os.stat (on
+Windows nt._path_exists and the like), so with os.stat alone a denied PARAM.SFO would still look present.
 
   cd tools/setup && python -I -m unittest discover -s tests -p "test_folder_access.py"
 """
@@ -19,7 +21,8 @@ from test_rpcs3_route import Base  # noqa: E402
 
 @contextlib.contextmanager
 def denied(folder):
-    """os.stat, os.listdir and os.scandir of `folder` and of everything under it raise PermissionError."""
+    """os.stat, os.listdir and os.scandir of `folder` and of everything under it raise PermissionError, and
+    os.path.exists, lexists, isfile and isdir answer False, as the real ones do when the OS refuses."""
     top = os.path.normcase(os.path.abspath(folder))
 
     def under(p) -> bool:
@@ -36,8 +39,15 @@ def denied(folder):
             return real(p, *a, **k)
         return f
 
+    def no(real):
+        def f(p, *a, **k):
+            return False if under(p) else real(p, *a, **k)
+        return f
+
     with mock.patch("os.stat", wrap(os.stat)), mock.patch("os.listdir", wrap(os.listdir)), \
-            mock.patch("os.scandir", wrap(os.scandir)):
+            mock.patch("os.scandir", wrap(os.scandir)), \
+            mock.patch("os.path.exists", no(os.path.exists)), mock.patch("os.path.lexists", no(os.path.lexists)), \
+            mock.patch("os.path.isfile", no(os.path.isfile)), mock.patch("os.path.isdir", no(os.path.isdir)):
         yield
 
 
