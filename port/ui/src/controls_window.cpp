@@ -1,7 +1,7 @@
 // Adapted from FFCCEOT-Recomp's controls_window.cpp, itself after Dusklight's controller_config.cpp (CC0): the same
 // layout (pages on the left, the bindings on the right, a binding is changed by pressing its row and then the button or
 // key wanted). Adapted for Demon's Souls: the gamepad page is cellPad's PAD_MAP (the game's button = the pad button
-// that presses it), and the port's Kick row. The keyboard and mouse page is its PAD_KEYS, kept as changes to the Souls-style layout
+// that presses it), and the port's Kick and Gestures rows. The keyboard and mouse page is its PAD_KEYS, kept as changes to the Souls-style layout
 // (settings.cpp, kKeysLayout): two rows an action, each a key, a mouse button, a wheel notch or one of those with
 // Shift, Ctrl or Alt held (a chord). Both are kept in settings.ini. What the rows change, and how a row's new input is
 // caught, are controls_model.hpp's, which DeS UI's page shares (controls_page.hpp).
@@ -150,7 +150,10 @@ void ControlsWindow::render_pad_page(Pane& pane) {
                                                                 : pad_second_label(i, input::menu_device());
                                            },
                                        .isModified =
-                                           [i, slot] { return pad_modified(i, slot) || (slot == 0 && kick_takes(i)); },
+                                           [i, slot] {
+                                               return pad_modified(i, slot) ||
+                                                      (slot == 0 && (kick_takes(i) || gesture_takes(i)));
+                                           },
                                    })
                 .on_pressed([this, i, slot] {
                     play_sound(kSoundClick);
@@ -158,7 +161,7 @@ void ControlsWindow::render_pad_page(Pane& pane) {
                 });
         }
     }
-    pane.add_section("Forward attack");
+    pane.add_section("Forward attack and Gestures");
     pane.add_select_button({
                                .key = kKickLabel,
                                .getValue =
@@ -173,12 +176,26 @@ void ControlsWindow::render_pad_page(Pane& pane) {
             play_sound(kSoundClick);
             mCapture.start(kKickTarget, true, 0);
         });
+    pane.add_select_button({
+                               .key = kGestureLabel,
+                               .getValue =
+                                   [this]() -> Rml::String {
+                                       if (mCapture.active() && mCapture.pad() && mCapture.target() == kGestureTarget)
+                                           return mCapture.pending_label();
+                                       return gesture_label(input::menu_device());
+                                   },
+                               .isModified = [] { return pad_gesture() >= 0; },
+                           })
+        .on_pressed([this] {
+            play_sound(kSoundClick);
+            mCapture.start(kGestureTarget, true, 0);
+        });
     pane.add_rml("<br/>Choose a row, then press the button for it. Delete clears it; Esc cancels.<br/><br/>A 2nd row "
                  "gives the button a second one that presses it too, such as a back button or paddle. A button works "
                  "in one place only: one that's another row's moves, and if that leaves the row with no button, "
                  "you're asked first. Press a 2nd's button again to take it off.<br/><br/>"
                  "Kick: " +
-                 std::string(kKickAbout) + "<br/><br/>(PAD_MAP)");
+                 std::string(kKickAbout) + "<br/><br/>Gestures: " + kGestureAbout + "<br/><br/>(PAD_MAP)");
 }
 
 void ControlsWindow::render_key_page(Pane& pane) {

@@ -199,10 +199,10 @@ int either_side(int vk) {
 }
 
 // The pad buttons held that a capture can take, as host buttons (bit i: kPadHostCount's i): a row's own button one of
-// the 16; its 2nd and the Kick also the extra ones some pads have (back buttons, paddles).
+// the 16; its 2nd, the Kick and the Gestures also the extra ones some pads have (back buttons, paddles).
 unsigned capture_buttons(int target, int slot) {
     const unsigned b = input::pad_buttons();
-    return target == kKickTarget || slot == 1 ? b | input::pad_extra_buttons() << kPadCount : b;
+    return target >= kPadCount || slot == 1 ? b | input::pad_extra_buttons() << kPadCount : b;
 }
 
 // Nothing is held: no key, mouse button or pad button (the press that started the capture would otherwise be taken
@@ -262,6 +262,10 @@ int pad_kick() {
     return pad_rows().kick;
 }
 
+int pad_gesture() {
+    return pad_rows().gesture;
+}
+
 bool kick_on() {
     const char* key = "DES_KICK";
     return (settings::pinned(key) ? settings::pinned_value(key) : settings::get(key)) == "1";
@@ -292,6 +296,11 @@ bool kick_takes(int button) {
     return kick >= 0 && button >= 0 && button < kPadCount && pad_map()[button] == kick && kick_on();
 }
 
+bool gesture_takes(int button) {
+    const int gesture = pad_gesture();
+    return gesture >= 0 && button >= 0 && button < kPadCount && pad_map()[button] == gesture;
+}
+
 namespace {
 
 // A row's 2nd buttons by name ("Right back button", two joined by " + "), "None" for none.
@@ -313,6 +322,7 @@ std::string pad_second_label(int button, prompts::Device device) {
 std::string pad_value_label(int button, prompts::Device device) {
     const int own = pad_map()[button];
     if (kick_takes(button)) return "None (Kick)";
+    if (gesture_takes(button)) return "None (Gestures)";
     return own < 0 ? "None" : pad_host_label(own, device);
 }
 
@@ -320,10 +330,18 @@ std::string kick_label(prompts::Device device) {
     return pad_host_label(pad_kick(), device);
 }
 
+std::string gesture_label(prompts::Device device) {
+    return pad_host_label(pad_gesture(), device);
+}
+
 const char* const kKickLabel = "Kick";
 const char* const kKickAbout =
     "This button kicks and does nothing else. Choosing it sets Settings > Controls > Forward attack to Own key, so "
     "attacking alone no longer kicks. A back button or paddle works too, when the pad reports it.";
+const char* const kGestureLabel = "Gestures";
+const char* const kGestureAbout =
+    "Opens the gestures menu at once, without holding Cross. Choose with Up/Down then press again to confirm. "
+    "A back button or paddle works too, when the pad reports it.";
 
 bool pad_modified(int button, int slot) {
     const PadRows r = pad_rows();

@@ -449,7 +449,9 @@ std::string keys_for_pad(const std::string& keys) {
 // The gamepad's buttons as cellPad gets them (PAD_MAP), less the Kick row's ("kick=", Change Buttons' Gamepad page:
 // des_kick in des_options.cpp). With DES_KICK=1 its pad button presses R1 too, added to R1's buttons, and nothing else:
 // a game button that had it has it no more ("none" when that leaves it none), and DES_KICK_PAD names it, for des_kick
-// to read at each attack. A game button named again replaces what it had, in cellPad, so the changed ones go last.
+// to read at each attack. The Gestures row's ("gesture=") presses nothing either, whatever DES_KICK is: a game button
+// that had it has it no more, and DES_GESTURE_PAD names it, for des_gesture_buttons. A game button named again
+// replaces what it had, in cellPad, so the changed ones go last.
 std::string map_for_pad(const std::string& map) {
     // cellPad's names (pad_map.h): the game's 16 buttons, then the extra ones some pads have (paddles, misc, touchpad)
     static const char* const kNames[] = {
@@ -461,7 +463,7 @@ std::string map_for_pad(const std::string& map) {
         return s;
     };
     const std::string mode = pinned("DES_KICK") ? pinned_value("DES_KICK") : get("DES_KICK");
-    std::string out, kick;
+    std::string out, kick, gesture;
     std::map<std::string, std::string> src;   // each game button's last value
     size_t at = 0;
     while (at < map.size()) {
@@ -477,30 +479,40 @@ std::string map_for_pad(const std::string& map) {
             kick = value;
             continue;
         }
+        if (target == "gesture") {
+            gesture = value;
+            continue;
+        }
         src[target] = value;
         if (!out.empty()) out += ',';
         out += pair;
     }
-    bool known = false;
-    for (const char* name : kNames) known = known || kick == name;
+    bool known = false, gesture_known = false;
+    for (const char* name : kNames) {
+        known = known || kick == name;
+        gesture_known = gesture_known || gesture == name;
+    }
     if (mode != "1" || !known) kick.clear();
-    for (int g = 0; g < kGame && !kick.empty(); g++) {
+    if (!gesture_known) gesture.clear();
+    for (int g = 0; g < kGame && !(kick.empty() && gesture.empty()); g++) {
         const std::string name = kNames[g];
         const auto it = src.find(name);
         const std::string was = it == src.end() ? name : it->second;
-        std::string now;   // the same buttons, less the Kick's, and R1's with it
+        std::string now;   // the same buttons, less the Kick's and Gestures', and R1's with the Kick's
         for (size_t a = 0; a <= was.size();) {
             size_t bar = was.find('|', a);
             if (bar == std::string::npos) bar = was.size();
             const std::string item = was.substr(a, bar - a);
             a = bar + 1;
-            if (!item.empty() && item != "none" && item != kick) now += (now.empty() ? "" : "|") + item;
+            if (!item.empty() && item != "none" && item != kick && item != gesture)
+                now += (now.empty() ? "" : "|") + item;
         }
-        if (name == "r1") now += (now.empty() ? "" : "|") + kick;
+        if (name == "r1" && !kick.empty()) now += (now.empty() ? "" : "|") + kick;
         if (now.empty()) now = "none";
         if (now != was) out += (out.empty() ? "" : ",") + name + "=" + now;
     }
     ps3_setenv("DES_KICK_PAD", kick.c_str());
+    ps3_setenv("DES_GESTURE_PAD", gesture.c_str());
 
     const std::string& cross = src["cross"];
     ps3_setenv("DES_ACTION_PAD", cross.empty() ? "cross" : cross.c_str());

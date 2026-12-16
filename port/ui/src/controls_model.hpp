@@ -2,8 +2,9 @@
 // controls_window.hpp, and DeS UI's page, controls_page.hpp); moved out of controls_window.cpp, whose header says where
 // it comes from.
 //   The gamepad: cellPad's PAD_MAP, each game button and the pad button that presses it (and a 2nd one, such as a back
-//   button), and the port's own Kick row
-//   (kept in PAD_MAP as "kick=": settings.cpp's map_for_pad makes it R1's for cellPad, des_kick in des_options.cpp).
+//   button), and the port's own Kick and Gestures rows
+//   (kept in PAD_MAP as "kick=" and "gesture=": settings.cpp's map_for_pad makes the Kick's R1's for cellPad, des_kick
+//   in des_options.cpp, and leaves the Gestures' out, des_gesture_buttons).
 //   The keyboard and mouse: its PAD_KEYS, kept as changes to the Souls-style layout (settings.cpp, kKeysLayout): two
 //   inputs an action, each a key, a mouse button, a wheel notch or one of those with Shift, Ctrl or Alt held (a chord).
 // Both are kept in settings.ini. A Capture takes the next button or key pressed as a row's new input: the pads are
@@ -56,24 +57,28 @@ std::string pad_second_label(int button, prompts::Device device);
 // does nothing else, one of the 22. kKickTarget is its Capture target.
 constexpr int kKickTarget = kPadCount;
 int pad_kick();  // -1: none
+// The Gestures row: a pad button that opens the gestures menu as the Gestures key does, one of the 22, nothing else.
+constexpr int kGestureTarget = kPadCount + 1;
+int pad_gesture();  // -1: none
 
 // The Gamepad page as PAD_MAP's text has it (pad_rows.cpp, on its own: no settings): "circle=circle|paddle1" gives
-// Circle a back button as its 2nd, "kick=paddle2" is the Kick's.
+// Circle a back button as its 2nd, "kick=paddle2" is the Kick's, "gesture=paddle1" the Gestures'.
 struct PadRows {
     PadMap button{};
     PadAlso also{};
     int kick = -1;
+    int gesture = -1;
 };
 PadRows parse_pad_rows(const std::string& text);
 std::string pad_rows_text(const PadRows& r);
 // A Capture's choice: pad button `host` for game button `target`'s own button (slot 0) or its 2nd (slot 1), or for the
-// Kick (kKickTarget). A pad button is in one place only (#747):
-// - Own button (one of the 16): a row that had it takes the old one (the two swap), and a 2nd or the Kick that had it
-//   lets go of it.
+// Kick (kKickTarget) or the Gestures (kGestureTarget). A pad button is in one place only (#747):
+// - Own button (one of the 16): a row that had it takes the old one (the two swap), and a 2nd, the Kick or the
+//   Gestures that had it lets go of it.
 // - 2nd: pressed again on its row, the 2nd is taken off; the row's own button already, nothing changes (`owner` is the
-//   row). Otherwise it replaces the row's 2nd, and the row, 2nd or Kick that had it lets go of it.
-// - Kick: any of the 22. A 2nd that had it lets go; one of the 16 stays its row's, and nothing presses that row while
-//   the Kick is on (kick_takes).
+//   row). Otherwise it replaces the row's 2nd, and the row, 2nd, Kick or Gestures that had it lets go of it.
+// - Kick or Gestures: any of the 22. A 2nd or the other one that had it lets go; one of the 16 stays its row's, and
+//   nothing presses that row while the Kick is on (kick_takes) or the Gestures have it (gesture_takes).
 // A choice that would leave another row without its own button (taken for a 2nd, or a swap with a row that had none)
 // or with no button at all waits for a yes: `ask`, `owner` that row, and nothing changes. With `move`, it's made.
 struct PadGive {
@@ -83,7 +88,7 @@ struct PadGive {
 };
 PadGive give_pad_button(PadRows& r, int target, int slot, int host, bool move = false);
 // Clears a box (Clear on it, or Delete while it waits): game button `target`'s own button (slot 0: nothing presses it
-// then), its 2nd (slot 1), or the Kick's. False: it had none.
+// then), its 2nd (slot 1), or the Kick's or Gestures'. False: it had none.
 bool clear_pad_box(PadRows& r, int target, int slot);
 // A choice that waits for a yes (give_pad_button's ask): what the question says, and the move once it's yes.
 struct PadMove {
@@ -92,19 +97,25 @@ struct PadMove {
 std::string pad_move_title(const PadMove& m, prompts::Device device);  // "L3 is L3's. Move it to R1's 2nd?"
 std::string pad_move_body(const PadMove& m, prompts::Device device);   // "L3 will have no button."
 void apply_pad_move(const PadMove& m);
-// Clears box `slot` of row `target` (pad: a game button, or kKickTarget; keys: an action) and keeps it. False: it was
-// empty already.
+// Clears box `slot` of row `target` (pad: a game button, kKickTarget or kGestureTarget; keys: an action) and keeps
+// it. False: it was empty already.
 bool clear_box(int target, bool pad, int slot);
 // Forward attack is Own key: the Kick row's button kicks.
 bool kick_on();
 // Game button `button`'s pad button is the Kick's, with the Kick on: nothing presses that game button.
 bool kick_takes(int button);
-// What a row shows: game button `button`'s pad button ("None (Kick)" when kick_takes), the Kick's ("None" for none).
+// Game button `button`'s pad button is the Gestures': nothing presses that game button.
+bool gesture_takes(int button);
+// What a row shows: game button `button`'s pad button ("None (Kick)" when kick_takes, "None (Gestures)" when
+// gesture_takes), the Kick's or Gestures' ("None" for none).
 std::string pad_value_label(int button, prompts::Device device);
 std::string kick_label(prompts::Device device);
-// The Kick row's name and its line on what it does.
+std::string gesture_label(prompts::Device device);
+// The Kick and Gestures rows' names and their lines on what they do.
 extern const char* const kKickLabel;
 extern const char* const kKickAbout;
+extern const char* const kGestureLabel;
+extern const char* const kGestureAbout;
 
 // ---- The keyboard and mouse ----
 
@@ -171,7 +182,7 @@ public:
     ~Capture() { cancel(); }
 
     // Waits for the input for game button `target`'s own button (slot 0) or 2nd (slot 1) (pad; kKickTarget: the Kick
-    // row) or action `target`'s input `slot` (keys).
+    // row, kGestureTarget: the Gestures row) or action `target`'s input `slot` (keys).
     void start(int target, bool pad, int slot);
     void cancel();
     // Once a frame: takes the input once nothing is held any more (the press that started it would be taken

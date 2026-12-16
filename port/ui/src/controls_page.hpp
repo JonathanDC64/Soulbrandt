@@ -3,8 +3,9 @@
 // (controls_window.hpp).
 // What the rows change, and how a row's new input is caught, are controls_model.hpp's, the window's too.
 //   Gamepad: a row for each of the game's buttons, in sections (face buttons, shoulders, sticks, Start and Select,
-//   D-pad), its value the pad button that presses it, as a picture of it; then the Kick row (Forward attack), whose
-//   pad button can also be one beyond the PS3's (a back button, a paddle), shown by its name.
+//   D-pad), its value the pad button that presses it, as a picture of it; then the Kick and Gestures rows (Forward attack
+//   and Gestures) whose pad buttons can also be ones beyond the PS3's (a back button, a paddle), shown
+//   by name.
 //   Keyboard and mouse: a row for each action, its two inputs in two boxes side by side; Left and Right choose one.
 // Under the rows, Restore default buttons. Enter waits for the input (Esc cancels, Delete clears the box); Clear
 // (Triangle, P) empties the chosen box; a button that would leave another row with none is asked about first; H opens
@@ -84,7 +85,7 @@ private:
     void set_tab(bool keys);
     bool locked() const;      // set when the game started (PAD_MAP, PAD_KEYS), so the rows can't change it
     int row_count() const;    // the rows, without Restore
-    int target(int row) const;  // the row's game button (kPadNames; kKickTarget the Kick row) or action (kTargets)
+    int target(int row) const;  // the row's game button (kPadNames; kKickTarget, kGestureTarget) or action (kTargets)
     int slots(int row) const;   // the row's boxes: an action's two inputs, a game button's own and 2nd, the Kick's one
     void listen(Rml::Element* element, std::function<void(Rml::Event&)> callback);
 
