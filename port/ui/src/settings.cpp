@@ -940,9 +940,10 @@ void apply_window() {
     ps3_setenv("RSX_MAXIMIZED", !v.empty() && v != "0" ? "1" : "0");  // (as bool_row reads it)
 }
 
-#ifdef _WIN32
-// FSR 3.1 (RSX_AA=4) loads AMD's two files from RSX_FFX_DIR (ffx_files.hpp). Only the folder is told here: no file is
-// looked at, nothing is fetched. An RSX_FFX_DIR from the environment wins.
+// FSR 3.1 (RSX_AA=4) loads its files from RSX_FFX_DIR (ffx_files.hpp): AMD's two on Windows, our builds on Linux and the
+// Mac. Only the folder is told here: no file is looked at, nothing is fetched. An RSX_FFX_DIR from the environment
+// wins. On every system: without it the runtime looks beside the program, where no download goes, so files downloaded
+// in an earlier game went unseen off Windows (TAA instead, issue #953).
 void apply_ffx_dir() {
     if (env_set("RSX_FFX_DIR")) return;
     const auto& dir = report::data_dir();
@@ -952,7 +953,7 @@ void apply_ffx_dir() {
 
 // DLSS (RSX_AA=5) loads des_dlss_bridge.dll and NVIDIA's nvngx_dlss.dll from RSX_DLSS_DIR (dlss_files.hpp): the folder
 // setup's `dlss` job fills, in setup's data folder. Only the folder is told here: no file is looked at, nothing is
-// built. An RSX_DLSS_DIR from the environment wins.
+// built. An RSX_DLSS_DIR from the environment wins. On every system, as apply_ffx_dir (DLSS on Linux; the Mac has none).
 void apply_dlss_dir() {
     if (env_set("RSX_DLSS_DIR")) {
         sDlssDirGiven = true;
@@ -963,9 +964,10 @@ void apply_dlss_dir() {
     ps3_setenv("RSX_DLSS_DIR", report::narrow((dir / L"dlss").wstring()).c_str());
 }
 
+#ifdef _WIN32
 // DLSS frame generation (RSX_FG=2) loads des_sl_bridge.dll, NVIDIA's Streamline and nvngx_dlssg.dll from RSX_SL_DIR
 // (dlssg_files.hpp): the folder setup's `dlssg` job fills, in setup's data folder. Only the folder is told here. An
-// RSX_SL_DIR from the environment wins.
+// RSX_SL_DIR from the environment wins. (Streamline is Windows' only: the runtime reads RSX_SL_DIR there alone.)
 void apply_sl_dir() {
     if (env_set("RSX_SL_DIR")) {
         sSlDirGiven = true;
@@ -1148,9 +1150,9 @@ void load_and_apply_env() {
 #if DES_RSX_VULKAN
     apply_renderer();
 #endif
-#ifdef _WIN32
     apply_ffx_dir();
     apply_dlss_dir();
+#ifdef _WIN32
     apply_sl_dir();
 #endif
     write_in_use();
