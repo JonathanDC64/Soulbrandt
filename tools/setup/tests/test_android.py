@@ -280,6 +280,119 @@ class CopyFolder(unittest.TestCase):
                 gone.write_bytes(kept)
 
 
+    # The release's own app (a release-info.txt that names it), downloaded when the folder has no bundled one for this
+    # module.
+    ASSET = "Game-0.2.3-pre.1-android.apk"
+    URL = "https://github.com/JonathanDC64/Soulbrandt/releases/download/v0.2.3-pre.1/" + ASSET
+
+    def release_info(self, **change):
+        lines = {"version": "0.2.3-pre.1", "android_app": self.ASSET, "android_app_url": self.URL,
+                 "android_app_size": "1234", "android_app_sha256": "cd" * 32}
+        lines.update(change)
+        (self.src / "release-info.txt").write_text("".join(f"{k}={v}\n" for k, v in lines.items() if v is not None),
+                                                   encoding="ascii")
+
+    def downloads(self, stamp=STAMP, error=None):
+        """Stands in for fetch.fetch: writes an app with `stamp` to dest. Returns the entries it was asked for."""
+        asked = []
+
+        def fetch(entry, cache, progress=None, note=None, dest=None):
+            asked.append((entry, Path(cache), dest))
+            if error:
+                raise error
+            return _app(Path(dest), stamp)
+        return asked, mock.patch.object(android.fetch, "fetch", fetch)
+
+    def test_the_release_app_is_downloaded_when_none_is_bundled(self):
+        self.app.unlink()
+        self.release_info()
+        asked, patch = self.downloads()
+        with patch:
+            self.assertEqual(self.fill(), self.out)
+        want = {"name": "android-app", "version": "0.2.3-pre.1", "url": self.URL, "size": 1234, "sha256": "cd" * 32}
+        self.assertEqual(asked, [(want, self.data / "downloads", self.data / "downloads" / self.ASSET)])
+        self.assertEqual((self.out / (android.FOLDER + ".apk")).read_bytes(),
+                         (self.data / "downloads" / self.ASSET).read_bytes())
+        self.assertTrue(any("downloaded " + self.ASSET in n for n in self.notes), self.notes)
+
+    def test_a_bundled_app_for_this_module_is_not_downloaded(self):
+        self.release_info()
+        asked, patch = self.downloads()
+        with patch:
+            self.fill()
+        self.assertEqual(asked, [])
+        self.assertEqual((self.out / (android.FOLDER + ".apk")).read_bytes(), self.app.read_bytes())
+
+    def test_a_stale_bundled_app_gives_way_to_the_download(self):
+        _app(self.app, "cd" * 32)
+        self.release_info()
+        asked, patch = self.downloads()
+        with patch:
+            self.fill()
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(android.app_stamp(self.out / (android.FOLDER + ".apk")), STAMP)
+
+    def test_a_downloaded_app_for_another_module_is_refused(self):
+        self.app.unlink()
+        self.release_info()
+        asked, patch = self.downloads(stamp="ef" * 32)
+        with patch, self.assertRaises(journal.StepFailed) as ctx:
+            self.fill()
+        self.assertIn("another version", ctx.exception.message)
+        self.assertFalse(self.out.exists())
+
+    def test_a_failed_download_leaves_the_folder_as_it_was(self):
+        self.fill()
+        before = {f: (self.out / f).read_bytes() for f in self.files()}
+        (self.data / "android" / android.MODULE).write_bytes(b"module 2")
+        self.app.unlink()
+        self.release_info()
+        asked, patch = self.downloads(error=android.fetch.FetchError("the download stopped"))
+        with patch, self.assertRaises(android.fetch.FetchError):
+            self.fill()
+        self.assertEqual({f: (self.out / f).read_bytes() for f in self.files()}, before)
+
+    def test_a_failed_download_without_a_folder_makes_none(self):
+        self.app.unlink()
+        self.release_info()
+        asked, patch = self.downloads(error=android.fetch.FetchError("the download stopped"))
+        with patch, self.assertRaises(android.fetch.FetchError):
+            self.fill()
+        self.assertFalse(self.out.exists())
+
+    def test_the_given_app_is_never_downloaded_over(self):
+        self.release_info()
+        mine = _app(Path(self.tmp.name) / "mine.apk", STAMP)
+        asked, patch = self.downloads()
+        with patch:
+            self.fill(apk=mine)
+        self.assertEqual(asked, [])
+
+    def test_release_info_that_does_not_name_the_app_properly_gives_no_download(self):
+        bad = ({"android_app": None}, {"android_app_url": None}, {"android_app_size": None},
+               {"android_app_sha256": None}, {"android_app_size": "big"}, {"android_app_size": "0"},
+               {"android_app_sha256": "CD" * 32}, {"android_app_sha256": "cd" * 31},
+               {"android_app_url": "http://example.org/a.apk"}, {"android_app": "../a.apk"}, {"version": None})
+        for change in bad:
+            with self.subTest(change=change):
+                self.release_info(**change)
+                self.assertIsNone(android.release_app(self.src))
+                self.app.unlink(missing_ok=True)
+                asked, patch = self.downloads()
+                with patch:
+                    self.fill()
+                self.assertEqual(asked, [])
+                self.assertNotIn(android.FOLDER + ".apk", self.files())
+                _app(self.app, STAMP)
+        (self.src / "release-info.txt").unlink()
+        self.assertIsNone(android.release_app(self.src))
+
+    def test_a_release_info_with_the_app_gives_its_entry(self):
+        self.release_info()
+        entry, name = android.release_app(self.src)
+        self.assertEqual((entry["size"], entry["sha256"], name), (1234, "cd" * 32, self.ASSET))
+
+
 class FakeCompile:
     """compile.Compile's stand-in: run_all writes the module and its stamp, or fails as `fail` says."""
     fail = None

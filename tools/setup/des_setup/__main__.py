@@ -660,7 +660,8 @@ def cmd_android(a) -> int:
         phase = "folder"
         total.start(phase)
         emit.step(phase, "start")
-        out = android.fill(data, compile_step.SRC, apk=os.path.abspath(a.apk) if a.apk else None, note=emit.text)
+        out = android.fill(data, compile_step.SRC, apk=os.path.abspath(a.apk) if a.apk else None, note=emit.text,
+                           progress=lambda d, t: total.step("folder", d, t))
         emit.file(phase, out)
         emit.text(f"ok   next: copy {out.name} onto the phone's main storage")
         total.part(1.0)

@@ -5,7 +5,8 @@
 #
 # Signing: with the four ANDROID_* secrets set, the release key; without them a key made in the job (the artifact's
 # name then ends in -test-signed). A pull request runs it only when it changes Android files; ps3recomp.pin is not
-# one of them.
+# one of them. A version tag does not start it: release.yml calls it (workflow_call), with the secrets, and its APK
+# becomes the release's own file (docs/54).
 #
 # The second job checks that setup's description of the module (tools/setup/des_setup/game_build_android.json) still
 # matches CMake's commands, as ci.yml's Linux job does for game_build_linux.json.
@@ -14,9 +15,6 @@ name: Android APK
 on:
   push:
     branches: [ master ]
-    tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
-      - 'v[0-9]+.[0-9]+.[0-9]+-*'
   pull_request:
     paths:
       - 'tools/android/**'
@@ -27,6 +25,7 @@ on:
       - '.github/scripts/placeholder_lift.py'
       - '.github/workflows/android.yml'
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

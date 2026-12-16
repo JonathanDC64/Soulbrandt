@@ -15,7 +15,8 @@ then prepares its shaders at its first start.
 The folder (fill, docs/203 s11) is <data>/android/copy-to-phone/<FOLDER>, named as the app's folder on the phone and
 alone in its parent, so the player drags the one folder they see onto the phone's main storage. It holds the module
 (des_game.so, from compile --android) and its stamp, the pack, the pipeline lists, setup's prepared files (inputs/)
-and the app (<FOLDER>.apk, which the player taps on the phone to install it). The old stamp goes first and the new
+and the app (<FOLDER>.apk, which the player taps on the phone to install it; a release's setup downloads the one
+of its own version, a private tester zip has it inside). The old stamp goes first and the new
 one last: a folder cut off in between has none, and the app refuses the module rather than run another version's
 (docs/203 s10). Nothing else is removed (but a pack or an app that this run has not): the copy onto the phone keeps
 what is there anyway, and the player may have put a game folder in it. The game goes in as a pack
@@ -29,7 +30,7 @@ import subprocess
 import zipfile
 from pathlib import Path
 
-from . import android_pack, gamefiles, journal, lift
+from . import android_pack, fetch, gamefiles, journal, lift
 
 STEP = "android:shaders"
 VARIANTS = (1, 0)           # (the fetch clamp: 1 first)
@@ -46,6 +47,7 @@ FOLDER = "Soulbrandt-Android"   # (the fixed folder name)
 COPY = "copy-to-phone"          # (its parent, in <data>/android)
 MODULE, MODULE_STAMP, PACK, LISTS = "des_game.so", "des_game.stamp", "spv.zip", "pso_index"
 APP = Path("android") / "des_app.apk"      # the release's app, in its setup/ folder (package.py: CI's signed build)
+RELEASE_INFO = "release-info.txt"          # beside the source tree's files in a release; names the app's download
 APP_STAMP = "assets/module_stamp"          # in the app: the module stamp it was built for (tools/android/build_apk.py)
 FOLDER_STEP = "android:folder"
 # The android command's phases and their shares of its bar (pipeline.Overall).
@@ -183,6 +185,25 @@ def app_stamp(apk):
         return None
 
 
+def release_app(src):
+    """The app a release's setup downloads, from src's release-info.txt (package.py's android_app* lines): the fetch
+    entry and the asset's file name, or None when a line is missing or malformed (no download then)."""
+    try:
+        text = (Path(src) / RELEASE_INFO).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    info = {}
+    for line in text.splitlines():
+        key, _, value = line.partition("=")
+        info[key.strip()] = value.strip()
+    name, url, size, digest = (info.get(k, "") for k in ("android_app", "android_app_url", "android_app_size",
+                                                         "android_app_sha256"))
+    if (not info.get("version") or not name or "/" in name or "\\" in name or not url.startswith("https://")
+            or not re.fullmatch(r"[0-9]+", size) or not int(size) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+        return None
+    return {"name": "android-app", "version": info["version"], "url": url, "size": int(size), "sha256": digest}, name
+
+
 def _same(a: Path, b: Path) -> bool:
     """b is a copy of a: the same size and date (as the app's own copy checks; FAT keeps dates to 2 s)."""
     try:
@@ -204,12 +225,15 @@ def _put(src: Path, dst: Path) -> int:
     return dst.stat().st_size
 
 
-def fill(data, src, apk=None, note=None) -> Path:
+def fill(data, src, apk=None, note=None, progress=None) -> Path:
     """The folder the player copies onto the phone (the docstring), from setup's android/ folder (the module, its
     stamp, the pack), src's pipeline lists (port/data/pso_index), setup's prepared files and the app: apk when given,
-    else the release's (APP under src), else none (a source tree has none: the app is installed another way). Raises
-    journal.StepFailed, its message a sentence for the player, when the module or the prepared files are missing or
-    the app is for another module; nothing is changed then. Returns the folder."""
+    else the one bundled under src (APP) when it is for this module, else the release's own, downloaded (release_app;
+    the download is resumable and checked, into <data>/downloads), else a bundled one for another module (refused),
+    else none (a source tree has none: the app is installed another way). Raises journal.StepFailed, its message a
+    sentence for the player, when the module or the prepared files are missing or the app is for another module, and
+    fetch.FetchError when the download fails; nothing in the folder is changed then. progress(done, total) is the
+    download's. Returns the folder."""
     data, src = Path(data), Path(src)
     note = note or (lambda s: None)
     built, inputs = data / "android", data / "inputs"
@@ -221,7 +245,12 @@ def fill(data, src, apk=None, note=None) -> Path:
         note(f"FIX  {inputs / lift.EBOOT} is missing: run setup first")
         raise journal.StepFailed(FOLDER_STEP, "Set up the game on this PC first.")
     want = stamp.read_text(encoding="ascii", errors="replace").strip()
-    app = Path(apk) if apk else (src / APP if (src / APP).is_file() else None)
+    bundled = src / APP if (src / APP).is_file() else None
+    app = Path(apk) if apk else bundled
+    if not apk and (bundled is None or app_stamp(bundled) != want) and release_app(src):
+        entry, asset = release_app(src)
+        app = fetch.fetch(entry, data / "downloads", progress, note=note, dest=data / "downloads" / asset)
+        note(f"ok   the app: downloaded {asset}")
     if app is not None and not app.is_file():
         note(f"FIX  no app at {app}")
         raise journal.StepFailed(FOLDER_STEP, "The app's file is missing.")
