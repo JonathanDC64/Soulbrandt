@@ -2,7 +2,8 @@
 # version per release plus dev (mike):
 #   - a pull request that changes it: built with --strict, nothing published;
 #   - master: published as "dev" (the site's default until the first release after it);
-#   - a release: published as its version, with the alias "latest", which becomes the default.
+#   - a release: published as its version, with the alias "latest", which becomes the default;
+#   - a pre-release (vX.Y.Z-<pre-release>): nothing, so "latest" stays the last release.
 name: Docs site
 
 on:
@@ -30,6 +31,8 @@ concurrency:
 
 jobs:
   site:
+    # A published pre-release changes nothing on the site (the header).
+    if: github.event_name != 'release' || !github.event.release.prerelease
     runs-on: ubuntu-24.04
     permissions:
       contents: write   # (mike commits to gh-pages; a pull request's run only builds)
