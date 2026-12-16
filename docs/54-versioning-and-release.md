@@ -700,7 +700,9 @@ from GitHub as its name and nothing else.
   downloads, Windows and Linux first. Long notes take several messages (an embed holds 4,096 characters, a message
   6,000); after five, the rest is a link. 0.1.0's and 0.1.1's notes take two messages each.
 - **Nobody is pinged:** the messages allow no mentions.
-- **Not posted:** other releases (`llvm-*`, `third-party-sources`), and a release that is only edited.
+- **Not posted:** other releases (`llvm-*`, `third-party-sources`), a release that is only edited, and a pre-release
+  (a tag with a pre-release part, such as `v0.1.0-rc.1`; GitHub marks it Pre-release). The maintainer posts a
+  pre-release by hand; the run by hand below posts one too, when asked to.
 - **The webhook** is the repository secret `DISCORD_RELEASE_WEBHOOK`: a Discord webhook address, made in the channel's
   settings (Integrations > Webhooks). An address ending in `/github` works too, because the script drops that
   ending. Without the secret, the workflow posts nothing and says so.
