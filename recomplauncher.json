@@ -3,7 +3,8 @@
   "format": 1,
   "name": "Soulbrandt",
   "start": {
-    "program": ["Soulbrandt.exe", "Soulbrandt"]
+    "program": ["Soulbrandt.exe", "Soulbrandt"],
+    "opens": "game"
   },
   "config": [
     {

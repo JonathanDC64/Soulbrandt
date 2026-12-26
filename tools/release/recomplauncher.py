@@ -283,7 +283,7 @@ def check(doc, defs, rows, product, where=False):
     else:
         if start.get("program") != [product + ".exe", product]:
             problems.append(f"start.program: not [{product + '.exe'!r}, {product!r}], the program on Windows and Linux")
-        for field in sorted(set(start) - {"program"}):
+        for field in sorted(set(start) - {"program", "opens"}):
             problems.append(f"start.{field}: the program takes any argument as a game file to run, and a variable in "
                             "the environment wins over settings.ini: leave it out")
 
