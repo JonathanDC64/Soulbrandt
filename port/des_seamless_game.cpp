@@ -74,6 +74,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -3937,6 +3938,28 @@ void item_taken(uint32_t fb, uint32_t flag)
         std::fprintf(stderr, "[coop] an item taken: flag %u kept for this player's world\n", flag);
 }
 
+// A typo of the game's own scripts, put right in memory as a script is read (the files stay as they are). Six area
+// scripts give OnRegistFunc "ocne" for "once": event 8035, "You've obtained the Soul of an Archdemon" (m03_03, m04_02,
+// m05_02, m06_02), 4510 (m02_03) and 36 (the Nexus). No script defines "ocne", so it is nil. Of a nil argument the game
+// writes only the high half of a 64-bit slot on its stack, then tests all 64 bits, so what the low half held before
+// decides between "once" and "everytime". With "everytime" the message comes back as soon as it is closed, each time
+// with one more watch on the Archstone, until the game is started again. The two words have the same length, so it is
+// done in place. DES_SCRIPT_FIX=0 leaves the scripts as they are.
+static void fix_script_typo(uint32_t buf, uint32_t size)
+{
+    static const bool on = [] { const char* e = std::getenv("DES_SCRIPT_FIX"); return !e || !*e || std::atoi(e) != 0; }();
+    if (!on || !guest_ok(buf) || size < 64 || size > (4u << 20)) return;
+    std::string t(size, '\0');
+    for (uint32_t i = 0; i < size; i++) t[i] = (char)vm_read8(buf + i);
+    const auto word = [&](size_t i) { return i < t.size() && (std::isalnum((unsigned char)t[i]) || t[i] == '_'); };
+    for (size_t i = t.find("ocne"); i != std::string::npos; i = t.find("ocne", i + 4)) {
+        if ((i && word(i - 1)) || word(i + 4)) continue;
+        vm_write8(buf + (uint32_t)i + 1, 'n');
+        vm_write8(buf + (uint32_t)i + 2, 'c');
+        std::fprintf(stderr, "[des] a script's \"ocne\" is read as \"once\" (byte %u of %u)\n", (unsigned)i, size);
+    }
+}
+
 // A script about to be read by one of the two Lua readers: the edited copy in its place, if it has edits
 // (des_seamless_scripts.cpp; co-op's only while co-op runs).
 static void script_read(ppu_context* ctx, uint32_t addr)
@@ -3947,6 +3970,7 @@ static void script_read(ppu_context* ctx, uint32_t addr)
     if (!guest_ok(ud)) return;
     const bool game_reader = addr == 0x00A6B2F8u;
     if (game_reader && vm_read32(ud + 8) != 0) return;
+    fix_script_typo(vm_read32(ud), vm_read32(ud + 4));
     uint32_t to = 0, size = 0;
     if (!des_seamless_script(ctx, vm_read32(ud), vm_read32(ud + 4), &to, &size)) return;
     vm_write32(ud, to);
